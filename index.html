@@ -1059,18 +1059,7 @@ function syncPathButtons(){
 }
 
 function syncContentButtons(){
- ui.orderMode.querySelectorAll("button[data-order]").forEach(btn=>{
- btn.addEventListener("click",()=>{
-   orderMode=btn.dataset.order;
-   localStorage.setItem(ORDER_MODE_STORE,orderMode);
-   syncOrderButtons();
-   ui.phase.value="all";
-   ui.msg.textContent=`Watch order changed to ${orderLabel()}.`;
-   render();
- });
-});
-
-ui.contentMode.querySelectorAll("button[data-mode]").forEach(b=>{
+ ui.contentMode.querySelectorAll("button[data-mode]").forEach(b=>{
    const active=b.dataset.mode===contentMode;
    b.classList.toggle("active",active);
    b.setAttribute("aria-pressed",active?"true":"false");
@@ -1211,6 +1200,28 @@ ui.target.addEventListener("change",()=>{
 
  ui.msg.textContent="Target changed to "+currentTarget+". Prep list recalculated.";
  render();
+});
+
+ui.pathMode.querySelectorAll("button[data-path]").forEach(btn=>{
+ btn.addEventListener("click",()=>{
+   pathMode=btn.dataset.path;
+   localStorage.setItem(PATH_MODE_STORE,pathMode);
+   syncPathButtons();
+   ui.rel.value="all";
+   ui.msg.textContent=`Watch path changed to ${pathLabel()}.`;
+   render();
+ });
+});
+
+ui.orderMode.querySelectorAll("button[data-order]").forEach(btn=>{
+ btn.addEventListener("click",()=>{
+   orderMode=btn.dataset.order;
+   localStorage.setItem(ORDER_MODE_STORE,orderMode);
+   syncOrderButtons();
+   ui.phase.value="all";
+   ui.msg.textContent=`Watch order changed to ${orderLabel()}.`;
+   render();
+ });
 });
 
 ui.contentMode.querySelectorAll("button[data-mode]").forEach(btn=>{
