@@ -1,7 +1,7 @@
 # WatchPath 
 
 
-*Currently only Marvel will add more in the future* 
+<sub>Currently only Marvel will add more in the future</sub> 
 
 WatchPath is an interactive movie and series watch planner designed to help you navigate connected franchises, timelines, and storylines.
 
