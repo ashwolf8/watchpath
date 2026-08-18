@@ -1,0 +1,1307 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>WatchPath</title>
+<style>
+:root{
+ --bg:#080a0f;--panel:#11151d;--panel2:#171c27;--line:#2a3140;--text:#f5f7fb;--muted:#99a4b7;
+ --red:#e62429;--red2:#ff595e;--gold:#f4c95d;--blue:#76b5ff;--green:#62db91;--purple:#b293ff;
+}
+*{box-sizing:border-box} html{scroll-behavior:smooth}
+body{margin:0;background:
+ radial-gradient(circle at 90% 0%,rgba(230,36,41,.13),transparent 28rem),
+ radial-gradient(circle at 0 35%,rgba(118,181,255,.07),transparent 25rem),
+ var(--bg);color:var(--text);font-family:Inter,ui-sans-serif,system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+main{max-width:1240px;margin:0 auto;padding:28px 22px 60px}
+.hero{display:grid;grid-template-columns:1fr auto;gap:20px;align-items:end;margin-bottom:18px}
+.eyebrow{text-transform:uppercase;letter-spacing:.17em;font-size:11px;font-weight:900;color:var(--red2)}
+h1{margin:6px 0 8px;font-size:clamp(30px,5vw,52px);letter-spacing:-.045em;line-height:1.02}
+.hero p{margin:0;max-width:830px;color:var(--muted);line-height:1.55}
+
+.verify b{display:block;color:var(--green);font-size:14px}
+.priority-guide{display:grid;grid-template-columns:repeat(3,1fr);gap:9px;margin:18px 0}
+.guide{border:1px solid var(--line);border-radius:15px;padding:12px;background:rgba(17,21,29,.88)}
+.guide b{font-size:12px;text-transform:uppercase;letter-spacing:.07em}.guide p{font-size:12px;color:var(--muted);margin:5px 0 0;line-height:1.45}
+.guide.essential b{color:#ff777b}.guide.useful b{color:var(--blue)}.guide.completion b{color:#b6bfcd}
+.metrics{display:grid;grid-template-columns:repeat(8,1fr);gap:10px;margin:12px 0}
+.metric{border:1px solid var(--line);background:var(--panel);border-radius:15px;padding:12px 14px}
+.metric small{display:block;color:var(--muted);font-size:10px;text-transform:uppercase;letter-spacing:.09em}.metric strong{display:block;font-size:25px;margin-top:3px}
+.progress-shell{border:1px solid var(--line);background:var(--panel);border-radius:14px;padding:10px 12px 12px;margin-bottom:16px}
+.progress-top{display:flex;justify-content:space-between;font-size:12px;color:var(--muted);margin-bottom:7px}
+.track{height:9px;border-radius:999px;background:#232a36;overflow:hidden}.bar{height:100%;width:0;background:linear-gradient(90deg,var(--red),var(--red2));transition:.25s}
+.controls{position:sticky;top:10px;z-index:20;background:rgba(17,21,29,.95);backdrop-filter:blur(16px);border:1px solid var(--line);border-radius:18px;padding:12px;box-shadow:0 14px 40px rgba(0,0,0,.28);margin-bottom:20px}
+.content-mode-wrap{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:10px;padding-bottom:10px;border-bottom:1px solid var(--line)}
+.content-mode-label{font-size:11px;color:var(--muted);font-weight:800;text-transform:uppercase;letter-spacing:.08em}
+.content-mode{display:inline-grid;grid-template-columns:repeat(3,1fr);gap:4px;padding:4px;background:#0b0e14;border:1px solid var(--line);border-radius:12px;min-width:330px}
+.content-mode button{border:0;background:transparent;color:var(--muted);padding:8px 12px;border-radius:8px;font-weight:800}
+.content-mode button:hover{background:rgba(255,255,255,.04);color:var(--text)}
+.content-mode button.active{background:var(--red);color:white;box-shadow:0 5px 18px rgba(230,36,41,.22)}
+.metric.movies strong{color:var(--blue)}
+.metric.series strong{color:var(--purple)}
+
+.filters{display:grid;grid-template-columns:1.8fr 1.15fr 1.15fr 1fr 1fr 1fr;gap:8px}
+input[type=search],select{width:100%;border:1px solid var(--line);background:#0b0e14;color:var(--text);border-radius:11px;padding:10px 11px;outline:none}
+.actions{display:flex;flex-wrap:wrap;gap:7px;margin-top:9px}
+button{border:1px solid var(--line);background:#0b0e14;color:var(--text);border-radius:10px;padding:8px 10px;cursor:pointer}
+.actions button{
+  transition:border-color .16s ease,box-shadow .16s ease,transform .12s ease;
+}
+.actions button.action-selected{
+  border-color:#3b82f6 !important;
+  box-shadow:0 0 0 2px rgba(59,130,246,.38),0 0 12px rgba(59,130,246,.18);
+}
+.actions button:focus{outline:none}
+.actions button:active{transform:translateY(1px)}
+button:hover{border-color:#566175}button.primary{background:var(--red);border-color:var(--red);font-weight:800}.status{margin-left:auto;color:var(--muted);font-size:11px;align-self:center}
+.view-note{border:1px solid var(--line);border-radius:15px;padding:11px 13px;background:rgba(23,28,39,.74);color:var(--muted);font-size:12px;line-height:1.5;margin-bottom:20px}.view-note strong{color:var(--text)}
+.phase-section{margin:27px 0 34px}
+.phase-head{display:grid;grid-template-columns:auto 1fr auto;gap:12px;align-items:center;border-bottom:1px solid var(--line);padding-bottom:10px;margin-bottom:10px}
+.phase-number{width:48px;height:48px;border:1px solid rgba(230,36,41,.34);background:rgba(230,36,41,.09);border-radius:14px;display:grid;place-items:center;font-size:18px;font-weight:950;color:#ff7478}
+.phase-number.tv{color:var(--purple);border-color:rgba(178,147,255,.3);background:rgba(178,147,255,.08);font-size:12px}
+.phase-head h2{margin:0;font-size:21px;letter-spacing:-.02em}.phase-head p{margin:3px 0 0;color:var(--muted);font-size:12px}
+.phase-count{color:var(--muted);font-size:11px}
+.cards{display:grid;gap:8px}
+.card{display:grid;grid-template-columns:36px 68px 1fr auto;gap:12px;align-items:center;border:1px solid var(--line);background:linear-gradient(180deg,rgba(21,26,36,.95),rgba(15,19,27,.95));border-radius:14px;padding:9px 11px;transition:.16s}
+.card:hover{transform:translateY(-1px);border-color:#3c4658}.card.watched{opacity:.6}.card.watched .title{text-decoration:line-through}
+.check{width:21px;height:21px;accent-color:var(--red)}
+.poster-box{width:68px;height:98px;border-radius:9px;overflow:hidden;border:1px solid #30394a;background:#1d2430;position:relative}.poster{width:100%;height:100%;object-fit:cover;display:block}.fallback{display:none;position:absolute;inset:0;padding:7px;align-items:flex-end;background:linear-gradient(145deg,#28303d,#10141b);font-size:9px;font-weight:800}
+.title-row{display:flex;flex-wrap:wrap;gap:6px 8px;align-items:center}.timeline-no{font-size:10px;font-weight:900;color:#6e798e;letter-spacing:.06em}.title{font-size:15px;font-weight:850}
+.meta{display:flex;flex-wrap:wrap;gap:7px 10px;color:var(--muted);font-size:11px;margin-top:4px}.reason{color:#bec6d4;font-size:11px;line-height:1.42;margin-top:5px;max-width:850px}
+.badge{display:inline-flex;border-radius:999px;padding:3px 7px;font-size:9px;text-transform:uppercase;letter-spacing:.05em;font-weight:900;border:1px solid transparent}
+.badge.essential{color:#ff8387;background:rgba(230,36,41,.13);border-color:rgba(230,36,41,.24)}.badge.useful{color:#94c8ff;background:rgba(118,181,255,.1);border-color:rgba(118,181,255,.2)}.badge.completion{color:#b6bfcd;background:rgba(153,164,183,.08);border-color:rgba(153,164,183,.15)}.badge.multiverse{color:#c5afff;background:rgba(178,147,255,.09);border-color:rgba(178,147,255,.2)}.badge.upcoming{color:var(--gold);background:rgba(244,201,93,.09);border-color:rgba(244,201,93,.2)}
+.type{justify-self:end;border:1px solid var(--line);border-radius:999px;padding:4px 7px;color:var(--muted);font-size:10px}
+.legacy-banner{border:1px solid rgba(178,147,255,.24);background:rgba(178,147,255,.06);border-radius:16px;padding:12px 14px;color:#c7bddf;margin:25px 0 12px;font-size:12px;line-height:1.5}
+.empty{border:1px dashed var(--line);border-radius:15px;padding:28px;text-align:center;color:var(--muted)}
+.audit{margin-top:30px;border:1px solid var(--line);border-radius:16px;background:var(--panel);padding:12px 14px}.audit summary{cursor:pointer;font-weight:800}.audit-grid{display:grid;grid-template-columns:repeat(6,1fr);gap:8px;margin-top:12px}.audit-cell{border:1px solid var(--line);border-radius:11px;padding:9px}.audit-cell small{display:block;color:var(--muted);font-size:10px}.audit-cell b{font-size:18px}
+.foot{font-size:11px;color:var(--muted);line-height:1.5;margin-top:15px}
+@media(max-width:950px){.hero{grid-template-columns:1fr}.filters{grid-template-columns:1fr 1fr 1fr}.metrics{grid-template-columns:repeat(3,1fr)}.audit-grid{grid-template-columns:repeat(3,1fr)}}
+@media(max-width:650px){.content-mode-wrap{display:block}.content-mode{width:100%;min-width:0;margin-top:8px}main{padding:16px 11px 42px}.priority-guide{grid-template-columns:1fr}.metrics{grid-template-columns:1fr 1fr}.filters{grid-template-columns:1fr}.card{grid-template-columns:30px 54px 1fr;gap:8px;padding:8px}.poster-box{width:54px;height:79px}.type{display:none}.reason{display:none}.status{width:100%;margin:0}.phase-number{width:42px;height:42px}}
+
+
+
+
+
+
+
+
+
+.phase-completion{
+  display:grid;
+  grid-template-columns:minmax(185px,1.15fr) minmax(175px,.9fr) auto auto minmax(220px,1.15fr);
+  gap:8px;align-items:center;margin-top:10px;padding-top:10px;border-top:1px solid var(--line)
+}
+.phase-completion-copy{display:flex;flex-direction:column;gap:2px}
+.phase-completion-copy strong{font-size:12px}
+.phase-completion-copy span{font-size:11px;color:var(--muted)}
+.phase-completion select{width:100%;border:1px solid var(--line);background:#0b0e14;color:var(--text);border-radius:10px;padding:8px 10px}
+.phase-completion button{white-space:nowrap;transition:border-color .16s ease,box-shadow .16s ease,transform .12s ease}
+.phase-completion button.phase-action-active{
+  border-color:#3b82f6 !important;
+  box-shadow:0 0 0 2px rgba(59,130,246,.38),0 0 12px rgba(59,130,246,.18)
+}
+.phase-action-status{color:var(--muted);font-size:11px;line-height:1.35}
+@media(max-width:900px){
+  .phase-completion{grid-template-columns:1fr 1fr}
+  .phase-completion-copy,.phase-action-status{grid-column:1/-1}
+}
+@media(max-width:560px){
+  .phase-completion{grid-template-columns:1fr}
+  .phase-completion-copy,.phase-action-status{grid-column:auto}
+}
+
+
+.target-picker{
+  display:grid;
+  grid-template-columns:minmax(270px,.9fr) minmax(320px,1.4fr);
+  gap:12px;
+  align-items:stretch;
+  margin:16px 0 4px;
+}
+.target-picker-main,.target-picker-info{
+  border:1px solid var(--line);
+  background:linear-gradient(180deg,rgba(17,21,29,.96),rgba(12,16,23,.96));
+  border-radius:16px;
+  padding:13px 14px;
+}
+.target-picker-main label{
+  display:block;
+  color:var(--muted);
+  font-size:10px;
+  font-weight:900;
+  letter-spacing:.1em;
+  text-transform:uppercase;
+  margin-bottom:7px;
+}
+.target-picker-main select{
+  width:100%;
+  border:1px solid #344054;
+  background:#090c12;
+  color:var(--text);
+  border-radius:11px;
+  padding:11px 12px;
+  font-weight:800;
+}
+.target-picker-main select:focus{
+  outline:none;
+  border-color:#3b82f6;
+  box-shadow:0 0 0 2px rgba(59,130,246,.25);
+}
+.target-picker-info{
+  display:flex;
+  flex-direction:column;
+  justify-content:center;
+  gap:4px;
+}
+.target-picker-info strong{font-size:14px}
+.target-picker-info span{font-size:12px;color:var(--muted);line-height:1.45}
+@media(max-width:760px){
+  .target-picker{grid-template-columns:1fr}
+}
+
+
+.confidence-guide{
+ display:grid;
+ grid-template-columns:auto minmax(150px,1fr) auto minmax(150px,1fr);
+ gap:7px 9px;align-items:center;
+ border:1px solid var(--line);background:rgba(17,21,29,.72);
+ border-radius:15px;padding:11px 12px;margin:-8px 0 18px
+}
+.confidence-copy{grid-row:1/3;display:flex;flex-direction:column;gap:3px}
+.confidence-copy strong{font-size:12px}
+.confidence-copy span,.confidence-guide small{color:var(--muted);font-size:10px;line-height:1.35}
+.confidence{display:inline-flex;justify-content:center;align-items:center;width:max-content;border-radius:999px;padding:3px 7px;font-size:9px;font-weight:900;text-transform:uppercase;letter-spacing:.05em;border:1px solid transparent}
+.confidence.confirmed{color:#79e6a4;background:rgba(91,216,138,.10);border-color:rgba(91,216,138,.25)}
+.confidence.supported{color:#8fc2ff;background:rgba(98,167,255,.11);border-color:rgba(98,167,255,.24)}
+.confidence.inferred{color:#c4aaff;background:rgba(174,139,255,.10);border-color:rgba(174,139,255,.24)}
+.confidence.chronology{color:#b3bdcc;background:rgba(156,166,184,.08);border-color:rgba(156,166,184,.17)}
+
+.path-mode-wrap{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:10px;padding-bottom:10px;border-bottom:1px solid var(--line)}
+.path-mode-help{font-size:10px;color:var(--muted);margin-top:3px}
+.path-mode{display:inline-grid;grid-template-columns:repeat(3,1fr);gap:4px;padding:4px;background:#0b0e14;border:1px solid var(--line);border-radius:12px;min-width:390px}
+.path-mode button{border:0;background:transparent;color:var(--muted);padding:8px 12px;border-radius:8px;font-weight:800}
+.path-mode button:hover{background:rgba(255,255,255,.04);color:var(--text)}
+.path-mode button.active{background:#132d4f;color:#9bc8ff;box-shadow:inset 0 0 0 1px #3b82f6,0 0 0 2px rgba(59,130,246,.15)}
+
+.metric.runtime strong{font-size:18px;white-space:nowrap}
+
+.why-detail{margin-top:7px;border-top:1px solid rgba(255,255,255,.06);padding-top:6px}
+.why-detail summary{cursor:pointer;display:flex;align-items:center;gap:7px;flex-wrap:wrap;color:#d7deea;font-size:11px;font-weight:800;list-style:none}
+.why-detail summary::-webkit-details-marker{display:none}
+.why-detail summary::before{content:"▸";color:var(--muted);transition:transform .15s}
+.why-detail[open] summary::before{transform:rotate(90deg)}
+.why-body{margin-top:6px;padding:8px 9px;border-radius:9px;background:#0b0e14;color:#bfc8d7;font-size:11px;line-height:1.48}
+.why-body p{margin:0 0 6px}
+.why-body p:last-child{margin-bottom:0}
+
+.target-progress-panel{margin:10px 0 18px;border:1px solid var(--line);background:var(--panel);border-radius:15px;overflow:hidden}
+.target-progress-panel>summary{cursor:pointer;display:flex;justify-content:space-between;align-items:center;gap:12px;padding:11px 13px;list-style:none}
+.target-progress-panel>summary::-webkit-details-marker{display:none}
+.target-progress-panel>summary span:first-child{display:flex;flex-direction:column;gap:2px}
+.target-progress-panel>summary small{color:var(--muted);font-weight:400}
+#targetProgressSummary{font-size:11px;color:var(--muted)}
+.target-progress-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;padding:0 12px 12px}
+.target-progress-card{border:1px solid var(--line);background:#0b0e14;border-radius:11px;padding:9px 10px;cursor:pointer;text-align:left;color:var(--text)}
+.target-progress-card:hover{border-color:#46536a}
+.target-progress-card.current{border-color:#3b82f6;box-shadow:0 0 0 1px rgba(59,130,246,.25)}
+.target-progress-title{font-size:11px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.target-progress-meta{display:flex;justify-content:space-between;gap:8px;color:var(--muted);font-size:9px;margin-top:4px}
+.target-mini-track{height:4px;background:#242b38;border-radius:99px;overflow:hidden;margin-top:6px}
+.target-mini-bar{height:100%;background:#3b82f6;border-radius:inherit}
+.target-progress-time{font-size:9px;color:#8f9aab;margin-top:5px}
+
+@media(max-width:1050px){
+ .metrics{grid-template-columns:repeat(4,1fr)}
+ .target-progress-grid{grid-template-columns:repeat(2,1fr)}
+}
+@media(max-width:760px){
+ .confidence-guide{grid-template-columns:auto 1fr}
+ .confidence-copy{grid-column:1/-1;grid-row:auto}
+ .path-mode-wrap{display:block}
+ .path-mode{width:100%;min-width:0;margin-top:8px}
+}
+@media(max-width:560px){
+ .metrics{grid-template-columns:repeat(2,1fr)}
+ .target-progress-grid{grid-template-columns:1fr}
+}
+
+
+.order-mode-wrap{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:10px;padding-bottom:10px;border-bottom:1px solid var(--line)}
+.order-mode-help{font-size:10px;color:var(--muted);margin-top:3px}
+.order-mode{display:inline-grid;grid-template-columns:repeat(2,1fr);gap:4px;padding:4px;background:#0b0e14;border:1px solid var(--line);border-radius:12px;min-width:280px}
+.order-mode button{border:0;background:transparent;color:var(--muted);padding:8px 12px;border-radius:8px;font-weight:800}
+.order-mode button:hover{background:rgba(255,255,255,.04);color:var(--text)}
+.order-mode button.active{background:#132d4f;color:#9bc8ff;box-shadow:inset 0 0 0 1px #3b82f6,0 0 0 2px rgba(59,130,246,.15)}
+@media(max-width:760px){.order-mode-wrap{display:block}.order-mode{width:100%;min-width:0;margin-top:8px}}
+
+
+.path-mode-wrap>div:first-child,
+.order-mode-wrap>div:first-child{
+  display:none !important;
+}
+.path-mode-wrap,
+.order-mode-wrap{
+  display:flex !important;
+  align-items:center;
+  justify-content:center;
+  gap:0;
+  margin-bottom:0;
+  padding-bottom:0;
+  border-bottom:0;
+}
+.path-mode,
+.order-mode{
+  min-width:0;
+  width:100%;
+}
+
+</style>
+</head>
+<body>
+<main>
+<header class="hero">
+ <div>
+  <div class="eyebrow">WatchPath</div>
+  <h1 id="roadTitle">Road to Avengers: Doomsday</h1>
+  <p id="roadSubtitle">Choose any tracked Marvel movie below. The prep list recalculates for that target while preserving your watched checkmarks.</p>
+ </div>
+</header>
+
+<section class="target-picker">
+ <div class="target-picker-main">
+  <label for="targetMovie">Target movie</label>
+  <select id="targetMovie" aria-label="Choose the Marvel movie you want to prepare for"></select>
+ </div>
+ <div class="target-picker-info">
+  <strong id="targetSummary">Loading target…</strong>
+  <span id="targetSubsummary"></span>
+ </div>
+</section>
+
+<section class="priority-guide">
+ <div class="guide essential"><b>Essential</b><p>Direct story, character or team setup for the selected movie.</p></div>
+ <div class="guide useful"><b>Useful</b><p>Meaningful supporting context or setup behind an Essential title.</p></div>
+ <div class="guide completion"><b>Completion</b><p>Earlier timeline/franchise content for a complete run, without a direct prerequisite.</p></div>
+</section>
+<section class="confidence-guide">
+ 
+ <span class="confidence confirmed">Confirmed</span><small>Direct continuation or officially established returning connection</small>
+ <span class="confidence supported">Supported</span><small>Strong continuity evidence, but not an official “must watch” instruction</small>
+ <span class="confidence inferred">Inferred</span><small>Planner recommendation based on character, multiverse or story relevance</small>
+ <span class="confidence chronology">Chronology</span><small>Included only because it comes earlier in the completionist order</small>
+</section>
+
+<section class="metrics">
+ <div class="metric"><small>Watched</small><strong id="watchedMetric">0</strong></div>
+ <div class="metric"><small>Remaining</small><strong id="remainingMetric">0</strong></div>
+ <div class="metric movies"><small>Movies left</small><strong id="moviesRemainingMetric">0</strong></div>
+ <div class="metric series"><small>TV shows left</small><strong id="seriesRemainingMetric">0</strong></div>
+ <div class="metric"><small>Essential left</small><strong id="essentialMetric">0</strong></div>
+ <div class="metric runtime"><small>Path runtime</small><strong id="runtimeMetric">0h</strong></div>
+ <div class="metric runtime"><small>Time left</small><strong id="runtimeLeftMetric">0h</strong></div>
+ <div class="metric"><small>Progress</small><strong id="percentMetric">0%</strong></div>
+</section>
+<div class="progress-shell"><div class="progress-top"><span id="progressLabel">Progress</span><span id="progressCount">0 / 0</span></div><div class="track"><div class="bar" id="progressBar"></div></div>
+<details class="target-progress-panel">
+ <summary>
+  <span><strong>Progress by target movie</strong><small>Uses your current filters</small></span>
+  <span id="targetProgressSummary">View all targets</span>
+ </summary>
+ <div class="target-progress-grid" id="targetProgressGrid"></div>
+</details></div>
+
+<section class="controls">
+ <div class="content-mode-wrap">
+  <div>
+   <div class="content-mode-label">Content type</div>
+  </div>
+ <div class="path-mode-wrap">
+  <div>
+   <div class="content-mode-label">Watch path</div>
+   <div class="path-mode-help" id="pathModeHelp">Recommended includes Essential + Useful titles.</div>
+  </div>
+ <div class="order-mode-wrap">
+  <div>
+   <div class="content-mode-label">Watch order</div>
+   <div class="order-mode-help" id="orderModeHelp">Timeline uses in-universe chronological order.</div>
+  </div>
+  <div class="order-mode" id="orderMode" role="group" aria-label="Choose watch order">
+   <button type="button" class="active" data-order="timeline" aria-pressed="true">Timeline</button>
+   <button type="button" data-order="release" aria-pressed="false">Release Order</button>
+  </div>
+ </div>
+  <div class="path-mode" id="pathMode" role="group" aria-label="Choose watch path">
+   <button type="button" data-path="minimum" aria-pressed="false">Minimum</button>
+   <button type="button" class="active" data-path="recommended" aria-pressed="true">Recommended</button>
+   <button type="button" data-path="completionist" aria-pressed="false">Completionist</button>
+  </div>
+ </div>
+  <div class="content-mode" id="contentMode" role="group" aria-label="Choose content type">
+   <button type="button" class="active" data-mode="all" aria-pressed="true">All</button>
+   <button type="button" data-mode="movies" aria-pressed="false">Movies only</button>
+   <button type="button" data-mode="series" aria-pressed="false">Series</button>
+  </div>
+ </div>
+ <div class="filters">
+  <input id="search" type="search" placeholder="Search title, character era, universe…">
+  <select id="view"><option value="phase">Phase view (default)</option><option value="chronological">Strict chronological view</option></select>
+  <select id="scope"><option value="all">All relevant universes</option><option value="core">MCU only</option><option value="legacy">Legacy / alternate only</option></select>
+  <select id="phaseFilter"><option value="all">All phases</option></select>
+  <select id="relevance"><option value="all">All priorities</option><option value="essential">Essential</option><option value="useful">Useful</option><option value="completion">Completion</option></select>
+  <select id="status"><option value="all">Watched + unwatched</option><option value="unwatched">Unwatched</option><option value="watched">Watched</option></select>
+ </div>
+ <div class="actions">
+  <button id="markBtn">Mark visible watched</button>
+  <button id="resetBtn">Reset checks</button>
+  <span class="status" id="statusMsg">Checkmarks are saved in this browser.</span>
+ </div>
+ <div class="phase-completion">
+  <div class="phase-completion-copy">
+   <strong>Phase completion</strong>
+   <span>Mark or clear the current target’s current Watch Path by phase.</span>
+  </div>
+  <select id="phaseActionSelect" aria-label="Choose a Marvel phase">
+   <option value="">Choose a phase…</option>
+  </select>
+  <button id="markPhaseBtn" type="button">Mark phase watched</button>
+  <button id="clearPhaseBtn" type="button">Clear phase</button>
+  <span id="phaseActionStatus" class="phase-action-status">Select a phase to see its progress.</span>
+ </div>
+</section>
+
+<div class="view-note" id="viewNote"></div>
+<div id="content"></div>
+
+<details class="audit">
+ <summary>Phase & completeness audit</summary>
+ <div class="audit-grid" id="auditGrid"></div>
+ <p class="foot">MCU target pools use the planner’s chronological MCU ordering; legacy X-Men and Spider-Man targets use franchise viewing order because those continuities branch. <strong>Essential / Useful / Completion</strong> are planner guidance, while the separate <strong>confidence badge</strong> tells you whether the connection is confirmed, strongly supported, inferred, or chronology-only. Runtime values are estimates and exclude any future title whose runtime is still unknown. <strong>Minimum</strong> shows Essential only, <strong>Recommended</strong> shows Essential + Useful, and <strong>Completionist</strong> shows the entire earlier pool.</p>
+</details>
+</main>
+
+<script>
+const items=[{"id": "eyes-of-wakanda", "title": "Eyes of Wakanda", "type": "Series", "era": "Ancient history → 1896", "year": "1260 BC–1896", "universe": "Earth-616", "scope": "core", "note": "Sacred Timeline anthology spanning several historical eras.", "release": "Aug 1, 2025", "upcoming": false, "poster": "https://upload.wikimedia.org/wikipedia/en/f/fd/Eyes_of_Wakanda_logo.jpg", "timelineIndex": 1, "phase": "Phase Six", "saga": "The Multiverse Saga", "phaseOfficiality": "Grouped by MCU release era"}, {"id": "captain-america-the-first-avenger", "title": "Captain America: The First Avenger", "type": "Movie", "era": "World War II", "year": "1943–1945", "universe": "Earth-616", "scope": "core", "note": "", "release": "Jul 22, 2011", "upcoming": false, "poster": "https://upload.wikimedia.org/wikipedia/en/3/37/Captain_America_The_First_Avenger_poster.jpg", "timelineIndex": 2, "phase": "Phase One", "saga": "The Infinity Saga", "phaseOfficiality": "Official Marvel Studios phase"}, {"id": "marvel-one-shot-agent-carter", "title": "Marvel One-Shot: Agent Carter", "type": "Short", "era": "Post-WWII", "year": "1946", "universe": "Earth-616", "scope": "core", "note": "Official Marvel One-Shot.", "release": "Sep 24, 2013", "upcoming": false, "poster": "https://upload.wikimedia.org/wikipedia/en/a/a7/Agent_Carter_%28film%29_poster.jpg", "timelineIndex": 3, "phase": "Phase Two", "saga": "The Infinity Saga", "phaseOfficiality": "Official Marvel Studios phase"}, {"id": "captain-marvel", "title": "Captain Marvel", "type": "Movie", "era": "1990s", "year": "1995", "universe": "Earth-616", "scope": "core", "note": "", "release": "Mar 8, 2019", "upcoming": false, "poster": "https://upload.wikimedia.org/wikipedia/en/4/4e/Captain_Marvel_%28film%29_poster.jpg", "timelineIndex": 4, "phase": "Phase Three", "saga": "The Infinity Saga", "phaseOfficiality": "Official Marvel Studios phase"}, {"id": "iron-man", "title": "Iron Man", "type": "Movie", "era": "Avengers origins", "year": "2008", "universe": "Earth-616", "scope": "core", "note": "", "release": "May 2, 2008", "upcoming": false, "poster": "https://upload.wikimedia.org/wikipedia/en/0/02/Iron_Man_%282008_film%29_poster.jpg", "timelineIndex": 5, "phase": "Phase One", "saga": "The Infinity Saga", "phaseOfficiality": "Official Marvel Studios phase"}, {"id": "iron-man-2", "title": "Iron Man 2", "type": "Movie", "era": "Avengers origins", "year": "2010", "universe": "Earth-616", "scope": "core", "note": "", "release": "May 7, 2010", "upcoming": false, "poster": "https://upload.wikimedia.org/wikipedia/en/e/ed/Iron_Man_2_poster.jpg", "timelineIndex": 6, "phase": "Phase One", "saga": "The Infinity Saga", "phaseOfficiality": "Official Marvel Studios phase"}, {"id": "the-incredible-hulk", "title": "The Incredible Hulk", "type": "Movie", "era": "Avengers origins", "year": "2010", "universe": "Earth-616", "scope": "core", "note": "", "release": "Jun 13, 2008", "upcoming": false, "poster": "https://upload.wikimedia.org/wikipedia/en/f/f0/The_Incredible_Hulk_%28film%29_poster.jpg", "timelineIndex": 7, "phase": "Phase One", "saga": "The Infinity Saga", "phaseOfficiality": "Official Marvel Studios phase"}, {"id": "marvel-one-shot-a-funny-thing-happened-on-the-way-to-thor-s-hammer", "title": "Marvel One-Shot: A Funny Thing Happened on the Way to Thor's Hammer", "type": "Short", "era": "Avengers origins", "year": "2010", "universe": "Earth-616", "scope": "core", "note": "", "release": "Oct 25, 2011", "upcoming": false, "poster": "https://upload.wikimedia.org/wikipedia/commons/1/18/Marvel_Studios_One-Shot_logo.png", "timelineIndex": 8, "phase": "Phase One", "saga": "The Infinity Saga", "phaseOfficiality": "Official Marvel Studios phase"}, {"id": "thor", "title": "Thor", "type": "Movie", "era": "Avengers origins", "year": "2010", "universe": "Earth-616", "scope": "core", "note": "", "release": "May 6, 2011", "upcoming": false, "poster": "https://upload.wikimedia.org/wikipedia/en/9/95/Thor_%28film%29_poster.jpg", "timelineIndex": 9, "phase": "Phase One", "saga": "The Infinity Saga", "phaseOfficiality": "Official Marvel Studios phase"}, {"id": "marvel-one-shot-the-consultant", "title": "Marvel One-Shot: The Consultant", "type": "Short", "era": "Avengers origins", "year": "2011", "universe": "Earth-616", "scope": "core", "note": "", "release": "Sep 13, 2011", "upcoming": false, "poster": "https://upload.wikimedia.org/wikipedia/commons/1/18/Marvel_Studios_One-Shot_logo.png", "timelineIndex": 10, "phase": "Phase One", "saga": "The Infinity Saga", "phaseOfficiality": "Official Marvel Studios phase"}, {"id": "the-avengers", "title": "The Avengers", "type": "Movie", "era": "Avengers assemble", "year": "2012", "universe": "Earth-616", "scope": "core", "note": "", "release": "May 4, 2012", "upcoming": false, "poster": "https://upload.wikimedia.org/wikipedia/en/8/8a/The_Avengers_%282012_film%29_poster.jpg", "timelineIndex": 11, "phase": "Phase One", "saga": "The Infinity Saga", "phaseOfficiality": "Official Marvel Studios phase"}, {"id": "marvel-one-shot-item-47", "title": "Marvel One-Shot: Item 47", "type": "Short", "era": "After the Battle of New York", "year": "2012", "universe": "Earth-616", "scope": "core", "note": "", "release": "Sep 25, 2012", "upcoming": false, "poster": "https://upload.wikimedia.org/wikipedia/en/9/9e/Item_47_poster.jpg", "timelineIndex": 12, "phase": "Phase One", "saga": "The Infinity Saga", "phaseOfficiality": "Official Marvel Studios phase"}, {"id": "thor-the-dark-world", "title": "Thor: The Dark World", "type": "Movie", "era": "Post-Avengers", "year": "2013", "universe": "Earth-616", "scope": "core", "note": "", "release": "Nov 8, 2013", "upcoming": false, "poster": "https://upload.wikimedia.org/wikipedia/en/7/7f/Thor_The_Dark_World_poster.jpg", "timelineIndex": 13, "phase": "Phase Two", "saga": "The Infinity Saga", "phaseOfficiality": "Official Marvel Studios phase"}, {"id": "iron-man-3", "title": "Iron Man 3", "type": "Movie", "era": "Post-Avengers", "year": "2013", "universe": "Earth-616", "scope": "core", "note": "", "release": "May 3, 2013", "upcoming": false, "poster": "https://upload.wikimedia.org/wikipedia/en/1/19/Iron_Man_3_poster.jpg", "timelineIndex": 14, "phase": "Phase Two", "saga": "The Infinity Saga", "phaseOfficiality": "Official Marvel Studios phase"}, {"id": "marvel-one-shot-all-hail-the-king", "title": "Marvel One-Shot: All Hail the King", "type": "Short", "era": "Post-Iron Man 3", "year": "2014", "universe": "Earth-616", "scope": "core", "note": "", "release": "Feb 25, 2014", "upcoming": false, "poster": "https://upload.wikimedia.org/wikipedia/en/9/95/All_Hail_the_King_poster.jpg", "timelineIndex": 15, "phase": "Phase Two", "saga": "The Infinity Saga", "phaseOfficiality": "Official Marvel Studios phase"}, {"id": "captain-america-the-winter-soldier", "title": "Captain America: The Winter Soldier", "type": "Movie", "era": "Fall of S.H.I.E.L.D.", "year": "2014", "universe": "Earth-616", "scope": "core", "note": "", "release": "Apr 4, 2014", "upcoming": false, "poster": "https://upload.wikimedia.org/wikipedia/en/9/9e/Captain_America_The_Winter_Soldier_poster.jpg", "timelineIndex": 16, "phase": "Phase Two", "saga": "The Infinity Saga", "phaseOfficiality": "Official Marvel Studios phase"}, {"id": "guardians-of-the-galaxy", "title": "Guardians of the Galaxy", "type": "Movie", "era": "Cosmic MCU", "year": "2014", "universe": "Earth-616", "scope": "core", "note": "", "release": "Aug 1, 2014", "upcoming": false, "poster": "https://upload.wikimedia.org/wikipedia/en/3/33/Guardians_of_the_Galaxy_%28film%29_poster.jpg", "timelineIndex": 17, "phase": "Phase Two", "saga": "The Infinity Saga", "phaseOfficiality": "Official Marvel Studios phase"}, {"id": "guardians-of-the-galaxy-vol-2", "title": "Guardians of the Galaxy Vol. 2", "type": "Movie", "era": "Cosmic MCU", "year": "2014", "universe": "Earth-616", "scope": "core", "note": "", "release": "May 5, 2017", "upcoming": false, "poster": "https://upload.wikimedia.org/wikipedia/en/3/32/Guardians_of_the_Galaxy_Vol._2_poster.jpg", "timelineIndex": 18, "phase": "Phase Three", "saga": "The Infinity Saga", "phaseOfficiality": "Official Marvel Studios phase"}, {"id": "i-am-groot-season-1", "title": "I Am Groot — Season 1", "type": "Series", "era": "Guardians era", "year": "2014", "universe": "Earth-616", "scope": "core", "note": "", "release": "Aug 10, 2022", "upcoming": false, "poster": "https://upload.wikimedia.org/wikipedia/en/f/f7/I_Am_Groot_logo.jpeg", "timelineIndex": 19, "phase": "Phase Four", "saga": "The Multiverse Saga", "phaseOfficiality": "Official Marvel Studios phase"}, {"id": "i-am-groot-season-2", "title": "I Am Groot — Season 2", "type": "Series", "era": "Guardians era", "year": "2014", "universe": "Earth-616", "scope": "core", "note": "", "release": "Sep 6, 2023", "upcoming": false, "poster": "https://upload.wikimedia.org/wikipedia/en/f/f7/I_Am_Groot_logo.jpeg", "timelineIndex": 20, "phase": "Phase Five", "saga": "The Multiverse Saga", "phaseOfficiality": "Official Marvel Studios phase"}, {"id": "daredevil-season-1", "title": "Daredevil — Season 1", "type": "Series", "era": "Street-level MCU", "year": "2015", "universe": "Earth-616", "scope": "core", "note": "", "release": "Apr 10, 2015", "upcoming": false, "poster": "https://upload.wikimedia.org/wikipedia/en/1/1b/Daredevil_season_1_poster.jpg", "timelineIndex": 21, "phase": "Defenders Saga", "saga": "Marvel Television", "phaseOfficiality": "Grouped by MCU release era"}, {"id": "jessica-jones-season-1", "title": "Jessica Jones — Season 1", "type": "Series", "era": "Street-level MCU", "year": "2015", "universe": "Earth-616", "scope": "core", "note": "", "release": "Nov 20, 2015", "upcoming": false, "poster": "https://upload.wikimedia.org/wikipedia/en/c/c1/Jessica_Jones_season_1_poster.jpg", "timelineIndex": 22, "phase": "Defenders Saga", "saga": "Marvel Television", "phaseOfficiality": "Grouped by MCU release era"}, {"id": "avengers-age-of-ultron", "title": "Avengers: Age of Ultron", "type": "Movie", "era": "Avengers fracture begins", "year": "2015", "universe": "Earth-616", "scope": "core", "note": "", "release": "May 1, 2015", "upcoming": false, "poster": "https://upload.wikimedia.org/wikipedia/en/f/ff/Avengers_Age_of_Ultron_poster.jpg", "timelineIndex": 23, "phase": "Phase Two", "saga": "The Infinity Saga", "phaseOfficiality": "Official Marvel Studios phase"}, {"id": "ant-man", "title": "Ant-Man", "type": "Movie", "era": "Ant-Man", "year": "2015", "universe": "Earth-616", "scope": "core", "note": "", "release": "Jul 17, 2015", "upcoming": false, "poster": "https://upload.wikimedia.org/wikipedia/en/1/12/Ant-Man_%28film%29_poster.jpg", "timelineIndex": 24, "phase": "Phase Two", "saga": "The Infinity Saga", "phaseOfficiality": "Official Marvel Studios phase"}, {"id": "daredevil-season-2", "title": "Daredevil — Season 2", "type": "Series", "era": "Street-level MCU", "year": "2015–2016", "universe": "Earth-616", "scope": "core", "note": "", "release": "Mar 18, 2016", "upcoming": false, "poster": "https://upload.wikimedia.org/wikipedia/en/5/5f/Daredevil_season_2_poster.jpg", "timelineIndex": 25, "phase": "Defenders Saga", "saga": "Marvel Television", "phaseOfficiality": "Grouped by MCU release era"}, {"id": "luke-cage-season-1", "title": "Luke Cage — Season 1", "type": "Series", "era": "Street-level MCU", "year": "2016", "universe": "Earth-616", "scope": "core", "note": "", "release": "Sep 30, 2016", "upcoming": false, "poster": "https://upload.wikimedia.org/wikipedia/en/3/37/Luke_Cage_season_1_poster.jpeg", "timelineIndex": 26, "phase": "Defenders Saga", "saga": "Marvel Television", "phaseOfficiality": "Grouped by MCU release era"}, {"id": "iron-fist-season-1", "title": "Iron Fist — Season 1", "type": "Series", "era": "Street-level MCU", "year": "2016–2017", "universe": "Earth-616", "scope": "core", "note": "", "release": "Mar 17, 2017", "upcoming": false, "poster": "https://upload.wikimedia.org/wikipedia/en/e/ef/Iron_Fist_season_1_poster.jpg", "timelineIndex": 27, "phase": "Defenders Saga", "saga": "Marvel Television", "phaseOfficiality": "Grouped by MCU release era"}, {"id": "the-defenders", "title": "The Defenders", "type": "Series", "era": "Street-level crossover", "year": "2017", "universe": "Earth-616", "scope": "core", "note": "", "release": "Aug 18, 2017", "upcoming": false, "poster": "https://upload.wikimedia.org/wikipedia/en/7/72/The_Defenders_%28miniseries%29_logo.jpg", "timelineIndex": 28, "phase": "Defenders Saga", "saga": "Marvel Television", "phaseOfficiality": "Grouped by MCU release era"}, {"id": "captain-america-civil-war", "title": "Captain America: Civil War", "type": "Movie", "era": "Civil War", "year": "2016", "universe": "Earth-616", "scope": "core", "note": "", "release": "May 6, 2016", "upcoming": false, "poster": "https://upload.wikimedia.org/wikipedia/en/5/53/Captain_America_Civil_War_poster.jpg", "timelineIndex": 29, "phase": "Phase Three", "saga": "The Infinity Saga", "phaseOfficiality": "Official Marvel Studios phase"}, {"id": "black-widow", "title": "Black Widow", "type": "Movie", "era": "Post-Civil War", "year": "2016", "universe": "Earth-616", "scope": "core", "note": "", "release": "Jul 9, 2021", "upcoming": false, "poster": "https://upload.wikimedia.org/wikipedia/en/e/e9/Black_Widow_%282021_film%29_poster.jpg", "timelineIndex": 30, "phase": "Phase Four", "saga": "The Multiverse Saga", "phaseOfficiality": "Official Marvel Studios phase"}, {"id": "black-panther", "title": "Black Panther", "type": "Movie", "era": "Post-Civil War", "year": "2016", "universe": "Earth-616", "scope": "core", "note": "", "release": "Feb 16, 2018", "upcoming": false, "poster": "https://upload.wikimedia.org/wikipedia/en/d/d6/Black_Panther_%28film%29_poster.jpg", "timelineIndex": 31, "phase": "Phase Three", "saga": "The Infinity Saga", "phaseOfficiality": "Official Marvel Studios phase"}, {"id": "spider-man-homecoming", "title": "Spider-Man: Homecoming", "type": "Movie", "era": "Post-Civil War", "year": "2016", "universe": "Earth-616", "scope": "core", "note": "", "release": "Jul 7, 2017", "upcoming": false, "poster": "https://upload.wikimedia.org/wikipedia/en/f/f9/Spider-Man_Homecoming_poster.jpg", "timelineIndex": 32, "phase": "Phase Three", "saga": "The Infinity Saga", "phaseOfficiality": "Official Marvel Studios phase"}, {"id": "the-punisher-season-1", "title": "The Punisher — Season 1", "type": "Series", "era": "Street-level MCU", "year": "2016–2017", "universe": "Earth-616", "scope": "core", "note": "", "release": "Nov 17, 2017", "upcoming": false, "poster": "https://upload.wikimedia.org/wikipedia/en/2/21/The_Punisher_season_1_poster.jpg", "timelineIndex": 33, "phase": "Defenders Saga", "saga": "Marvel Television", "phaseOfficiality": "Grouped by MCU release era"}, {"id": "doctor-strange", "title": "Doctor Strange", "type": "Movie", "era": "Mystic MCU", "year": "2016–2017", "universe": "Earth-616", "scope": "core", "note": "", "release": "Nov 4, 2016", "upcoming": false, "poster": "https://upload.wikimedia.org/wikipedia/en/a/a1/Doctor_Strange_%282016_film%29_poster.jpg", "timelineIndex": 34, "phase": "Phase Three", "saga": "The Infinity Saga", "phaseOfficiality": "Official Marvel Studios phase"}, {"id": "jessica-jones-season-2", "title": "Jessica Jones — Season 2", "type": "Series", "era": "Street-level MCU", "year": "2017", "universe": "Earth-616", "scope": "core", "note": "", "release": "Mar 8, 2018", "upcoming": false, "poster": "https://upload.wikimedia.org/wikipedia/en/f/f0/Jessica_Jones_season_2_poster.jpg", "timelineIndex": 35, "phase": "Defenders Saga", "saga": "Marvel Television", "phaseOfficiality": "Grouped by MCU release era"}, {"id": "luke-cage-season-2", "title": "Luke Cage — Season 2", "type": "Series", "era": "Street-level MCU", "year": "2017", "universe": "Earth-616", "scope": "core", "note": "", "release": "Jun 22, 2018", "upcoming": false, "poster": "https://upload.wikimedia.org/wikipedia/en/d/d3/Luke_Cage_season_2_poster.jpg", "timelineIndex": 36, "phase": "Defenders Saga", "saga": "Marvel Television", "phaseOfficiality": "Grouped by MCU release era"}, {"id": "iron-fist-season-2", "title": "Iron Fist — Season 2", "type": "Series", "era": "Street-level MCU", "year": "2017", "universe": "Earth-616", "scope": "core", "note": "", "release": "Sep 7, 2018", "upcoming": false, "poster": "https://upload.wikimedia.org/wikipedia/en/c/c1/Iron_Fist_season_2_poster.jpg", "timelineIndex": 37, "phase": "Defenders Saga", "saga": "Marvel Television", "phaseOfficiality": "Grouped by MCU release era"}, {"id": "daredevil-season-3", "title": "Daredevil — Season 3", "type": "Series", "era": "Street-level MCU", "year": "2017", "universe": "Earth-616", "scope": "core", "note": "", "release": "Oct 19, 2018", "upcoming": false, "poster": "https://upload.wikimedia.org/wikipedia/en/1/19/Daredevil_season_3_poster.jpg", "timelineIndex": 38, "phase": "Defenders Saga", "saga": "Marvel Television", "phaseOfficiality": "Grouped by MCU release era"}, {"id": "thor-ragnarok", "title": "Thor: Ragnarok", "type": "Movie", "era": "Road to Infinity War", "year": "2017", "universe": "Earth-616", "scope": "core", "note": "", "release": "Nov 3, 2017", "upcoming": false, "poster": "https://upload.wikimedia.org/wikipedia/en/7/7d/Thor_Ragnarok_poster.jpg", "timelineIndex": 39, "phase": "Phase Three", "saga": "The Infinity Saga", "phaseOfficiality": "Official Marvel Studios phase"}, {"id": "the-punisher-season-2", "title": "The Punisher — Season 2", "type": "Series", "era": "Street-level MCU", "year": "2018", "universe": "Earth-616", "scope": "core", "note": "", "release": "Jan 18, 2019", "upcoming": false, "poster": "https://upload.wikimedia.org/wikipedia/en/1/17/The_Punisher_season_2_poster.jpg", "timelineIndex": 40, "phase": "Defenders Saga", "saga": "Marvel Television", "phaseOfficiality": "Grouped by MCU release era"}, {"id": "jessica-jones-season-3", "title": "Jessica Jones — Season 3", "type": "Series", "era": "Street-level MCU", "year": "2018", "universe": "Earth-616", "scope": "core", "note": "", "release": "Jun 14, 2019", "upcoming": false, "poster": "https://upload.wikimedia.org/wikipedia/en/3/3e/Jessica_Jones_season_3_poster.jpg", "timelineIndex": 41, "phase": "Defenders Saga", "saga": "Marvel Television", "phaseOfficiality": "Grouped by MCU release era"}, {"id": "ant-man-and-the-wasp", "title": "Ant-Man and the Wasp", "type": "Movie", "era": "Infinity War era", "year": "2018", "universe": "Earth-616", "scope": "core", "note": "", "release": "Jul 6, 2018", "upcoming": false, "poster": "https://upload.wikimedia.org/wikipedia/en/2/2c/Ant-Man_and_the_Wasp_poster.jpg", "timelineIndex": 42, "phase": "Phase Three", "saga": "The Infinity Saga", "phaseOfficiality": "Official Marvel Studios phase"}, {"id": "avengers-infinity-war", "title": "Avengers: Infinity War", "type": "Movie", "era": "Infinity War", "year": "2018", "universe": "Earth-616", "scope": "core", "note": "", "release": "Apr 27, 2018", "upcoming": false, "poster": "https://upload.wikimedia.org/wikipedia/en/4/4d/Avengers_Infinity_War_poster.jpg", "timelineIndex": 43, "phase": "Phase Three", "saga": "The Infinity Saga", "phaseOfficiality": "Official Marvel Studios phase"}, {"id": "avengers-endgame", "title": "Avengers: Endgame", "type": "Movie", "era": "The Blip / Time Heist", "year": "2018 → 2023", "universe": "Earth-616", "scope": "core", "note": "", "release": "Apr 26, 2019", "upcoming": false, "poster": "https://upload.wikimedia.org/wikipedia/en/0/0d/Avengers_Endgame_poster.jpg", "timelineIndex": 44, "phase": "Phase Three", "saga": "The Infinity Saga", "phaseOfficiality": "Official Marvel Studios phase"}, {"id": "loki-season-1", "title": "Loki — Season 1", "type": "Series", "era": "Outside normal time", "year": "TVA / multiverse", "universe": "Multiverse/TVA", "scope": "core", "note": "", "release": "Jun 9, 2021", "upcoming": false, "poster": "https://artworks.thetvdb.com/banners/v4/series/362472/posters/60c0fd48eba70.jpg", "timelineIndex": 45, "phase": "Phase Four", "saga": "The Multiverse Saga", "phaseOfficiality": "Official Marvel Studios phase"}, {"id": "what-if-season-1", "title": "What If...? — Season 1", "type": "Series", "era": "Multiverse", "year": "Alternate timelines", "universe": "Multiverse", "scope": "core", "note": "", "release": "Aug 11, 2021", "upcoming": false, "poster": "https://upload.wikimedia.org/wikipedia/en/9/91/What_If...%3F_season_1_poster.jpeg", "timelineIndex": 46, "phase": "Phase Four", "saga": "The Multiverse Saga", "phaseOfficiality": "Official Marvel Studios phase"}, {"id": "marvel-zombies", "title": "Marvel Zombies", "type": "Series", "era": "Alternate 2023", "year": "Alternate universe", "universe": "Multiverse", "scope": "core", "note": "Continuation of the zombie reality introduced in What If...? S1.", "release": "Sep 24, 2025", "upcoming": false, "poster": "https://upload.wikimedia.org/wikipedia/en/9/9c/Marvel_Zombies_%28miniseries%29_logo.png", "timelineIndex": 47, "phase": "Phase Six", "saga": "The Multiverse Saga", "phaseOfficiality": "Grouped by MCU release era"}, {"id": "wandavision", "title": "WandaVision", "type": "Series", "era": "Post-Endgame", "year": "2023", "universe": "Earth-616", "scope": "core", "note": "", "release": "Jan 15, 2021", "upcoming": false, "poster": "https://artworks.thetvdb.com/banners/series/362392/posters/5f6a1111c2752.jpg", "timelineIndex": 48, "phase": "Phase Four", "saga": "The Multiverse Saga", "phaseOfficiality": "Official Marvel Studios phase"}, {"id": "shang-chi-and-the-legend-of-the-ten-rings", "title": "Shang-Chi and the Legend of the Ten Rings", "type": "Movie", "era": "Post-Endgame", "year": "2024", "universe": "Earth-616", "scope": "core", "note": "", "release": "Sep 3, 2021", "upcoming": false, "poster": "https://upload.wikimedia.org/wikipedia/en/7/74/Shang-Chi_and_the_Legend_of_the_Ten_Rings_poster.jpeg", "timelineIndex": 49, "phase": "Phase Four", "saga": "The Multiverse Saga", "phaseOfficiality": "Official Marvel Studios phase"}, {"id": "the-falcon-and-the-winter-soldier", "title": "The Falcon and the Winter Soldier", "type": "Series", "era": "Post-Endgame", "year": "2024", "universe": "Earth-616", "scope": "core", "note": "", "release": "Mar 19, 2021", "upcoming": false, "poster": "https://artworks.thetvdb.com/banners/series/362496/posters/60271980c8a0a.jpg", "timelineIndex": 50, "phase": "Phase Four", "saga": "The Multiverse Saga", "phaseOfficiality": "Official Marvel Studios phase"}, {"id": "spider-man-far-from-home", "title": "Spider-Man: Far From Home", "type": "Movie", "era": "Post-Endgame", "year": "2024", "universe": "Earth-616", "scope": "core", "note": "", "release": "Jul 2, 2019", "upcoming": false, "poster": "https://upload.wikimedia.org/wikipedia/en/b/bd/Spider-Man_Far_From_Home_poster.jpg", "timelineIndex": 51, "phase": "Phase Three", "saga": "The Infinity Saga", "phaseOfficiality": "Official Marvel Studios phase"}, {"id": "eternals", "title": "Eternals", "type": "Movie", "era": "Post-Endgame", "year": "2024", "universe": "Earth-616", "scope": "core", "note": "", "release": "Nov 5, 2021", "upcoming": false, "poster": "https://upload.wikimedia.org/wikipedia/en/9/9b/Eternals_%28film%29_poster.jpeg", "timelineIndex": 52, "phase": "Phase Four", "saga": "The Multiverse Saga", "phaseOfficiality": "Official Marvel Studios phase"}, {"id": "spider-man-no-way-home", "title": "Spider-Man: No Way Home", "type": "Movie", "era": "Multiverse breach", "year": "2024", "universe": "Earth-616", "scope": "core", "note": "", "release": "Dec 17, 2021", "upcoming": false, "poster": "https://upload.wikimedia.org/wikipedia/en/0/00/Spider-Man_No_Way_Home_poster.jpg", "timelineIndex": 53, "phase": "Phase Four", "saga": "The Multiverse Saga", "phaseOfficiality": "Official Marvel Studios phase"}, {"id": "doctor-strange-in-the-multiverse-of-madness", "title": "Doctor Strange in the Multiverse of Madness", "type": "Movie", "era": "Multiverse", "year": "2024", "universe": "Earth-616", "scope": "core", "note": "", "release": "May 6, 2022", "upcoming": false, "poster": "https://upload.wikimedia.org/wikipedia/en/1/17/Doctor_Strange_in_the_Multiverse_of_Madness_poster.jpg", "timelineIndex": 54, "phase": "Phase Four", "saga": "The Multiverse Saga", "phaseOfficiality": "Official Marvel Studios phase"}, {"id": "hawkeye", "title": "Hawkeye", "type": "Series", "era": "New York / Christmas", "year": "2024", "universe": "Earth-616", "scope": "core", "note": "", "release": "Nov 24, 2021", "upcoming": false, "poster": "https://artworks.thetvdb.com/banners/v4/series/367146/posters/6140c0de6a2d2.jpg", "timelineIndex": 55, "phase": "Phase Four", "saga": "The Multiverse Saga", "phaseOfficiality": "Official Marvel Studios phase"}, {"id": "moon-knight", "title": "Moon Knight", "type": "Series", "era": "Post-Endgame", "year": "2025", "universe": "Earth-616", "scope": "core", "note": "", "release": "Mar 30, 2022", "upcoming": false, "poster": "https://upload.wikimedia.org/wikipedia/en/a/a8/Moon_Knight_%28miniseries%29_logo.jpg", "timelineIndex": 56, "phase": "Phase Four", "saga": "The Multiverse Saga", "phaseOfficiality": "Official Marvel Studios phase"}, {"id": "black-panther-wakanda-forever", "title": "Black Panther: Wakanda Forever", "type": "Movie", "era": "Wakanda / Talokan", "year": "2025", "universe": "Earth-616", "scope": "core", "note": "", "release": "Nov 11, 2022", "upcoming": false, "poster": "https://upload.wikimedia.org/wikipedia/en/3/3b/Black_Panther_Wakanda_Forever_poster.jpg", "timelineIndex": 57, "phase": "Phase Four", "saga": "The Multiverse Saga", "phaseOfficiality": "Official Marvel Studios phase"}, {"id": "echo", "title": "Echo", "type": "Series", "era": "Street-level MCU", "year": "2025", "universe": "Earth-616", "scope": "core", "note": "", "release": "Jan 9, 2024", "upcoming": false, "poster": "https://upload.wikimedia.org/wikipedia/en/9/99/Echo_%28miniseries%29_logo.jpg", "timelineIndex": 58, "phase": "Phase Five", "saga": "The Multiverse Saga", "phaseOfficiality": "Official Marvel Studios phase"}, {"id": "she-hulk-attorney-at-law", "title": "She-Hulk: Attorney at Law", "type": "Series", "era": "Post-Endgame", "year": "2025", "universe": "Earth-616", "scope": "core", "note": "", "release": "Aug 18, 2022", "upcoming": false, "poster": "https://upload.wikimedia.org/wikipedia/en/3/32/She-Hulk_Attorney_at_Law_logo.jpg", "timelineIndex": 59, "phase": "Phase Four", "saga": "The Multiverse Saga", "phaseOfficiality": "Official Marvel Studios phase"}, {"id": "ms-marvel", "title": "Ms. Marvel", "type": "Series", "era": "Cosmic / mutant bridge", "year": "2025", "universe": "Earth-616", "scope": "core", "note": "", "release": "Jun 8, 2022", "upcoming": false, "poster": "https://artworks.thetvdb.com/banners/v4/series/368612/posters/6300e82d77f79.jpg", "timelineIndex": 60, "phase": "Phase Four", "saga": "The Multiverse Saga", "phaseOfficiality": "Official Marvel Studios phase"}, {"id": "thor-love-and-thunder", "title": "Thor: Love and Thunder", "type": "Movie", "era": "Thor", "year": "2025", "universe": "Earth-616", "scope": "core", "note": "", "release": "Jul 8, 2022", "upcoming": false, "poster": "https://upload.wikimedia.org/wikipedia/en/8/88/Thor_Love_and_Thunder_poster.jpeg", "timelineIndex": 61, "phase": "Phase Four", "saga": "The Multiverse Saga", "phaseOfficiality": "Official Marvel Studios phase"}, {"id": "ironheart", "title": "Ironheart", "type": "Series", "era": "After Wakanda Forever", "year": "2025", "universe": "Earth-616", "scope": "core", "note": "", "release": "Jun 24, 2025", "upcoming": false, "poster": "https://upload.wikimedia.org/wikipedia/en/e/e9/Ironheart_%28miniseries%29_logo.png", "timelineIndex": 62, "phase": "Phase Five", "saga": "The Multiverse Saga", "phaseOfficiality": "Official Marvel Studios phase"}, {"id": "werewolf-by-night", "title": "Werewolf by Night", "type": "Special", "era": "Supernatural MCU", "year": "2025", "universe": "Earth-616", "scope": "core", "note": "", "release": "Oct 7, 2022", "upcoming": false, "poster": "https://upload.wikimedia.org/wikipedia/en/0/06/Werewolf_by_Night_%28TV_special%29_poster.jpg", "timelineIndex": 63, "phase": "Phase Four", "saga": "The Multiverse Saga", "phaseOfficiality": "Official Marvel Studios phase"}, {"id": "the-guardians-of-the-galaxy-holiday-special", "title": "The Guardians of the Galaxy Holiday Special", "type": "Special", "era": "Guardians", "year": "Christmas 2025", "universe": "Earth-616", "scope": "core", "note": "", "release": "Nov 25, 2022", "upcoming": false, "poster": "https://upload.wikimedia.org/wikipedia/en/e/e3/The_Guardians_of_the_Galaxy_Holiday_Special_poster.jpg", "timelineIndex": 64, "phase": "Phase Four", "saga": "The Multiverse Saga", "phaseOfficiality": "Official Marvel Studios phase"}, {"id": "ant-man-and-the-wasp-quantumania", "title": "Ant-Man and the Wasp: Quantumania", "type": "Movie", "era": "Quantum Realm", "year": "2026", "universe": "Earth-616", "scope": "core", "note": "", "release": "Feb 17, 2023", "upcoming": false, "poster": "https://upload.wikimedia.org/wikipedia/en/3/30/Ant-Man_and_the_Wasp_Quantumania_poster.jpg", "timelineIndex": 65, "phase": "Phase Five", "saga": "The Multiverse Saga", "phaseOfficiality": "Official Marvel Studios phase"}, {"id": "guardians-of-the-galaxy-vol-3", "title": "Guardians of the Galaxy Vol. 3", "type": "Movie", "era": "Guardians", "year": "2026", "universe": "Earth-616", "scope": "core", "note": "", "release": "May 5, 2023", "upcoming": false, "poster": "https://upload.wikimedia.org/wikipedia/en/7/74/Guardians_of_the_Galaxy_Vol._3_poster.jpg", "timelineIndex": 66, "phase": "Phase Five", "saga": "The Multiverse Saga", "phaseOfficiality": "Official Marvel Studios phase"}, {"id": "secret-invasion", "title": "Secret Invasion", "type": "Series", "era": "Skrull conflict", "year": "2026", "universe": "Earth-616", "scope": "core", "note": "", "release": "Jun 21, 2023", "upcoming": false, "poster": "https://upload.wikimedia.org/wikipedia/en/9/91/Secret_Invasion_%28miniseries%29_logo.jpg", "timelineIndex": 67, "phase": "Phase Five", "saga": "The Multiverse Saga", "phaseOfficiality": "Official Marvel Studios phase"}, {"id": "the-marvels", "title": "The Marvels", "type": "Movie", "era": "Cosmic / multiverse", "year": "2026", "universe": "Earth-616", "scope": "core", "note": "", "release": "Nov 10, 2023", "upcoming": false, "poster": "https://upload.wikimedia.org/wikipedia/en/7/7a/The_Marvels_poster.jpg", "timelineIndex": 68, "phase": "Phase Five", "saga": "The Multiverse Saga", "phaseOfficiality": "Official Marvel Studios phase"}, {"id": "loki-season-2", "title": "Loki — Season 2", "type": "Series", "era": "Outside normal time", "year": "TVA / multiverse", "universe": "Multiverse/TVA", "scope": "core", "note": "", "release": "Oct 5, 2023", "upcoming": false, "poster": "https://artworks.thetvdb.com/banners/v4/series/362472/posters/60c0fd48eba70.jpg", "timelineIndex": 69, "phase": "Phase Five", "saga": "The Multiverse Saga", "phaseOfficiality": "Official Marvel Studios phase"}, {"id": "what-if-season-2", "title": "What If...? — Season 2", "type": "Series", "era": "Multiverse", "year": "Alternate timelines", "universe": "Multiverse", "scope": "core", "note": "", "release": "Dec 22, 2023", "upcoming": false, "poster": "https://upload.wikimedia.org/wikipedia/en/b/b4/What_If...%3F_season_2_poster.jpeg", "timelineIndex": 70, "phase": "Phase Five", "saga": "The Multiverse Saga", "phaseOfficiality": "Official Marvel Studios phase"}, {"id": "deadpool-wolverine", "title": "Deadpool & Wolverine", "type": "Movie", "era": "TVA / Fox multiverse", "year": "2024 / outside time", "universe": "Multiverse/Earth-10005", "scope": "core", "note": "", "release": "Jul 26, 2024", "upcoming": false, "poster": "https://upload.wikimedia.org/wikipedia/en/4/4c/Deadpool_%26_Wolverine_poster.jpg", "timelineIndex": 71, "phase": "Phase Five", "saga": "The Multiverse Saga", "phaseOfficiality": "Official Marvel Studios phase"}, {"id": "agatha-all-along", "title": "Agatha All Along", "type": "Series", "era": "Westview aftermath", "year": "2026", "universe": "Earth-616", "scope": "core", "note": "", "release": "Sep 18, 2024", "upcoming": false, "poster": "https://upload.wikimedia.org/wikipedia/en/7/70/Agatha_All_Along_logo.jpg", "timelineIndex": 72, "phase": "Phase Five", "saga": "The Multiverse Saga", "phaseOfficiality": "Official Marvel Studios phase"}, {"id": "what-if-season-3", "title": "What If...? — Season 3", "type": "Series", "era": "Multiverse", "year": "Alternate timelines", "universe": "Multiverse", "scope": "core", "note": "", "release": "Dec 22, 2024", "upcoming": false, "poster": "https://upload.wikimedia.org/wikipedia/en/b/ba/What_If...%3F_season_3_poster.jpeg", "timelineIndex": 73, "phase": "Phase Five", "saga": "The Multiverse Saga", "phaseOfficiality": "Official Marvel Studios phase"}, {"id": "daredevil-born-again-season-1", "title": "Daredevil: Born Again — Season 1", "type": "Series", "era": "Street-level MCU", "year": "2026–2027", "universe": "Earth-616", "scope": "core", "note": "", "release": "Mar 4, 2025", "upcoming": false, "poster": "https://en.wikipedia.org/wiki/Special:Redirect/file/Daredevil_Born_Again_season_1_poster.jpg", "timelineIndex": 74, "phase": "Phase Five", "saga": "The Multiverse Saga", "phaseOfficiality": "Official Marvel Studios phase"}, {"id": "captain-america-brave-new-world", "title": "Captain America: Brave New World", "type": "Movie", "era": "New Captain America", "year": "2026–2027", "universe": "Earth-616", "scope": "core", "note": "", "release": "Feb 14, 2025", "upcoming": false, "poster": "https://upload.wikimedia.org/wikipedia/en/a/a4/Captain_America_Brave_New_World_poster.jpg", "timelineIndex": 75, "phase": "Phase Five", "saga": "The Multiverse Saga", "phaseOfficiality": "Official Marvel Studios phase"}, {"id": "thunderbolts-the-new-avengers", "title": "Thunderbolts* / The New Avengers", "type": "Movie", "era": "New Avengers", "year": "2027", "universe": "Earth-616", "scope": "core", "note": "", "release": "May 2, 2025", "upcoming": false, "poster": "https://upload.wikimedia.org/wikipedia/en/9/90/Thunderbolts%2A_poster.jpg", "timelineIndex": 76, "phase": "Phase Five", "saga": "The Multiverse Saga", "phaseOfficiality": "Official Marvel Studios phase"}, {"id": "the-fantastic-four-first-steps", "title": "The Fantastic Four: First Steps", "type": "Movie", "era": "Earth-828", "year": "1964 (Earth-828)", "universe": "Earth-828", "scope": "core", "note": "Alternate-universe 1960s setting; Marvel's current MCU timeline places it in the modern Multiverse Saga sequence.", "release": "Jul 25, 2025", "upcoming": false, "poster": "https://upload.wikimedia.org/wikipedia/en/1/13/The_Fantastic_Four_First_Steps_poster.jpg", "timelineIndex": 77, "phase": "Phase Six", "saga": "The Multiverse Saga", "phaseOfficiality": "Official Marvel Studios phase"}, {"id": "wonder-man", "title": "Wonder Man", "type": "Series", "era": "Hollywood / present day", "year": "2025–2027", "universe": "Earth-616", "scope": "core", "note": "", "release": "Jan 27, 2026", "upcoming": false, "poster": "https://image.tmdb.org/t/p/original/qwSmwCEMzlUn9Y3XbBIx3CLMIAK.jpg", "timelineIndex": 78, "phase": "Phase Six", "saga": "The Multiverse Saga", "phaseOfficiality": "Grouped by MCU release era"}, {"id": "daredevil-born-again-season-2", "title": "Daredevil: Born Again — Season 2", "type": "Series", "era": "Street-level MCU", "year": "2027", "universe": "Earth-616", "scope": "core", "note": "", "release": "Mar 24, 2026", "upcoming": false, "poster": "https://en.wikipedia.org/wiki/Special:Redirect/file/Daredevil_Born_Again_season_2_poster.jpeg", "timelineIndex": 79, "phase": "Phase Six", "saga": "The Multiverse Saga", "phaseOfficiality": "Grouped by MCU release era"}, {"id": "the-punisher-one-last-kill", "title": "The Punisher: One Last Kill", "type": "Special", "era": "Street-level MCU", "year": "2027", "universe": "Earth-616", "scope": "core", "note": "Runs alongside the Born Again era.", "release": "May 12, 2026", "upcoming": false, "poster": "https://upload.wikimedia.org/wikipedia/en/a/a0/The_Punisher_One_Last_Kill_poster.jpg", "timelineIndex": 80, "phase": "Phase Six", "saga": "The Multiverse Saga", "phaseOfficiality": "Grouped by MCU release era"}, {"id": "spider-man-brand-new-day", "title": "Spider-Man: Brand New Day", "type": "Movie", "era": "Current MCU era", "year": "2028", "universe": "Earth-616", "scope": "core", "note": "Released before Doomsday; Peter's latest MCU chapter.", "release": "Jul 31, 2026", "upcoming": false, "poster": "https://upload.wikimedia.org/wikipedia/en/9/9a/Spider-Man_Brand_New_Day_poster.jpg", "timelineIndex": 81, "phase": "Phase Six", "saga": "The Multiverse Saga", "phaseOfficiality": "Official Marvel Studios phase"}, {"id": "visionquest", "title": "VisionQuest", "type": "Series", "era": "Current MCU era", "year": "Official timeline slot TBD", "universe": "Earth-616", "scope": "core", "note": "Confirmed to release before Doomsday; Marvel has not yet published its exact Disney+ timeline position.", "release": "Oct 14, 2026", "upcoming": true, "poster": "https://upload.wikimedia.org/wikipedia/en/d/d5/VisionQuest_logo.jpg", "timelineIndex": 82, "phase": "Phase Six", "saga": "The Multiverse Saga", "phaseOfficiality": "Grouped by MCU release era"}, {"id": "legacy-x2-x-men-united", "title": "X2: X-Men United", "type": "Movie", "era": "Fox X-Men", "year": "2003", "universe": "Fox X-Men", "scope": "legacy", "note": "", "release": "May 2, 2003", "upcoming": false, "poster": "https://upload.wikimedia.org/wikipedia/en/3/3e/X2_poster.jpg", "timelineIndex": null, "phase": "Legacy Multiverse", "saga": "Separate universes", "phaseOfficiality": "Not part of MCU phase numbering"}, {"id": "legacy-x-men-the-last-stand", "title": "X-Men: The Last Stand", "type": "Movie", "era": "Fox X-Men", "year": "2006", "universe": "Fox X-Men", "scope": "legacy", "note": "", "release": "May 26, 2006", "upcoming": false, "poster": "https://upload.wikimedia.org/wikipedia/en/5/5b/X-Men_The_Last_Stand_theatrical_poster.jpg", "timelineIndex": null, "phase": "Legacy Multiverse", "saga": "Separate universes", "phaseOfficiality": "Not part of MCU phase numbering"}, {"id": "legacy-x-men-origins-wolverine", "title": "X-Men Origins: Wolverine", "type": "Movie", "era": "Fox X-Men", "year": "2009", "universe": "Fox X-Men", "scope": "legacy", "note": "", "release": "May 1, 2009", "upcoming": false, "poster": "https://en.wikipedia.org/wiki/Special:Redirect/file/X-Men_Origins_Wolverine_theatrical_poster.jpg", "timelineIndex": null, "phase": "Legacy Multiverse", "saga": "Separate universes", "phaseOfficiality": "Not part of MCU phase numbering"}, {"id": "legacy-x-men-first-class", "title": "X-Men: First Class", "type": "Movie", "era": "Fox X-Men", "year": "2011", "universe": "Fox X-Men", "scope": "legacy", "note": "", "release": "Jun 3, 2011", "upcoming": false, "poster": "https://upload.wikimedia.org/wikipedia/en/5/55/X-MenFirstClassMoviePoster.jpg", "timelineIndex": null, "phase": "Legacy Multiverse", "saga": "Separate universes", "phaseOfficiality": "Not part of MCU phase numbering"}, {"id": "legacy-the-wolverine", "title": "The Wolverine", "type": "Movie", "era": "Fox X-Men", "year": "2013", "universe": "Fox X-Men", "scope": "legacy", "note": "", "release": "Jul 26, 2013", "upcoming": false, "poster": "https://en.wikipedia.org/wiki/Special:Redirect/file/The_Wolverine_posterUS.jpg", "timelineIndex": null, "phase": "Legacy Multiverse", "saga": "Separate universes", "phaseOfficiality": "Not part of MCU phase numbering"}, {"id": "legacy-x-men-days-of-future-past", "title": "X-Men: Days of Future Past", "type": "Movie", "era": "Fox X-Men", "year": "2014", "universe": "Fox X-Men", "scope": "legacy", "note": "", "release": "May 23, 2014", "upcoming": false, "poster": "https://upload.wikimedia.org/wikipedia/en/0/0c/X-Men_Days_of_Future_Past_poster.jpg", "timelineIndex": null, "phase": "Legacy Multiverse", "saga": "Separate universes", "phaseOfficiality": "Not part of MCU phase numbering"}, {"id": "legacy-deadpool", "title": "Deadpool", "type": "Movie", "era": "Fox X-Men / Deadpool", "year": "2016", "universe": "Fox X-Men / Deadpool", "scope": "legacy", "note": "", "release": "Feb 12, 2016", "upcoming": false, "poster": "https://upload.wikimedia.org/wikipedia/en/2/23/Deadpool_%282016_poster%29.png", "timelineIndex": null, "phase": "Legacy Multiverse", "saga": "Separate universes", "phaseOfficiality": "Not part of MCU phase numbering"}, {"id": "legacy-x-men-apocalypse", "title": "X-Men: Apocalypse", "type": "Movie", "era": "Fox X-Men", "year": "2016", "universe": "Fox X-Men", "scope": "legacy", "note": "", "release": "May 27, 2016", "upcoming": false, "poster": "https://en.wikipedia.org/wiki/Special:Redirect/file/X-Men_Apocalypse_poster.jpg", "timelineIndex": null, "phase": "Legacy Multiverse", "saga": "Separate universes", "phaseOfficiality": "Not part of MCU phase numbering"}, {"id": "legacy-logan", "title": "Logan", "type": "Movie", "era": "Fox X-Men", "year": "2017", "universe": "Fox X-Men", "scope": "legacy", "note": "", "release": "Mar 3, 2017", "upcoming": false, "poster": "https://upload.wikimedia.org/wikipedia/en/3/37/Logan_2017_poster.jpg", "timelineIndex": null, "phase": "Legacy Multiverse", "saga": "Separate universes", "phaseOfficiality": "Not part of MCU phase numbering"}, {"id": "legacy-deadpool-2", "title": "Deadpool 2", "type": "Movie", "era": "Fox X-Men / Deadpool", "year": "2018", "universe": "Fox X-Men / Deadpool", "scope": "legacy", "note": "", "release": "May 18, 2018", "upcoming": false, "poster": "https://upload.wikimedia.org/wikipedia/en/c/cf/Deadpool_2_poster.jpg", "timelineIndex": null, "phase": "Legacy Multiverse", "saga": "Separate universes", "phaseOfficiality": "Not part of MCU phase numbering"}, {"id": "legacy-dark-phoenix", "title": "Dark Phoenix", "type": "Movie", "era": "Fox X-Men", "year": "2019", "universe": "Fox X-Men", "scope": "legacy", "note": "", "release": "Jun 7, 2019", "upcoming": false, "poster": "https://en.wikipedia.org/wiki/Special:Redirect/file/Dark_Phoenix_%28film%29.png", "timelineIndex": null, "phase": "Legacy Multiverse", "saga": "Separate universes", "phaseOfficiality": "Not part of MCU phase numbering"}, {"id": "legacy-the-new-mutants", "title": "The New Mutants", "type": "Movie", "era": "Fox X-Men", "year": "2020", "universe": "Fox X-Men", "scope": "legacy", "note": "", "release": "Aug 28, 2020", "upcoming": false, "poster": "https://en.wikipedia.org/wiki/Special:Redirect/file/The_New_Mutants_poster.jpg", "timelineIndex": null, "phase": "Legacy Multiverse", "saga": "Separate universes", "phaseOfficiality": "Not part of MCU phase numbering"}, {"id": "legacy-spider-man", "title": "Spider-Man", "type": "Movie", "era": "Raimi Spider-Man", "year": "2002", "universe": "Raimi Spider-Man", "scope": "legacy", "note": "", "release": "May 3, 2002", "upcoming": false, "poster": "https://en.wikipedia.org/wiki/Special:Redirect/file/Spider-Man2002Poster.jpg", "timelineIndex": null, "phase": "Legacy Multiverse", "saga": "Separate universes", "phaseOfficiality": "Not part of MCU phase numbering"}, {"id": "legacy-spider-man-2", "title": "Spider-Man 2", "type": "Movie", "era": "Raimi Spider-Man", "year": "2004", "universe": "Raimi Spider-Man", "scope": "legacy", "note": "", "release": "Jun 30, 2004", "upcoming": false, "poster": "https://en.wikipedia.org/wiki/Special:Redirect/file/Spider-Man_2_Poster.jpg", "timelineIndex": null, "phase": "Legacy Multiverse", "saga": "Separate universes", "phaseOfficiality": "Not part of MCU phase numbering"}, {"id": "legacy-spider-man-3", "title": "Spider-Man 3", "type": "Movie", "era": "Raimi Spider-Man", "year": "2007", "universe": "Raimi Spider-Man", "scope": "legacy", "note": "", "release": "May 4, 2007", "upcoming": false, "poster": "https://en.wikipedia.org/wiki/Special:Redirect/file/Spider-Man_3%2C_International_Poster.jpg", "timelineIndex": null, "phase": "Legacy Multiverse", "saga": "Separate universes", "phaseOfficiality": "Not part of MCU phase numbering"}, {"id": "legacy-the-amazing-spider-man", "title": "The Amazing Spider-Man", "type": "Movie", "era": "Amazing Spider-Man", "year": "2012", "universe": "Amazing Spider-Man", "scope": "legacy", "note": "", "release": "Jul 3, 2012", "upcoming": false, "poster": "https://en.wikipedia.org/wiki/Special:Redirect/file/The_Amazing_Spider-Man_theatrical_poster.jpeg", "timelineIndex": null, "phase": "Legacy Multiverse", "saga": "Separate universes", "phaseOfficiality": "Not part of MCU phase numbering"}, {"id": "legacy-the-amazing-spider-man-2", "title": "The Amazing Spider-Man 2", "type": "Movie", "era": "Amazing Spider-Man", "year": "2014", "universe": "Amazing Spider-Man", "scope": "legacy", "note": "", "release": "May 2, 2014", "upcoming": false, "poster": "https://en.wikipedia.org/wiki/Special:Redirect/file/The_Amazing_Spider-Man_2_poster.jpg", "timelineIndex": null, "phase": "Legacy Multiverse", "saga": "Separate universes", "phaseOfficiality": "Not part of MCU phase numbering"}, {"id": "legacy-x-men-the-animated-series-seasons-1-5", "title": "X-Men: The Animated Series — Seasons 1–5", "type": "Series", "era": "X-Men '97 continuity", "year": "1992–1997", "universe": "X-Men '97 continuity", "scope": "legacy", "note": "", "release": "Oct 31, 1992", "upcoming": false, "poster": "https://en.wikipedia.org/wiki/Special:Redirect/file/X-Men_1992_series_logo.png", "timelineIndex": null, "phase": "Legacy Multiverse", "saga": "Separate universes", "phaseOfficiality": "Not part of MCU phase numbering"}, {"id": "legacy-x-men-97-season-1", "title": "X-Men '97 — Season 1", "type": "Series", "era": "X-Men '97 continuity", "year": "2024", "universe": "X-Men '97 continuity", "scope": "legacy", "note": "", "release": "Mar 20, 2024", "upcoming": false, "poster": "https://artworks.thetvdb.com/banners/v4/series/412432/posters/6a56ddf18b0be.jpg", "timelineIndex": null, "phase": "Legacy Multiverse", "saga": "Separate universes", "phaseOfficiality": "Not part of MCU phase numbering"}, {"id": "legacy-x-men-97-season-2", "title": "X-Men '97 — Season 2", "type": "Series", "era": "X-Men '97 continuity", "year": "2026", "universe": "X-Men '97 continuity", "scope": "legacy", "note": "", "release": "Jul 1, 2026", "upcoming": false, "poster": "https://artworks.thetvdb.com/banners/v4/series/412432/posters/6a56ddf18b0be.jpg", "timelineIndex": null, "phase": "Legacy Multiverse", "saga": "Separate universes", "phaseOfficiality": "Not part of MCU phase numbering"}, {"id": "legacy-your-friendly-neighborhood-spider-man-season-1", "title": "Your Friendly Neighborhood Spider-Man — Season 1", "type": "Series", "era": "Alternate Spider-Man", "year": "Alternate 2016 era", "universe": "Alternate Spider-Man", "scope": "legacy", "note": "", "release": "Jan 29, 2025", "upcoming": false, "poster": "https://upload.wikimedia.org/wikipedia/en/a/a8/Your_Friendly_Neighborhood_Spider-Man_logo.png", "timelineIndex": null, "phase": "Legacy Multiverse", "saga": "Separate universes", "phaseOfficiality": "Not part of MCU phase numbering"}, {"id": "legacy-your-friendly-neighborhood-spider-man-season-2", "title": "Your Friendly Neighborhood Spider-Man — Season 2", "type": "Series", "era": "Alternate Spider-Man", "year": "2026 release", "universe": "Alternate Spider-Man", "scope": "legacy", "note": "Alternate timeline; scheduled for fall 2026.", "release": "Fall 2026", "upcoming": false, "poster": "https://upload.wikimedia.org/wikipedia/en/a/a8/Your_Friendly_Neighborhood_Spider-Man_logo.png", "timelineIndex": null, "phase": "Legacy Multiverse", "saga": "Separate universes", "phaseOfficiality": "Not part of MCU phase numbering"}, {"id": "legacy-agent-carter-season-1", "title": "Agent Carter — Season 1", "type": "Series", "era": "Peggy Carter / post-WWII", "year": "1946", "universe": "MCU-adjacent", "scope": "legacy", "note": "Continues Peggy Carter's post-war story.", "release": "Jan 6, 2015", "upcoming": false, "poster": "https://upload.wikimedia.org/wikipedia/en/e/e7/Agent_Carter_TV_series_logo.jpg", "timelineIndex": null, "phase": "Legacy Multiverse", "saga": "MCU-adjacent", "phaseOfficiality": "Not listed in Marvel's current official Complete MCU Timeline"}, {"id": "legacy-agent-carter-season-2", "title": "Agent Carter — Season 2", "type": "Series", "era": "Peggy Carter / post-WWII", "year": "1947", "universe": "MCU-adjacent", "scope": "legacy", "note": "Further Peggy Carter background; optional MCU-adjacent viewing.", "release": "Jan 19, 2016", "upcoming": false, "poster": "https://upload.wikimedia.org/wikipedia/en/e/e7/Agent_Carter_TV_series_logo.jpg", "timelineIndex": null, "phase": "Legacy Multiverse", "saga": "MCU-adjacent", "phaseOfficiality": "Not listed in Marvel's current official Complete MCU Timeline"}, {"id": "avengers-doomsday", "title": "Avengers: Doomsday", "type": "Movie", "era": "Upcoming MCU", "year": "Dec 18, 2026", "universe": "Earth-616 / Multiverse Saga", "scope": "core", "note": "Confirmed theatrical release. Exact post-Brand-New-Day in-universe timeline slot has not been published.", "release": "Dec 18, 2026", "upcoming": true, "poster": "", "timelineIndex": 83, "phase": "Phase Six", "saga": "The Multiverse Saga", "phaseOfficiality": "Official Marvel Studios Phase Six film", "futureTarget": true, "futureStatus": "dated", "releaseSort": "2026-12-18", "officialTimelineSlot": "TBD"}, {"id": "avengers-secret-wars", "title": "Avengers: Secret Wars", "type": "Movie", "era": "Upcoming MCU", "year": "Dec 17, 2027", "universe": "Earth-616 / Multiverse Saga", "scope": "core", "note": "Confirmed theatrical release and direct follow-up to the current Avengers event cycle.", "release": "Dec 17, 2027", "upcoming": true, "poster": "", "timelineIndex": 84, "phase": "Phase Six", "saga": "The Multiverse Saga", "phaseOfficiality": "Official Marvel Studios Phase Six film", "futureTarget": true, "futureStatus": "dated", "releaseSort": "2027-12-17", "officialTimelineSlot": "TBD"}, {"id": "x-men-2028", "title": "X-Men (2028)", "type": "Movie", "era": "Upcoming MCU", "year": "May 5, 2028", "universe": "MCU", "scope": "core", "note": "Marvel Studios' new X-Men film. The official phase and exact in-universe timeline position have not yet been announced.", "release": "May 5, 2028", "upcoming": true, "poster": "", "timelineIndex": 85, "phase": "Future MCU / Phase TBD", "saga": "Future MCU", "phaseOfficiality": "Official Marvel Studios film; phase not yet announced", "futureTarget": true, "futureStatus": "dated", "releaseSort": "2028-05-05", "officialTimelineSlot": "TBD"}, {"id": "ghost-rider", "title": "Ghost Rider", "type": "Movie", "era": "Upcoming MCU", "year": "2028", "universe": "Earth-616 / Multiverse Saga", "scope": "core", "note": "Marvel Studios has confirmed the film for 2028. Exact date, phase and in-universe timeline position remain TBD.", "release": "2028", "upcoming": true, "poster": "", "timelineIndex": 86, "phase": "Future MCU / Phase TBD", "saga": "Future MCU", "phaseOfficiality": "Official Marvel Studios film; phase/date within 2028 not yet announced", "futureTarget": true, "futureStatus": "year-only", "releaseSort": "2028-99-01", "officialTimelineSlot": "TBD"}, {"id": "black-panther-3", "title": "Black Panther 3", "type": "Movie", "era": "Upcoming MCU", "year": "Dec 15, 2028", "universe": "Earth-616 / Multiverse Saga", "scope": "core", "note": "Third Black Panther film directed by Ryan Coogler. Exact MCU timeline slot has not yet been published.", "release": "Dec 15, 2028", "upcoming": true, "poster": "", "timelineIndex": 87, "phase": "Future MCU / Phase TBD", "saga": "Future MCU", "phaseOfficiality": "Official Marvel Studios film; phase not yet announced", "futureTarget": true, "futureStatus": "dated", "releaseSort": "2028-12-15", "officialTimelineSlot": "TBD"}, {"id": "blade", "title": "Blade", "type": "Movie", "era": "Upcoming MCU", "year": "Undated", "universe": "Earth-616 / Multiverse Saga", "scope": "core", "note": "Officially announced Marvel Studios film starring Mahershala Ali. No current release date or phase is published.", "release": "TBD", "upcoming": true, "poster": "", "timelineIndex": 88, "phase": "Future MCU / Phase TBD", "saga": "Future MCU", "phaseOfficiality": "Official Marvel Studios movie page; release date currently TBD", "futureTarget": true, "futureStatus": "undated", "releaseSort": "9998-01-01", "officialTimelineSlot": "TBD"}, {"id": "armor-wars", "title": "Armor Wars", "type": "Movie", "era": "Upcoming MCU", "year": "Undated", "universe": "Earth-616 / Multiverse Saga", "scope": "core", "note": "Officially announced theatrical Marvel Studios project starring Don Cheadle. No current release date or phase is published.", "release": "TBD", "upcoming": true, "poster": "", "timelineIndex": 89, "phase": "Future MCU / Phase TBD", "saga": "Future MCU", "phaseOfficiality": "Official Marvel Studios movie page; release date currently TBD", "futureTarget": true, "futureStatus": "undated", "releaseSort": "9999-01-01", "officialTimelineSlot": "TBD"}, {"id": "legacy-x-men", "title": "X-Men", "type": "Movie", "era": "Fox X-Men", "year": "2000", "universe": "Fox X-Men", "scope": "legacy", "note": "", "release": "Jul 14, 2000", "upcoming": false, "poster": "https://upload.wikimedia.org/wikipedia/en/8/81/X-MenfilmPoster.jpg", "timelineIndex": null, "phase": "Legacy Multiverse", "saga": "Separate universes", "phaseOfficiality": "Not part of MCU phase numbering"}];
+const phaseOrder=["Phase One","Phase Two","Phase Three","Defenders Saga","Phase Four","Phase Five","Phase Six","Future MCU / Phase TBD"];
+const phaseMeta={"Phase One": {"saga": "The Infinity Saga", "sub": "The Avengers Initiative"}, "Phase Two": {"saga": "The Infinity Saga", "sub": "The world expands"}, "Phase Three": {"saga": "The Infinity Saga", "sub": "Civil War to Endgame"}, "Defenders Saga": {"saga": "Marvel Television", "sub": "Runs alongside Phases Two–Three; not officially phase-numbered"}, "Phase Four": {"saga": "The Multiverse Saga", "sub": "The post-Endgame era begins"}, "Phase Five": {"saga": "The Multiverse Saga", "sub": "Multiverse escalation and new teams"}, "Phase Six": {"saga": "The Multiverse Saga", "sub": "Current Multiverse Saga phase"}, "Future MCU / Phase TBD": {"saga": "Confirmed Future MCU", "sub": "Officially announced films whose Marvel Studios phase has not yet been published"}};
+const directEssential={"Captain America: The First Avenger": [], "Captain Marvel": [], "Iron Man": [], "Iron Man 2": ["Iron Man"], "The Incredible Hulk": [], "Thor": [], "The Avengers": ["Iron Man", "Thor", "Captain America: The First Avenger"], "Thor: The Dark World": ["Thor", "The Avengers"], "Iron Man 3": ["Iron Man 2", "The Avengers"], "Captain America: The Winter Soldier": ["Captain America: The First Avenger", "The Avengers"], "Guardians of the Galaxy": [], "Guardians of the Galaxy Vol. 2": ["Guardians of the Galaxy"], "Avengers: Age of Ultron": ["The Avengers"], "Ant-Man": [], "Captain America: Civil War": ["Captain America: The Winter Soldier", "Avengers: Age of Ultron", "Ant-Man"], "Black Widow": ["Captain America: Civil War"], "Black Panther": ["Captain America: Civil War"], "Spider-Man: Homecoming": ["Captain America: Civil War"], "Doctor Strange": [], "Thor: Ragnarok": ["Thor: The Dark World", "Avengers: Age of Ultron"], "Ant-Man and the Wasp": ["Ant-Man", "Captain America: Civil War"], "Avengers: Infinity War": ["Captain America: Civil War", "Thor: Ragnarok", "Doctor Strange", "Guardians of the Galaxy Vol. 2", "Black Panther", "Spider-Man: Homecoming"], "Avengers: Endgame": ["Avengers: Infinity War", "Ant-Man and the Wasp", "Captain Marvel"], "Shang-Chi and the Legend of the Ten Rings": [], "Spider-Man: Far From Home": ["Spider-Man: Homecoming", "Avengers: Infinity War", "Avengers: Endgame"], "Eternals": [], "Spider-Man: No Way Home": ["Spider-Man: Homecoming", "Spider-Man: Far From Home"], "Doctor Strange in the Multiverse of Madness": ["Doctor Strange", "WandaVision"], "Black Panther: Wakanda Forever": ["Black Panther", "Avengers: Endgame"], "Thor: Love and Thunder": ["Thor: Ragnarok", "Avengers: Infinity War", "Avengers: Endgame"], "Ant-Man and the Wasp: Quantumania": ["Ant-Man", "Ant-Man and the Wasp", "Avengers: Endgame"], "Guardians of the Galaxy Vol. 3": ["Guardians of the Galaxy", "Guardians of the Galaxy Vol. 2", "Avengers: Infinity War", "Avengers: Endgame"], "The Marvels": ["Captain Marvel", "WandaVision", "Ms. Marvel"], "Deadpool & Wolverine": ["Deadpool", "Deadpool 2", "Logan"], "Captain America: Brave New World": ["The Falcon and the Winter Soldier", "The Incredible Hulk"], "Thunderbolts* / The New Avengers": ["Black Widow", "The Falcon and the Winter Soldier", "Hawkeye"], "The Fantastic Four: First Steps": [], "Spider-Man: Brand New Day": ["Captain America: Civil War", "Spider-Man: Homecoming", "Avengers: Infinity War", "Avengers: Endgame", "Spider-Man: Far From Home", "Spider-Man: No Way Home"], "X-Men": [], "X2: X-Men United": ["X-Men"], "X-Men: The Last Stand": ["X2: X-Men United"], "X-Men Origins: Wolverine": [], "X-Men: First Class": [], "The Wolverine": ["X-Men: The Last Stand"], "X-Men: Days of Future Past": ["X-Men: First Class", "X-Men: The Last Stand"], "Deadpool": [], "X-Men: Apocalypse": ["X-Men: First Class", "X-Men: Days of Future Past"], "Logan": ["The Wolverine"], "Deadpool 2": ["Deadpool"], "Dark Phoenix": ["X-Men: First Class", "X-Men: Days of Future Past", "X-Men: Apocalypse"], "The New Mutants": [], "Spider-Man": [], "Spider-Man 2": ["Spider-Man"], "Spider-Man 3": ["Spider-Man 2"], "The Amazing Spider-Man": [], "The Amazing Spider-Man 2": ["The Amazing Spider-Man"], "Avengers: Doomsday": ["Captain America: The First Avenger", "Avengers: Endgame", "Loki — Season 2", "Captain America: Brave New World", "Thunderbolts* / The New Avengers", "The Fantastic Four: First Steps", "Shang-Chi and the Legend of the Ten Rings", "Black Panther: Wakanda Forever", "Thor: Love and Thunder", "Ant-Man and the Wasp: Quantumania", "Deadpool & Wolverine", "The Marvels", "X-Men: The Last Stand"], "Ghost Rider": [], "Avengers: Secret Wars": ["Avengers: Doomsday"], "Armor Wars": ["Iron Man 2", "Captain America: Civil War", "Avengers: Endgame"], "Blade": [], "Black Panther 3": ["Black Panther", "Black Panther: Wakanda Forever"], "X-Men (2028)": []};
+const directUseful={"Captain America: The First Avenger": [], "Captain Marvel": [], "Iron Man": [], "Iron Man 2": [], "The Incredible Hulk": [], "Thor": ["Iron Man", "Iron Man 2"], "The Avengers": ["The Incredible Hulk", "Iron Man 2"], "Thor: The Dark World": [], "Iron Man 3": [], "Captain America: The Winter Soldier": [], "Guardians of the Galaxy": ["The Avengers"], "Guardians of the Galaxy Vol. 2": [], "Avengers: Age of Ultron": ["Iron Man 3", "Captain America: The Winter Soldier"], "Ant-Man": ["Avengers: Age of Ultron"], "Captain America: Civil War": ["Iron Man 3"], "Black Widow": ["Avengers: Age of Ultron"], "Black Panther": [], "Spider-Man: Homecoming": ["Iron Man", "The Avengers"], "Doctor Strange": [], "Thor: Ragnarok": ["Doctor Strange"], "Ant-Man and the Wasp": [], "Avengers: Infinity War": ["Ant-Man", "Iron Man 3"], "Avengers: Endgame": ["Black Panther", "Guardians of the Galaxy Vol. 2"], "Shang-Chi and the Legend of the Ten Rings": [], "Spider-Man: Far From Home": [], "Eternals": ["Avengers: Endgame"], "Spider-Man: No Way Home": ["Doctor Strange", "Spider-Man", "Spider-Man 2", "Spider-Man 3", "The Amazing Spider-Man", "The Amazing Spider-Man 2"], "Doctor Strange in the Multiverse of Madness": ["Spider-Man: No Way Home", "What If...? — Season 1", "Avengers: Infinity War", "Avengers: Endgame"], "Black Panther: Wakanda Forever": [], "Thor: Love and Thunder": ["Guardians of the Galaxy", "Guardians of the Galaxy Vol. 2"], "Ant-Man and the Wasp: Quantumania": ["Loki — Season 1"], "Guardians of the Galaxy Vol. 3": ["The Guardians of the Galaxy Holiday Special"], "The Marvels": ["Secret Invasion", "Avengers: Endgame", "X-Men"], "Deadpool & Wolverine": ["X-Men", "X2: X-Men United", "X-Men: The Last Stand", "X-Men: Days of Future Past", "Loki — Season 1", "Loki — Season 2"], "Captain America: Brave New World": ["Captain America: Civil War", "Avengers: Endgame", "Eternals"], "Thunderbolts* / The New Avengers": ["Ant-Man and the Wasp", "Captain America: Brave New World", "Captain America: Civil War", "Avengers: Endgame", "Daredevil: Born Again — Season 1"], "The Fantastic Four: First Steps": [], "Spider-Man: Brand New Day": ["The Incredible Hulk", "Avengers: Age of Ultron", "Thor: Ragnarok", "She-Hulk: Attorney at Law", "The Punisher — Season 1", "The Punisher — Season 2", "Daredevil: Born Again — Season 1", "Daredevil: Born Again — Season 2", "The Punisher: One Last Kill"], "X-Men": [], "X2: X-Men United": [], "X-Men: The Last Stand": [], "X-Men Origins: Wolverine": ["X-Men", "X2: X-Men United", "X-Men: The Last Stand"], "X-Men: First Class": [], "The Wolverine": [], "X-Men: Days of Future Past": ["The Wolverine"], "Deadpool": ["X-Men"], "X-Men: Apocalypse": [], "Logan": ["X-Men", "X2: X-Men United", "X-Men: The Last Stand"], "Deadpool 2": [], "Dark Phoenix": [], "The New Mutants": [], "Spider-Man": [], "Spider-Man 2": [], "Spider-Man 3": [], "The Amazing Spider-Man": [], "The Amazing Spider-Man 2": [], "Avengers: Doomsday": ["X-Men: Days of Future Past", "Marvel One-Shot: Agent Carter", "Agent Carter — Season 1", "Agent Carter — Season 2", "Spider-Man: Brand New Day", "VisionQuest"], "Ghost Rider": ["Werewolf by Night", "Moon Knight", "Doctor Strange", "Doctor Strange in the Multiverse of Madness"], "Avengers: Secret Wars": ["Loki — Season 2", "Deadpool & Wolverine", "The Fantastic Four: First Steps", "The Marvels", "Doctor Strange in the Multiverse of Madness", "Spider-Man: No Way Home", "X-Men: The Last Stand"], "Armor Wars": ["Iron Man", "Iron Man 3", "Avengers: Age of Ultron", "Secret Invasion", "Ironheart", "The Falcon and the Winter Soldier"], "Blade": ["Eternals", "Werewolf by Night", "Moon Knight", "Doctor Strange"], "Black Panther 3": ["Avengers: Infinity War", "Avengers: Endgame", "Ironheart", "Captain America: Civil War", "Avengers: Doomsday", "Avengers: Secret Wars"], "X-Men (2028)": ["Avengers: Doomsday", "Avengers: Secret Wars", "X2: X-Men United", "X-Men: The Last Stand", "X-Men: Days of Future Past", "X-Men '97 — Season 1", "X-Men '97 — Season 2"]};
+const legacyOrders={"Fox X-Men": ["X-Men", "X2: X-Men United", "X-Men: The Last Stand", "X-Men Origins: Wolverine", "X-Men: First Class", "The Wolverine", "X-Men: Days of Future Past", "X-Men: Apocalypse", "Logan", "Dark Phoenix", "The New Mutants"], "Deadpool": ["Deadpool", "Deadpool 2"], "Raimi Spider-Man": ["Spider-Man", "Spider-Man 2", "Spider-Man 3"], "Amazing Spider-Man": ["The Amazing Spider-Man", "The Amazing Spider-Man 2"]};
+const legacyFamily={"X-Men": "Fox X-Men", "X2: X-Men United": "Fox X-Men", "X-Men: The Last Stand": "Fox X-Men", "X-Men Origins: Wolverine": "Fox X-Men", "X-Men: First Class": "Fox X-Men", "The Wolverine": "Fox X-Men", "X-Men: Days of Future Past": "Fox X-Men", "X-Men: Apocalypse": "Fox X-Men", "Logan": "Fox X-Men", "Dark Phoenix": "Fox X-Men", "The New Mutants": "Fox X-Men", "Deadpool": "Deadpool", "Deadpool 2": "Deadpool", "Spider-Man": "Raimi Spider-Man", "Spider-Man 2": "Raimi Spider-Man", "Spider-Man 3": "Raimi Spider-Man", "The Amazing Spider-Man": "Amazing Spider-Man", "The Amazing Spider-Man 2": "Amazing Spider-Man"};
+const reasonOverrides={"Avengers: Doomsday|||The Fantastic Four: First Steps": "Direct Doomsday setup: this introduces the Earth-828 Fantastic Four who are confirmed to appear in Avengers: Doomsday.", "Avengers: Doomsday|||Captain America: Brave New World": "Direct Doomsday setup for Sam Wilson's current Captain America status.", "Avengers: Doomsday|||Thunderbolts* / The New Avengers": "Direct Doomsday setup for the New Avengers/Thunderbolts characters confirmed for the film.", "Avengers: Doomsday|||Deadpool & Wolverine": "Direct multiverse setup through the TVA and the Fox-Marvel universe before Doomsday's collision of multiple universes.", "Avengers: Doomsday|||X-Men: The Last Stand": "Key background for the returning Fox-era X-Men cast appearing in Doomsday.", "Avengers: Doomsday|||Captain America: The First Avenger": "Key Steve Rogers and Peggy Carter foundation; both characters are confirmed to return in Doomsday.", "Spider-Man: Brand New Day|||Spider-Man: No Way Home": "Direct continuation: Brand New Day follows the life Peter created after the ending of No Way Home.", "Spider-Man: No Way Home|||Spider-Man: Far From Home": "Direct continuation from Far From Home's ending and its consequences for Peter Parker.", "Avengers: Endgame|||Avengers: Infinity War": "Endgame directly continues the events and cliffhanger of Infinity War.", "Doctor Strange in the Multiverse of Madness|||WandaVision": "Wanda's story and status in Multiverse of Madness directly build on WandaVision.", "The Marvels|||Ms. Marvel": "Kamala Khan is a central lead in The Marvels; Ms. Marvel establishes her powers, family and Carol Danvers connection.", "Captain America: Brave New World|||The Falcon and the Winter Soldier": "Establishes Sam Wilson accepting the Captain America mantle before Brave New World.", "Captain America: Brave New World|||The Incredible Hulk": "Provides important history for returning Hulk-era characters and story elements used in Brave New World.", "Avengers: Secret Wars|||Avengers: Doomsday": "Direct predecessor: Secret Wars follows Marvel Studios' next Avengers event, so Doomsday is the one future film you should treat as Essential before it.", "Black Panther 3|||Black Panther": "Direct franchise foundation for Wakanda, T'Challa, Shuri and the Black Panther mantle.", "Black Panther 3|||Black Panther: Wakanda Forever": "Direct predecessor: establishes Shuri's current Black Panther status and the modern Wakanda/Talokan relationship.", "Blade|||Eternals": "Useful because Mahershala Ali's Blade is heard in Eternals' post-credit scene, providing the MCU's first direct tease of this version of the character.", "Armor Wars|||Iron Man 2": "Key Rhodey/War Machine foundation and the clearest early setup for Tony Stark's armored technology legacy.", "Armor Wars|||Avengers: Endgame": "Important for Rhodey's latest major Avengers-era status and the post-Tony-Stark world Armor Wars is built around."};
+
+const runtimeOverrides={"Iron Man": 126, "The Incredible Hulk": 112, "Iron Man 2": 124, "Thor": 115, "Captain America: The First Avenger": 124, "The Avengers": 143, "Iron Man 3": 130, "Thor: The Dark World": 112, "Captain America: The Winter Soldier": 136, "Guardians of the Galaxy": 121, "Avengers: Age of Ultron": 141, "Ant-Man": 117, "Captain America: Civil War": 147, "Doctor Strange": 115, "Guardians of the Galaxy Vol. 2": 136, "Spider-Man: Homecoming": 133, "Thor: Ragnarok": 130, "Black Panther": 134, "Avengers: Infinity War": 149, "Ant-Man and the Wasp": 118, "Captain Marvel": 123, "Avengers: Endgame": 181, "Spider-Man: Far From Home": 129, "Black Widow": 134, "Shang-Chi and the Legend of the Ten Rings": 132, "Eternals": 156, "Spider-Man: No Way Home": 148, "Doctor Strange in the Multiverse of Madness": 126, "Thor: Love and Thunder": 119, "Black Panther: Wakanda Forever": 161, "Ant-Man and the Wasp: Quantumania": 125, "Guardians of the Galaxy Vol. 3": 150, "The Marvels": 105, "Deadpool & Wolverine": 128, "Captain America: Brave New World": 118, "Thunderbolts* / The New Avengers": 127, "The Fantastic Four: First Steps": 115, "Spider-Man: Brand New Day": 120, "X-Men": 104, "X2: X-Men United": 134, "X-Men: The Last Stand": 104, "X-Men Origins: Wolverine": 107, "X-Men: First Class": 132, "The Wolverine": 126, "X-Men: Days of Future Past": 132, "X-Men: Apocalypse": 144, "Logan": 137, "Deadpool": 108, "Deadpool 2": 119, "Dark Phoenix": 114, "The New Mutants": 94, "Spider-Man": 121, "Spider-Man 2": 127, "Spider-Man 3": 139, "The Amazing Spider-Man": 136, "The Amazing Spider-Man 2": 142, "WandaVision": 315, "The Falcon and the Winter Soldier": 300, "Loki — Season 1": 300, "Loki — Season 2": 300, "Hawkeye": 300, "Moon Knight": 300, "Ms. Marvel": 300, "She-Hulk: Attorney at Law": 270, "Echo": 225, "Agatha All Along": 360, "Secret Invasion": 300, "Ironheart": 300, "Wonder Man": 240, "Eyes of Wakanda": 120, "What If...? — Season 1": 290, "What If...? — Season 2": 290, "What If...? — Season 3": 260, "Marvel Zombies": 160, "X-Men '97 — Season 1": 350, "X-Men '97 — Season 2": 350, "Your Friendly Neighborhood Spider-Man — Season 1": 300, "Your Friendly Neighborhood Spider-Man — Season 2": 300, "Daredevil — Season 1": 650, "Daredevil — Season 2": 650, "Daredevil — Season 3": 650, "Jessica Jones — Season 1": 650, "Jessica Jones — Season 2": 650, "Jessica Jones — Season 3": 650, "Luke Cage — Season 1": 650, "Luke Cage — Season 2": 650, "Iron Fist — Season 1": 650, "Iron Fist — Season 2": 500, "The Defenders": 400, "The Punisher — Season 1": 650, "The Punisher — Season 2": 650, "Daredevil: Born Again — Season 1": 450, "Daredevil: Born Again — Season 2": 400, "Agent Carter — Season 1": 360, "Agent Carter — Season 2": 600, "Werewolf by Night": 53, "The Guardians of the Galaxy Holiday Special": 42, "The Punisher: One Last Kill": 50, "Marvel One-Shot: Agent Carter": 15, "Marvel One-Shot: A Funny Thing Happened on the Way to Thor's Hammer": 4, "Marvel One-Shot: The Consultant": 4, "Marvel One-Shot: Item 47": 12, "Marvel One-Shot: All Hail the King": 14};
+const confirmedPairs=new Set(["Ant-Man and the Wasp: Quantumania|||Ant-Man and the Wasp", "Ant-Man and the Wasp|||Ant-Man", "Avengers: Doomsday|||Captain America: Brave New World", "Avengers: Doomsday|||The Fantastic Four: First Steps", "Avengers: Doomsday|||Thunderbolts* / The New Avengers", "Avengers: Endgame|||Avengers: Infinity War", "Black Panther 3|||Black Panther: Wakanda Forever", "Black Panther: Wakanda Forever|||Black Panther", "Black Panther|||Captain America: Civil War", "Black Widow|||Captain America: Civil War", "Captain America: Brave New World|||The Falcon and the Winter Soldier", "Captain America: The Winter Soldier|||Captain America: The First Avenger", "Dark Phoenix|||X-Men: Apocalypse", "Deadpool 2|||Deadpool", "Guardians of the Galaxy Vol. 2|||Guardians of the Galaxy", "Guardians of the Galaxy Vol. 3|||Guardians of the Galaxy Vol. 2", "Iron Man 2|||Iron Man", "Iron Man 3|||Iron Man 2", "Spider-Man 2|||Spider-Man", "Spider-Man 3|||Spider-Man 2", "Spider-Man: Brand New Day|||Spider-Man: No Way Home", "Spider-Man: Far From Home|||Avengers: Endgame", "Spider-Man: Far From Home|||Spider-Man: Homecoming", "Spider-Man: Homecoming|||Captain America: Civil War", "Spider-Man: No Way Home|||Spider-Man: Far From Home", "The Amazing Spider-Man 2|||The Amazing Spider-Man", "The Marvels|||Captain Marvel", "The Marvels|||Ms. Marvel", "The Wolverine|||X-Men: The Last Stand", "Thor: The Dark World|||Thor", "Thunderbolts* / The New Avengers|||Black Widow", "X-Men: Apocalypse|||X-Men: Days of Future Past", "X-Men: The Last Stand|||X2: X-Men United", "X2: X-Men United|||X-Men"]);
+const releaseOrderRank={"X-Men: The Animated Series — Seasons 1–5": 1, "X-Men": 2, "Spider-Man": 3, "X2: X-Men United": 4, "Spider-Man 2": 5, "X-Men: The Last Stand": 6, "Spider-Man 3": 7, "Iron Man": 8, "The Incredible Hulk": 9, "X-Men Origins: Wolverine": 10, "Iron Man 2": 11, "Thor": 12, "X-Men: First Class": 13, "Captain America: The First Avenger": 14, "Marvel One-Shot: The Consultant": 15, "Marvel One-Shot: A Funny Thing Happened on the Way to Thor's Hammer": 16, "The Avengers": 17, "The Amazing Spider-Man": 18, "Marvel One-Shot: Item 47": 19, "Iron Man 3": 20, "The Wolverine": 21, "Marvel One-Shot: Agent Carter": 22, "Thor: The Dark World": 23, "Marvel One-Shot: All Hail the King": 24, "Captain America: The Winter Soldier": 25, "The Amazing Spider-Man 2": 26, "X-Men: Days of Future Past": 27, "Guardians of the Galaxy": 28, "Agent Carter — Season 1": 29, "Daredevil — Season 1": 30, "Avengers: Age of Ultron": 31, "Ant-Man": 32, "Jessica Jones — Season 1": 33, "Agent Carter — Season 2": 34, "Deadpool": 35, "Daredevil — Season 2": 36, "Captain America: Civil War": 37, "X-Men: Apocalypse": 38, "Luke Cage — Season 1": 39, "Doctor Strange": 40, "Logan": 41, "Iron Fist — Season 1": 42, "Guardians of the Galaxy Vol. 2": 43, "Spider-Man: Homecoming": 44, "The Defenders": 45, "Thor: Ragnarok": 46, "The Punisher — Season 1": 47, "Black Panther": 48, "Jessica Jones — Season 2": 49, "Avengers: Infinity War": 50, "Deadpool 2": 51, "Luke Cage — Season 2": 52, "Ant-Man and the Wasp": 53, "Iron Fist — Season 2": 54, "Daredevil — Season 3": 55, "The Punisher — Season 2": 56, "Captain Marvel": 57, "Avengers: Endgame": 58, "Dark Phoenix": 59, "Jessica Jones — Season 3": 60, "Spider-Man: Far From Home": 61, "The New Mutants": 62, "WandaVision": 63, "The Falcon and the Winter Soldier": 64, "Loki — Season 1": 65, "Black Widow": 66, "What If...? — Season 1": 67, "Shang-Chi and the Legend of the Ten Rings": 68, "Eternals": 69, "Hawkeye": 70, "Spider-Man: No Way Home": 71, "Moon Knight": 72, "Doctor Strange in the Multiverse of Madness": 73, "Ms. Marvel": 74, "Thor: Love and Thunder": 75, "I Am Groot — Season 1": 76, "She-Hulk: Attorney at Law": 77, "Werewolf by Night": 78, "Black Panther: Wakanda Forever": 79, "The Guardians of the Galaxy Holiday Special": 80, "Ant-Man and the Wasp: Quantumania": 81, "Guardians of the Galaxy Vol. 3": 82, "Secret Invasion": 83, "I Am Groot — Season 2": 84, "Loki — Season 2": 85, "The Marvels": 86, "What If...? — Season 2": 87, "Echo": 88, "X-Men '97 — Season 1": 89, "Deadpool & Wolverine": 90, "Agatha All Along": 91, "What If...? — Season 3": 92, "Your Friendly Neighborhood Spider-Man — Season 1": 93, "Captain America: Brave New World": 94, "Daredevil: Born Again — Season 1": 95, "Thunderbolts* / The New Avengers": 96, "Ironheart": 97, "The Fantastic Four: First Steps": 98, "Eyes of Wakanda": 99, "Marvel Zombies": 100, "Wonder Man": 101, "Daredevil: Born Again — Season 2": 102, "The Punisher: One Last Kill": 103, "X-Men '97 — Season 2": 104, "Spider-Man: Brand New Day": 105, "Your Friendly Neighborhood Spider-Man — Season 2": 106, "VisionQuest": 107, "Avengers: Doomsday": 108, "Avengers: Secret Wars": 109, "X-Men (2028)": 110, "Ghost Rider": 111, "Black Panther 3": 112, "Blade": 113, "Armor Wars": 114};
+const STORE="marvel-target-watch-planner-v1";
+const TARGET_STORE="marvel-target-watch-planner-target-v1";
+const PATH_MODE_STORE="marvel-target-watch-planner-path-mode-v1";
+const ORDER_MODE_STORE="marvel-target-watch-planner-order-mode-v1";
+const CONTENT_MODE_STORE="marvel-target-watch-planner-content-mode-v1";
+const OLD=[
+ "doomsday-watch-checklist-v4",
+ "doomsday-watch-checklist-v3",
+ "doomsday-watch-checklist-v2"
+];
+
+let watched=new Set();
+try{
+ OLD.forEach(k=>(JSON.parse(localStorage.getItem(k)||"[]")).forEach(v=>watched.add(v)));
+ (JSON.parse(localStorage.getItem(STORE)||"[]")).forEach(v=>watched.add(v));
+}catch(e){}
+
+const $=id=>document.getElementById(id);
+const itemByTitle=Object.fromEntries(items.map(x=>[x.title,x]));
+
+const ui={
+ target:$("targetMovie"),
+ roadTitle:$("roadTitle"),
+ roadSubtitle:$("roadSubtitle"),
+ targetSummary:$("targetSummary"),
+ targetSubsummary:$("targetSubsummary"),
+ search:$("search"),
+ view:$("view"),
+ scope:$("scope"),
+ phase:$("phaseFilter"),
+ rel:$("relevance"),
+ status:$("status"),
+ content:$("content"),
+ msg:$("statusMsg"),
+ note:$("viewNote"),
+ contentMode:$("contentMode"),
+ phaseAction:$("phaseActionSelect"),
+ phaseActionStatus:$("phaseActionStatus")
+,
+ pathMode:$("pathMode"),
+ pathModeHelp:$("pathModeHelp"),
+ orderMode:$("orderMode"),
+ orderModeHelp:$("orderModeHelp"),
+ targetProgressGrid:$("targetProgressGrid"),
+ targetProgressSummary:$("targetProgressSummary")
+};
+
+let contentMode=localStorage.getItem(CONTENT_MODE_STORE)||"all";
+if(!["all","movies","series"].includes(contentMode))contentMode="all";
+let pathMode=localStorage.getItem(PATH_MODE_STORE)||"recommended";
+if(!["minimum","recommended","completionist"].includes(pathMode))pathMode="recommended";
+let orderMode=localStorage.getItem(ORDER_MODE_STORE)||"timeline";
+if(!["timeline","release"].includes(orderMode))orderMode="timeline";
+let currentTarget="Avengers: Doomsday";
+
+function save(){
+ localStorage.setItem(STORE,JSON.stringify([...watched]));
+}
+function saveTarget(){
+ localStorage.setItem(TARGET_STORE,currentTarget);
+}
+function relLabel(r){
+ return r==="essential"?"Essential":r==="useful"?"Useful":"Completion";
+}
+function pathLabel(){
+ return pathMode==="minimum"?"Minimum":pathMode==="recommended"?"Recommended":"Completionist";
+}
+function matchesPathMode(x){
+ if(pathMode==="minimum")return x.relevance==="essential";
+ if(pathMode==="recommended")return x.relevance==="essential"||x.relevance==="useful";
+ return true;
+}
+function estimatedRuntime(x){
+ if(x.futureTarget && runtimeOverrides[x.title]==null)return null;
+ if(runtimeOverrides[x.title]!=null)return runtimeOverrides[x.title];
+ if(x.type==="Movie")return 125;
+ if(x.type==="Series")return 300;
+ if(x.type==="Special")return 45;
+ if(x.type==="Short")return 12;
+ return 60;
+}
+function formatRuntime(minutes){
+ if(minutes==null)return "TBD";
+ const h=Math.floor(minutes/60),m=minutes%60;
+ if(h&&m)return `${h}h ${m}m`;
+ if(h)return `${h}h`;
+ return `${m}m`;
+}
+function runtimeSummary(list, remainingOnly=false){
+ let minutes=0,unknown=0;
+ list.forEach(x=>{
+   if(remainingOnly&&watched.has(x.id))return;
+   const r=estimatedRuntime(x);
+   if(r==null)unknown++;else minutes+=r;
+ });
+ const text=formatRuntime(minutes);
+ return unknown?`≈ ${text} + ${unknown} TBD`:`≈ ${text}`;
+}
+function confidenceFor(target,x,relevance,directEssSet,directUsefulSet,ancestorUseful){
+ const key=target+"|||"+x.title;
+ if(relevance==="completion"){
+   return {label:"Chronology",kind:"chronology",reason:"Included because it comes earlier in the timeline or franchise order; no direct prerequisite is established."};
+ }
+ if(confirmedPairs.has(key)){
+   return {label:"Confirmed",kind:"confirmed",reason:"This connection is a direct continuation or an officially established returning character/team relationship."};
+ }
+ if(relevance==="essential"&&directEssSet.has(x.title)){
+   return {label:"Supported",kind:"supported",reason:"The connection is strongly supported by the known continuity, even where Marvel has not published an explicit “watch this first” instruction."};
+ }
+ if(relevance==="useful"&&directUsefulSet.has(x.title)){
+   return {label:"Inferred",kind:"inferred",reason:"This is a planner inference based on relevant characters, concepts, or multiverse/story context rather than a direct prerequisite."};
+ }
+ if(ancestorUseful.has(x.title)){
+   return {label:"Supported",kind:"supported",reason:"This title supports one of the direct prerequisites, so its relevance is indirect but grounded in continuity."};
+ }
+ return {label:"Inferred",kind:"inferred",reason:"Included as useful context based on continuity analysis rather than a direct confirmed dependency."};
+}
+
+function targetMeta(title=currentTarget){
+ return itemByTitle[title];
+}
+function targetIsCore(title=currentTarget){
+ return (targetMeta(title)?.scope||"core")==="core";
+}
+function beforeCoreTarget(item,target){
+ const meta=targetMeta(target);
+ if(!meta)return false;
+
+ // Released MCU target:
+ // Timeline mode uses in-universe chronological position.
+ // Release mode uses the actual release sequence tracked by this planner.
+ if(!meta.futureTarget){
+   if(item.scope!=="core"||item.futureTarget)return false;
+   if(orderMode==="release"){
+     return (releaseOrderRank[item.title]||999999)<(releaseOrderRank[target]||999999);
+   }
+   return item.timelineIndex<meta.timelineIndex;
+ }
+
+ // Future targets: all already-released MCU content is eligible.
+ // Only future films definitely released before the target are auto-included.
+ if(item.scope==="core"&&!item.futureTarget)return true;
+ if(item.scope!=="core"||!item.futureTarget||item.title===target)return false;
+
+ const knownPrior={
+   "Avengers: Doomsday":[],
+   "Avengers: Secret Wars":["Avengers: Doomsday"],
+   "X-Men (2028)":["Avengers: Doomsday","Avengers: Secret Wars"],
+   "Ghost Rider":["Avengers: Doomsday","Avengers: Secret Wars"],
+   "Black Panther 3":["Avengers: Doomsday","Avengers: Secret Wars","X-Men (2028)"],
+   "Blade":[],
+   "Armor Wars":[]
+ };
+ return (knownPrior[target]||[]).includes(item.title);
+}
+
+function legacyCandidatesFor(target){
+ const family=legacyFamily[target];
+ if(!family)return new Set();
+ const order=legacyOrders[family]||[];
+ const index=order.indexOf(target);
+ if(index<0)return new Set();
+ return new Set(order.slice(0,index));
+}
+
+function buildTargetPool(target=currentTarget){
+ const meta=targetMeta(target);
+ const essential=new Set(directEssential[target]||[]);
+ const useful=new Set(directUseful[target]||[]);
+ const ancestorUseful=new Set();
+
+ const stack=[...essential];
+ const seen=new Set();
+ while(stack.length){
+   const cur=stack.pop();
+   if(seen.has(cur))continue;
+   seen.add(cur);
+
+   (directEssential[cur]||[]).forEach(dep=>{
+     if(dep!==target && !essential.has(dep)){
+       useful.add(dep);
+       ancestorUseful.add(dep);
+     }
+     stack.push(dep);
+   });
+
+   (directUseful[cur]||[]).forEach(dep=>{
+     if(dep!==target && !essential.has(dep)){
+       useful.add(dep);
+       ancestorUseful.add(dep);
+     }
+   });
+ }
+
+ essential.delete(target);
+ useful.delete(target);
+ essential.forEach(x=>useful.delete(x));
+
+ let candidateTitles=new Set();
+
+ if(targetIsCore(target)){
+   items.filter(x=>beforeCoreTarget(x,target)).forEach(x=>candidateTitles.add(x.title));
+ }else{
+   legacyCandidatesFor(target).forEach(x=>candidateTitles.add(x));
+ }
+
+ [...essential,...useful].forEach(title=>{
+   if(itemByTitle[title])candidateTitles.add(title);
+ });
+ candidateTitles.delete(target);
+
+ const directEssSet=new Set(directEssential[target]||[]);
+ const directUsefulSet=new Set(directUseful[target]||[]);
+
+ return items
+   .filter(x=>candidateTitles.has(x.title))
+   .map(x=>{
+     let relevance="completion";
+     if(essential.has(x.title))relevance="essential";
+     else if(useful.has(x.title))relevance="useful";
+
+     const override=reasonOverrides[target+"|||"+x.title];
+     let priorityReason=override||"";
+
+     if(!priorityReason){
+       if(relevance==="essential"){
+         priorityReason=`Direct prerequisite for ${target}: this title sets up a character, team, conflict, or immediate storyline carried into the selected movie.`;
+       }else if(relevance==="useful"){
+         priorityReason=directUsefulSet.has(x.title)
+           ? `Meaningful supporting context for ${target}, but the selected movie can still be followed without it.`
+           : `Earlier setup behind an Essential title on the road to ${target}; helpful for fuller context without being a direct prerequisite.`;
+       }else{
+         priorityReason=targetIsCore(target)
+           ? `This occurs earlier in the current MCU chronological timeline and is included for a completionist run, but no direct prerequisite for ${target} is currently established.`
+           : `Earlier entry in this legacy franchise's viewing order; included for completion rather than as a direct prerequisite for ${target}.`;
+       }
+     }
+
+     const confidence=confidenceFor(target,x,relevance,directEssSet,directUsefulSet,ancestorUseful);
+     return {...x,relevance,priorityReason,confidenceLabel:confidence.label,confidenceKind:confidence.kind,confidenceReason:confidence.reason};
+   });
+}
+
+function fullTargetPool(target=currentTarget){
+ return buildTargetPool(target);
+}
+
+function populateTargets(){
+ ui.target.innerHTML="";
+
+ const upcomingDated=items
+   .filter(x=>x.type==="Movie"&&x.scope==="core"&&x.futureTarget&&x.futureStatus!=="undated")
+   .sort((a,b)=>a.releaseSort.localeCompare(b.releaseSort));
+
+ const upcomingUndated=items
+   .filter(x=>x.type==="Movie"&&x.scope==="core"&&x.futureTarget&&x.futureStatus==="undated")
+   .sort((a,b)=>a.title.localeCompare(b.title));
+
+ if(upcomingDated.length){
+   const group=document.createElement("optgroup");
+   group.label="Confirmed upcoming";
+   upcomingDated.forEach(movie=>{
+     const o=document.createElement("option");
+     o.value=movie.title;
+     o.textContent=`${movie.title} — ${movie.release}`;
+     group.appendChild(o);
+   });
+   ui.target.appendChild(group);
+ }
+
+ if(upcomingUndated.length){
+   const group=document.createElement("optgroup");
+   group.label="Announced — date / phase TBD";
+   upcomingUndated.forEach(movie=>{
+     const o=document.createElement("option");
+     o.value=movie.title;
+     o.textContent=`${movie.title} — Undated`;
+     group.appendChild(o);
+   });
+   ui.target.appendChild(group);
+ }
+
+ phaseOrder.filter(p=>p!=="Defenders Saga"&&p!=="Future MCU / Phase TBD").forEach(phase=>{
+   const movies=items
+     .filter(x=>x.scope==="core"&&x.type==="Movie"&&x.phase===phase&&!x.futureTarget)
+     .sort((a,b)=>a.timelineIndex-b.timelineIndex);
+   if(!movies.length)return;
+
+   const group=document.createElement("optgroup");
+   group.label=phase;
+   movies.forEach(movie=>{
+     const o=document.createElement("option");
+     o.value=movie.title;
+     o.textContent=movie.title;
+     group.appendChild(o);
+   });
+   ui.target.appendChild(group);
+ });
+
+ Object.entries(legacyOrders).forEach(([family,order])=>{
+   const group=document.createElement("optgroup");
+   group.label=family;
+   order.forEach(title=>{
+     if(!itemByTitle[title]||itemByTitle[title].type!=="Movie")return;
+     const o=document.createElement("option");
+     o.value=title;
+     o.textContent=title;
+     group.appendChild(o);
+   });
+   ui.target.appendChild(group);
+ });
+
+ const saved=localStorage.getItem(TARGET_STORE);
+ if(saved&&[...ui.target.options].some(o=>o.value===saved))currentTarget=saved;
+ else currentTarget="Avengers: Doomsday";
+ ui.target.value=currentTarget;
+}
+
+[...phaseOrder,"Legacy Multiverse"].forEach(p=>{
+ const o=document.createElement("option");
+ o.value=p;o.textContent=p;ui.phase.appendChild(o);
+});
+[...phaseOrder,"Legacy Multiverse"].forEach(p=>{
+ const o=document.createElement("option");
+ o.value=p;o.textContent=p;ui.phaseAction.appendChild(o);
+});
+
+function matchesContentMode(x){
+ if(contentMode==="movies")return x.type==="Movie";
+ if(contentMode==="series")return x.type==="Series";
+ return true;
+}
+
+function contextBase(){
+ const pool=fullTargetPool();
+ return pool.filter(x=>{
+   const scopeOk=ui.scope.value==="all"||x.scope===ui.scope.value;
+   const phaseOk=ui.phase.value==="all"||x.phase===ui.phase.value;
+   const relOk=ui.rel.value==="all"||x.relevance===ui.rel.value;
+   const pathOk=matchesPathMode(x);
+   return scopeOk&&phaseOk&&relOk&&pathOk;
+ });
+}
+
+function visible(){
+ const q=ui.search.value.trim().toLowerCase();
+ return contextBase().filter(x=>{
+   const formatOk=matchesContentMode(x);
+   const statusOk=ui.status.value==="all"||(ui.status.value==="watched"?watched.has(x.id):!watched.has(x.id));
+   const hay=`${x.title} ${x.phase} ${x.saga} ${x.year} ${x.era} ${x.universe} ${x.priorityReason}`.toLowerCase();
+   return formatOk&&statusOk&&(!q||hay.includes(q));
+ });
+}
+
+function updateTargetHeader(){
+ const meta=targetMeta();
+ const pool=fullTargetPool();
+ const essentialCount=pool.filter(x=>x.relevance==="essential").length;
+ const usefulCount=pool.filter(x=>x.relevance==="useful").length;
+ const completionCount=pool.filter(x=>x.relevance==="completion").length;
+
+ ui.roadTitle.textContent="Road to "+currentTarget;
+
+ if(meta.futureTarget){
+   ui.roadSubtitle.textContent=
+     meta.futureStatus==="undated"
+       ?"This target is officially announced but currently undated. The planner uses only established franchise/setup connections and does not invent a release order or MCU timeline slot."
+       :"This is a confirmed upcoming Marvel Studios target. Earlier released MCU content is eligible, while future films are only auto-included when their release before this target is certain.";
+   ui.targetSummary.textContent=`Upcoming · ${meta.release} · ${meta.phase}`;
+ }else if(targetIsCore()){
+   ui.roadSubtitle.textContent="MCU prep is calculated from the current official chronological timeline. The selected target is excluded from its own checklist, and legacy universes appear only when they meaningfully connect to it.";
+   ui.targetSummary.textContent=`${meta.phase} · Timeline #${String(meta.timelineIndex).padStart(2,"0")}`;
+ }else{
+   ui.roadSubtitle.textContent="Legacy Marvel targets use their franchise viewing order because the Fox X-Men and legacy Spider-Man continuities branch rather than sharing one MCU chronology.";
+   ui.targetSummary.textContent=`${legacyFamily[currentTarget]||"Legacy Marvel"} · ${meta.year}`;
+ }
+
+ const pathPool=pool.filter(matchesPathMode).filter(matchesContentMode);
+ ui.targetSubsummary.textContent=
+   `${pathLabel()} · ${pathPool.length} titles · ${runtimeSummary(pathPool)} · ${essentialCount} Essential / ${usefulCount} Useful / ${completionCount} Completion`;
+}
+
+function updateMetrics(){
+ const context=contextBase();
+ const selected=context.filter(matchesContentMode);
+ const done=selected.filter(x=>watched.has(x.id)).length;
+ const total=selected.length;
+ const remaining=selected.filter(x=>!watched.has(x.id)).length;
+ const essentialLeft=selected.filter(x=>x.relevance==="essential"&&!watched.has(x.id)).length;
+ const moviesLeft=context.filter(x=>x.type==="Movie"&&!watched.has(x.id)).length;
+ const seriesLeft=context.filter(x=>x.type==="Series"&&!watched.has(x.id)).length;
+ const pct=total?Math.round(done/total*100):0;
+
+ $("watchedMetric").textContent=done;
+ $("remainingMetric").textContent=remaining;
+ $("moviesRemainingMetric").textContent=moviesLeft;
+ $("seriesRemainingMetric").textContent=seriesLeft;
+ $("essentialMetric").textContent=essentialLeft;
+ $("runtimeMetric").textContent=runtimeSummary(selected);
+ $("runtimeLeftMetric").textContent=runtimeSummary(selected,true);
+ $("percentMetric").textContent=pct+"%";
+ $("progressCount").textContent=`${done} / ${total}`;
+ $("progressBar").style.width=pct+"%";
+ $("progressLabel").textContent=`${currentTarget} · ${pathLabel()} · ${orderLabel()} · ${contentMode==="movies"?"Movies":contentMode==="series"?"Series":"All content"}`;
+ updatePhaseActionStatus();
+}
+
+function makeCard(x,label){
+ const card=document.createElement("article");
+ card.className="card"+(watched.has(x.id)?" watched":"");
+
+ const cb=document.createElement("input");
+ cb.type="checkbox";
+ cb.className="check";
+ cb.checked=watched.has(x.id);
+ cb.setAttribute("aria-label","Mark "+x.title+" watched");
+ cb.onchange=()=>{
+   cb.checked?watched.add(x.id):watched.delete(x.id);
+   save();
+   ui.msg.textContent=(cb.checked?"Watched: ":"Unwatched: ")+x.title;
+   render();
+ };
+
+ const box=document.createElement("div");
+ box.className="poster-box";
+ const img=document.createElement("img");
+ img.className="poster";
+ img.loading="lazy";
+ img.alt=x.title+" poster/key art";
+ img.src=x.poster||"";
+ const fb=document.createElement("div");
+ fb.className="fallback";
+ fb.textContent=x.futureTarget&&!x.poster?x.title+" · Official poster/key art TBD":x.title;
+ img.onerror=()=>{img.style.display="none";fb.style.display="flex";};
+ if(!x.poster){img.style.display="none";fb.style.display="flex";}
+ box.append(img,fb);
+
+ const runtime=estimatedRuntime(x);
+ const body=document.createElement("div");
+ body.innerHTML=`<div class="title-row">
+   <span class="timeline-no">${label}</span>
+   <span class="title">${x.title}</span>
+   <span class="badge ${x.relevance}">${relLabel(x.relevance)}</span>
+   <span class="confidence ${x.confidenceKind}">${x.confidenceLabel}</span>
+   ${x.universe!=="Earth-616"?`<span class="badge multiverse">${x.universe}</span>`:""}
+   ${x.upcoming?'<span class="badge upcoming">Upcoming</span>':""}
+ </div>
+ <div class="meta">
+   <span>${x.year}</span><span>${x.type}</span><span>${runtime==null?"Runtime TBD":"≈ "+formatRuntime(runtime)}</span><span>${x.phaseOfficiality}</span>
+   ${x.release?`<span>Release: ${x.release}</span>`:""}
+ </div>
+ <details class="why-detail">
+   <summary>Why this matters <span class="confidence ${x.confidenceKind}">${x.confidenceLabel}</span></summary>
+   <div class="why-body">
+     <p><strong>Why ${relLabel(x.relevance)}:</strong> ${x.priorityReason}</p>
+     <p><strong>Confidence:</strong> ${x.confidenceReason}</p>
+     <p><strong>Runtime:</strong> ${runtime==null?"Not announced yet.":"Estimated at approximately "+formatRuntime(runtime)+"."}</p>
+   </div>
+ </details>`;
+
+ const type=document.createElement("div");
+ type.className="type";
+ type.textContent=x.type;
+ card.append(cb,box,body,type);
+ return card;
+}
+
+function orderLabel(){
+ return orderMode==="release"?"Release Order":"Timeline";
+}
+function releaseRank(x){
+ return releaseOrderRank[x.title]||999999;
+}
+function timelineRank(x){
+ if(x.scope==="core"&&!x.futureTarget)return x.timelineIndex??999999;
+ if(x.futureTarget)return 900000+releaseRank(x);
+ return 800000+releaseRank(x);
+}
+function sortByCurrentOrder(list){
+ return [...list].sort((a,b)=>{
+   if(orderMode==="release")return releaseRank(a)-releaseRank(b);
+   return timelineRank(a)-timelineRank(b);
+ });
+}
+function displayOrderLabel(x){
+ if(orderMode==="release"){
+   if(x.futureTarget){
+     return x.futureStatus==="undated"?"Release · Date TBD":`Release · ${x.release}`;
+   }
+   return "Release #"+String(releaseRank(x)).padStart(2,"0");
+ }
+ return cardOrderLabel(x);
+}
+
+function cardOrderLabel(x){
+ if(x.futureTarget){
+   return x.futureStatus==="undated"
+     ?"Upcoming · Date TBD"
+     :`Upcoming · ${x.release}`;
+ }
+ return "Timeline #"+String(x.timelineIndex).padStart(2,"0");
+}
+
+function phaseHeader(p,count){
+ const meta=phaseMeta[p]||{saga:"Separate universes",sub:"Legacy multiverse context"};
+ const n=p.includes("Future MCU")?"FUT":p.match(/One/)?"1":p.match(/Two/)?"2":p.match(/Three/)?"3":p.match(/Four/)?"4":p.match(/Five/)?"5":p.match(/Six/)?"6":"TV";
+ return `<div class="phase-head">
+   <div class="phase-number ${(n==="TV"||n==="FUT")?"tv":""}">${n}</div>
+   <div><h2>${p} · ${meta.saga}</h2><p>${meta.sub}</p></div>
+   <div class="phase-count">${count} title${count===1?"":"s"}</div>
+ </div>`;
+}
+
+function renderPhase(list){
+ const core=list.filter(x=>x.scope==="core");
+ phaseOrder.forEach(p=>{
+   const g=sortByCurrentOrder(core.filter(x=>x.phase===p));
+   if(!g.length)return;
+   const sec=document.createElement("section");
+   sec.className="phase-section";
+   sec.innerHTML=phaseHeader(p,g.length);
+   const cards=document.createElement("div");
+   cards.className="cards";
+   g.forEach(x=>cards.appendChild(makeCard(x,displayOrderLabel(x))));
+   sec.appendChild(cards);
+   ui.content.appendChild(sec);
+ });
+
+ const legacy=list.filter(x=>x.scope==="legacy");
+ if(legacy.length){
+   const banner=document.createElement("div");
+   banner.className="legacy-banner";
+   banner.innerHTML="<strong>Legacy / alternate universe context</strong><br>These titles are shown only because they are relevant to the selected target or belong to the selected legacy franchise.";
+   ui.content.appendChild(banner);
+
+   const groups=[...new Set(legacy.map(x=>legacyFamily[x.title]||x.era))];
+   groups.forEach(name=>{
+     const g=sortByCurrentOrder(legacy.filter(x=>(legacyFamily[x.title]||x.era)===name));
+     const sec=document.createElement("section");
+     sec.className="phase-section";
+     sec.innerHTML=`<div class="phase-head">
+       <div class="phase-number tv">MV</div>
+       <div><h2>${name}</h2><p>${orderMode==="release"?"Release order":"Franchise / timeline context"}</p></div>
+       <div class="phase-count">${g.length} titles</div>
+     </div>`;
+     const cards=document.createElement("div");
+     cards.className="cards";
+     g.forEach(x=>cards.appendChild(makeCard(x,displayOrderLabel(x))));
+     sec.appendChild(cards);
+     ui.content.appendChild(sec);
+   });
+ }
+}
+
+function renderChronological(list){
+ if(orderMode==="release"){
+   const ordered=sortByCurrentOrder(list);
+   if(ordered.length){
+     const sec=document.createElement("section");
+     sec.className="phase-section";
+     sec.innerHTML=`<div class="phase-head">
+       <div class="phase-number tv">REL</div>
+       <div><h2>Release Order</h2><p>Titles are arranged by when they were released, not when their stories occur.</p></div>
+       <div class="phase-count">${ordered.length} titles</div>
+     </div>`;
+     const cards=document.createElement("div");
+     cards.className="cards";
+     ordered.forEach(x=>cards.appendChild(makeCard(x,displayOrderLabel(x))));
+     sec.appendChild(cards);
+     ui.content.appendChild(sec);
+   }
+   return;
+ }
+
+ const releasedCore=list
+   .filter(x=>x.scope==="core"&&!x.futureTarget)
+   .sort((a,b)=>(a.timelineIndex??999999)-(b.timelineIndex??999999));
+
+ if(releasedCore.length){
+   const sec=document.createElement("section");
+   sec.className="phase-section";
+   sec.innerHTML=`<div class="phase-head">
+     <div class="phase-number tv">CHR</div>
+     <div><h2>MCU Timeline Order</h2><p>In-universe chronological order for the selected target.</p></div>
+     <div class="phase-count">${releasedCore.length} titles</div>
+   </div>`;
+   const cards=document.createElement("div");
+   cards.className="cards";
+   releasedCore.forEach(x=>cards.appendChild(makeCard(x,displayOrderLabel(x))));
+   sec.appendChild(cards);
+   ui.content.appendChild(sec);
+ }
+
+ const futureCore=list
+   .filter(x=>x.scope==="core"&&x.futureTarget)
+   .sort((a,b)=>releaseRank(a)-releaseRank(b));
+
+ if(futureCore.length){
+   const sec=document.createElement("section");
+   sec.className="phase-section";
+   sec.innerHTML=`<div class="phase-head">
+     <div class="phase-number tv">FUT</div>
+     <div><h2>Confirmed Earlier Future Releases</h2><p>Exact in-universe timeline positions have not been published, so these remain separated.</p></div>
+     <div class="phase-count">${futureCore.length} titles</div>
+   </div>`;
+   const cards=document.createElement("div");
+   cards.className="cards";
+   futureCore.forEach(x=>cards.appendChild(makeCard(x,displayOrderLabel(x))));
+   sec.appendChild(cards);
+   ui.content.appendChild(sec);
+ }
+
+ const legacy=list.filter(x=>x.scope==="legacy");
+ if(legacy.length){
+   const groups=[...new Set(legacy.map(x=>legacyFamily[x.title]||x.era))];
+   groups.forEach(name=>{
+     const group=sortByCurrentOrder(legacy.filter(x=>(legacyFamily[x.title]||x.era)===name));
+     const sec=document.createElement("section");
+     sec.className="phase-section";
+     sec.innerHTML=`<div class="phase-head">
+       <div class="phase-number tv">MV</div>
+       <div><h2>${name}</h2><p>Legacy franchise order</p></div>
+       <div class="phase-count">${group.length} titles</div>
+     </div>`;
+     const cards=document.createElement("div");
+     cards.className="cards";
+     group.forEach(x=>cards.appendChild(makeCard(x,displayOrderLabel(x))));
+     sec.appendChild(cards);
+     ui.content.appendChild(sec);
+   });
+ }
+}
+
+function setNote(){
+ const pathText=pathMode==="minimum"
+   ?"Minimum: Essential titles only."
+   :pathMode==="recommended"
+     ?"Recommended: Essential + Useful titles."
+     :"Completionist: every eligible earlier title.";
+
+ const orderText=orderMode==="release"
+   ?"Release Order uses when Marvel content was released; for released MCU targets, the completionist pool also changes to titles released before that target."
+   :"Timeline uses in-universe chronology; for released MCU targets, the completionist pool is based on titles that occur earlier in the MCU timeline.";
+
+ if(ui.view.value==="phase"){
+   ui.note.innerHTML=`<strong>Phase sections · ${pathLabel()} · ${orderLabel()}:</strong> ${pathText} ${orderText}`;
+ }else{
+   ui.note.innerHTML=`<strong>Single list · ${pathLabel()} · ${orderLabel()}:</strong> ${pathText} ${orderText}`;
+ }
+}
+
+function syncPathButtons(){
+ ui.pathMode.querySelectorAll("button[data-path]").forEach(b=>{
+   const active=b.dataset.path===pathMode;
+   b.classList.toggle("active",active);
+   b.setAttribute("aria-pressed",active?"true":"false");
+ });
+ ui.pathModeHelp.textContent=
+   pathMode==="minimum"
+     ?"Minimum shows Essential titles only."
+     :pathMode==="recommended"
+       ?"Recommended includes Essential + Useful titles."
+       :"Completionist includes every eligible earlier title.";
+}
+
+function syncContentButtons(){
+ ui.orderMode.querySelectorAll("button[data-order]").forEach(btn=>{
+ btn.addEventListener("click",()=>{
+   orderMode=btn.dataset.order;
+   localStorage.setItem(ORDER_MODE_STORE,orderMode);
+   syncOrderButtons();
+   ui.phase.value="all";
+   ui.msg.textContent=`Watch order changed to ${orderLabel()}.`;
+   render();
+ });
+});
+
+ui.contentMode.querySelectorAll("button[data-mode]").forEach(b=>{
+   const active=b.dataset.mode===contentMode;
+   b.classList.toggle("active",active);
+   b.setAttribute("aria-pressed",active?"true":"false");
+ });
+}
+
+function syncOrderButtons(){
+ ui.orderMode.querySelectorAll("button[data-order]").forEach(b=>{
+   const active=b.dataset.order===orderMode;
+   b.classList.toggle("active",active);
+   b.setAttribute("aria-pressed",active?"true":"false");
+ });
+ ui.orderModeHelp.textContent=orderMode==="release"
+   ?"Release Order sorts by when each title came out."
+   :"Timeline uses in-universe chronological order.";
+}
+
+function phaseItems(phase){
+ return fullTargetPool().filter(matchesPathMode).filter(x=>x.phase===phase);
+}
+function updatePhaseActionStatus(){
+ const phase=ui.phaseAction.value;
+ if(!phase){
+   ui.phaseActionStatus.textContent="Select a phase to see its progress for "+currentTarget+".";
+   return;
+ }
+ const group=phaseItems(phase);
+ if(!group.length){
+   ui.phaseActionStatus.textContent=`${phase} has no prep titles for ${currentTarget}.`;
+   return;
+ }
+ const done=group.filter(x=>watched.has(x.id)).length;
+ const movies=group.filter(x=>x.type==="Movie");
+ const series=group.filter(x=>x.type==="Series");
+ const moviesDone=movies.filter(x=>watched.has(x.id)).length;
+ const seriesDone=series.filter(x=>watched.has(x.id)).length;
+ ui.phaseActionStatus.textContent=`${phase}: ${done}/${group.length} watched · Movies ${moviesDone}/${movies.length} · Series ${seriesDone}/${series.length}`;
+}
+
+function selectPhaseActionButton(id){
+ ["markPhaseBtn","clearPhaseBtn"].forEach(btnId=>{
+   const btn=$(btnId);
+   if(btn)btn.classList.toggle("phase-action-active",btnId===id);
+ });
+}
+
+
+
+function targetTitlesInPickerOrder(){
+ return items
+   .filter(x=>x.type==="Movie")
+   .map(x=>x.title)
+   .sort((a,b)=>a.localeCompare(b,undefined,{sensitivity:"base"}));
+}
+
+function progressForTarget(title){
+ const pool=fullTargetPool(title).filter(matchesPathMode).filter(matchesContentMode);
+ const total=pool.length;
+ const done=pool.filter(x=>watched.has(x.id)).length;
+ const pct=total?Math.round(done/total*100):100;
+ return {pool,total,done,pct,timeLeft:runtimeSummary(pool,true)};
+}
+
+function renderTargetProgress(){
+ const titles=targetTitlesInPickerOrder();
+ ui.targetProgressGrid.innerHTML="";
+ let ready=0;
+
+ titles.forEach(title=>{
+   const p=progressForTarget(title);
+   if(p.pct===100)ready++;
+
+   const btn=document.createElement("button");
+   btn.type="button";
+   btn.className="target-progress-card"+(title===currentTarget?" current":"");
+   btn.title="Switch target to "+title;
+   btn.innerHTML=`<div class="target-progress-title">${title}</div>
+     <div class="target-progress-meta"><span>${p.done}/${p.total} watched</span><strong>${p.pct}%</strong></div>
+     <div class="target-mini-track"><div class="target-mini-bar" style="width:${p.pct}%"></div></div>
+     <div class="target-progress-time">${p.timeLeft} remaining</div>`;
+
+   btn.onclick=()=>{
+     currentTarget=title;
+     saveTarget();
+     ui.target.value=title;
+     ui.search.value="";
+     ui.scope.value="all";
+     ui.phase.value="all";
+     ui.rel.value="all";
+     ui.status.value="all";
+     ui.phaseAction.value="";
+     selectPhaseActionButton(null);
+     ui.msg.textContent="Target changed to "+currentTarget+". Prep list recalculated.";
+     render();
+     window.scrollTo({top:0,behavior:"smooth"});
+   };
+   ui.targetProgressGrid.appendChild(btn);
+ });
+
+ ui.targetProgressSummary.textContent=`${ready}/${titles.length} ready`;
+}
+
+function render(){
+ ui.content.innerHTML="";
+ const list=visible();
+
+ if(!list.length){
+   const pool=fullTargetPool();
+   ui.content.innerHTML=pool.length
+     ? '<div class="empty">No prep titles match these filters.</div>'
+     : `<div class="empty"><strong>${currentTarget}</strong> has no earlier titles in this planner. You can watch it directly.</div>`;
+ }else if(ui.view.value==="phase"){
+   renderPhase(list);
+ }else{
+   renderChronological(list);
+ }
+
+ updateTargetHeader();
+ setNote();
+ updateMetrics();
+ renderTargetProgress();
+}
+
+ui.target.addEventListener("change",()=>{
+ currentTarget=ui.target.value;
+ saveTarget();
+
+ ui.search.value="";
+ ui.scope.value="all";
+ ui.phase.value="all";
+ ui.rel.value="all";
+ ui.status.value="all";
+ ui.phaseAction.value="";
+ syncContentButtons();
+ syncPathButtons();
+ syncOrderButtons();
+ selectPhaseActionButton(null);
+
+ ui.msg.textContent="Target changed to "+currentTarget+". Prep list recalculated.";
+ render();
+});
+
+ui.contentMode.querySelectorAll("button[data-mode]").forEach(btn=>{
+ btn.addEventListener("click",()=>{
+   contentMode=btn.dataset.mode;
+   localStorage.setItem(CONTENT_MODE_STORE,contentMode);
+   syncContentButtons();
+   ui.msg.textContent=contentMode==="movies"
+     ?"Showing movies only."
+     :contentMode==="series"
+       ?"Showing series only."
+       :"Showing movies, series, specials and One-Shots.";
+   render();
+ });
+});
+
+[ui.search,ui.view,ui.scope,ui.phase,ui.rel,ui.status].forEach(el=>{
+ el.addEventListener(el===ui.search?"input":"change",render);
+});
+
+ui.phaseAction.addEventListener("change",()=>{
+ selectPhaseActionButton(null);
+ updatePhaseActionStatus();
+});
+
+$("markPhaseBtn").onclick=()=>{
+ const phase=ui.phaseAction.value;
+ if(!phase){
+   ui.phaseActionStatus.textContent="Choose a phase first.";
+   return;
+ }
+ const group=phaseItems(phase);
+ if(!group.length){
+   ui.phaseActionStatus.textContent=`${phase} has no prep titles for ${currentTarget}.`;
+   return;
+ }
+ group.forEach(x=>watched.add(x.id));
+ save();
+ selectPhaseActionButton("markPhaseBtn");
+ ui.msg.textContent=`Marked all ${group.length} ${phase} prep titles for ${currentTarget} as watched.`;
+ render();
+};
+
+$("clearPhaseBtn").onclick=()=>{
+ const phase=ui.phaseAction.value;
+ if(!phase){
+   ui.phaseActionStatus.textContent="Choose a phase first.";
+   return;
+ }
+ const group=phaseItems(phase);
+ if(!group.length){
+   ui.phaseActionStatus.textContent=`${phase} has no prep titles for ${currentTarget}.`;
+   return;
+ }
+ group.forEach(x=>watched.delete(x.id));
+ save();
+ selectPhaseActionButton("clearPhaseBtn");
+ ui.msg.textContent=`Cleared all ${group.length} ${phase} prep titles for ${currentTarget}.`;
+ render();
+};
+
+$("markBtn").onclick=()=>{
+ visible().forEach(x=>watched.add(x.id));
+ save();
+ ui.msg.textContent="Marked all currently visible prep titles watched.";
+ render();
+};
+
+$("resetBtn").onclick=()=>{
+ watched.clear();
+ save();
+ ui.msg.textContent="All watched checks cleared across every target movie.";
+ render();
+};
+
+populateTargets();
+ui.scope.value="all";
+syncContentButtons();
+syncPathButtons();
+syncOrderButtons();
+
+const audit=$("auditGrid");
+phaseOrder.forEach(p=>{
+ const count=items.filter(x=>x.scope==="core"&&x.phase===p).length;
+ const d=document.createElement("div");
+ d.className="audit-cell";
+ d.innerHTML=`<small>${p}</small><b>${count}</b>`;
+ audit.appendChild(d);
+});
+
+render();
+</script>
+</body>
+</html>
