@@ -31,7 +31,8 @@ h1{margin:6px 0 8px;font-size:clamp(30px,5vw,52px);letter-spacing:-.045em;line-h
 .progress-shell{border:1px solid var(--line);background:var(--panel);border-radius:14px;padding:10px 12px 12px;margin-bottom:16px}
 .progress-top{display:flex;justify-content:space-between;font-size:12px;color:var(--muted);margin-bottom:7px}
 .track{height:9px;border-radius:999px;background:#232a36;overflow:hidden}.bar{height:100%;width:0;background:linear-gradient(90deg,var(--red),var(--red2));transition:.25s}
-.controls{position:sticky;top:10px;z-index:20;background:rgba(17,21,29,.95);backdrop-filter:blur(16px);border:1px solid var(--line);border-radius:18px;padding:12px;box-shadow:0 14px 40px rgba(0,0,0,.28);margin-bottom:20px}
+.controls{position:static;background:rgba(17,21,29,.95);backdrop-filter:blur(16px);border:1px solid var(--line);border-radius:18px;padding:12px;box-shadow:0 14px 40px rgba(0,0,0,.28);margin-bottom:20px}
+.controls.sticky-controls{position:sticky;top:0;z-index:100;}
 .content-mode-wrap{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:10px;padding-bottom:10px;border-bottom:1px solid var(--line)}
 .content-mode-label{font-size:11px;color:var(--muted);font-weight:800;text-transform:uppercase;letter-spacing:.08em}
 .content-mode{display:inline-grid;grid-template-columns:repeat(3,1fr);gap:4px;padding:4px;background:#0b0e14;border:1px solid var(--line);border-radius:12px;min-width:330px}
@@ -256,6 +257,73 @@ button:hover{border-color:#566175}button.primary{background:var(--red);border-co
   width:100%;
 }
 
+
+.control-separator{
+  width:100%;
+  height:1px;
+  background:var(--line);
+  margin:12px 0;
+}
+
+.panel-position{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:12px;
+}
+
+.panel-position > span{
+  color:var(--muted);
+  font-size:11px;
+  font-weight:800;
+  text-transform:uppercase;
+  letter-spacing:.08em;
+}
+
+.panel-position-buttons{
+  display:inline-grid;
+  grid-template-columns:repeat(2,1fr);
+  gap:4px;
+  padding:4px;
+  background:#0b0e14;
+  border:1px solid var(--line);
+  border-radius:12px;
+  min-width:210px;
+}
+
+.panel-position-buttons button{
+  border:0;
+  background:transparent;
+  color:var(--muted);
+  padding:8px 14px;
+  border-radius:8px;
+  font-weight:800;
+}
+
+.panel-position-buttons button:hover{
+  background:rgba(255,255,255,.04);
+  color:var(--text);
+}
+
+.panel-position-buttons button.active{
+  background:#132d4f;
+  color:#9bc8ff;
+  box-shadow:
+    inset 0 0 0 1px #3b82f6,
+    0 0 0 2px rgba(59,130,246,.15);
+}
+
+@media(max-width:650px){
+  .panel-position{
+    display:block;
+  }
+
+  .panel-position-buttons{
+    width:100%;
+    margin-top:8px;
+  }
+}
+
 </style>
 </head>
 <body>
@@ -368,6 +436,21 @@ button:hover{border-color:#566175}button.primary{background:var(--red);border-co
   <button id="clearPhaseBtn" type="button">Clear phase</button>
   <span id="phaseActionStatus" class="phase-action-status">Select a phase to see its progress.</span>
  </div>
+ 
+<div class="control-separator"></div>
+ <div class="panel-position">
+    <span>Controls panel</span>
+
+    <div class="panel-position-buttons">
+        <button type="button" data-panel-position="static" class="active">
+            Pinned
+        </button>
+
+        <button type="button" data-panel-position="sticky">
+            Normal
+        </button>
+    </div>
+</div>
 </section>
 
 <div class="view-note" id="viewNote"></div>
@@ -1296,6 +1379,39 @@ $("resetBtn").onclick=()=>{
  ui.msg.textContent="All watched checks cleared across every target movie.";
  render();
 };
+
+
+const controlsPanel=document.querySelector(".controls");
+const panelPositionButtons=document.querySelectorAll("[data-panel-position]");
+const PANEL_POSITION_STORE="watchpath-panel-position";
+let panelPosition=localStorage.getItem(PANEL_POSITION_STORE)||"static";
+
+if(!["static","sticky"].includes(panelPosition)){
+  panelPosition="static";
+}
+
+function updatePanelPosition(){
+  controlsPanel.classList.toggle(
+    "sticky-controls",
+    panelPosition==="sticky"
+  );
+
+  panelPositionButtons.forEach(button=>{
+    const active=button.dataset.panelPosition===panelPosition;
+    button.classList.toggle("active",active);
+    button.setAttribute("aria-pressed",active?"true":"false");
+  });
+}
+
+panelPositionButtons.forEach(button=>{
+  button.addEventListener("click",()=>{
+    panelPosition=button.dataset.panelPosition;
+    localStorage.setItem(PANEL_POSITION_STORE,panelPosition);
+    updatePanelPosition();
+  });
+});
+
+updatePanelPosition();
 
 populateTargets();
 ui.scope.value="all";
