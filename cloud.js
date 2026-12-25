@@ -1,6 +1,6 @@
 // Public project settings only. Access is checked by Postgres for each user.
 const cloud=(()=>{
- const url='',key=''
+ const url='https://apyhjqyeltqkddwlwyfg.supabase.co',key='sb_publishable_S2f52nRIijmElyHEtIivNg_rPWYcDXR'
  const sessionKey='wp:session:1'
  const read=()=>{try{return JSON.parse(localStorage.getItem(sessionKey))}catch{return null}}
  const owner=()=>read()?.user?.id
