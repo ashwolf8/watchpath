@@ -1,5 +1,5 @@
 'use strict';
-let db,F,G,state,pending,stamp,device,online=false,sent=null,syncLabel='Connect',screen='Home',previous='Home',detail='',query='',goalSearch='',filters={},selected=new Set(),expanded=new Set(),confirmation='',actions=[],elements=[],y=0;
+let db,F,G,state,pending,stamp,device,online=false,sent=null,syncLabel='Sign in',screen='Home',previous='Home',detail='',query='',goalSearch='',filters={},selected=new Set(),expanded=new Set(),confirmation='',actions=[],elements=[],y=0;
 function setup(data,saved,uuid){
  db=JSON.parse(data);F=Object.fromEntries(db.films.map(x=>[x.id,x]));G=Object.fromEntries(db.targets.map(x=>[x.canonical,x]));
  const d=JSON.parse(saved||'{}');state=d.state||{};pending=d.pending||{};stamp=d.stamp||0;device=uuid;
@@ -9,7 +9,7 @@ function setup(data,saved,uuid){
 let linked=false,owner='',guest=null
 function accountOwner(){return owner}
 function leaveAccount(){
- state=guest||{};guest=null;owner='';linked=false;pending={};online=false;syncLabel='Connect';screen='Home';selected.clear();return true
+ state=guest||{};guest=null;owner='';linked=false;pending={};online=false;syncLabel='Sign in';screen='Home';selected.clear();return true
 }
 function save(){return JSON.stringify({state,pending,stamp,linked,guest,owner})}
 function set(k,v){if(state[k]===v)return;stamp=Math.max(stamp+1,Date.now());state[k]=v;pending[k]=[stamp,device,v]}
@@ -201,8 +201,8 @@ function render(){
  head('Phase');for(let p of ['',...db.phases])line(p||'All phases',()=>{filters.phase=p},(filters.phase||'')===p?'lime':'panel')
  }else{
  head('Content');segment(['All','Movies','Series'],['all','movies','series'],type(),v=>set('p:type',v))
- head('Account');if(owner)line('Sign out',()=> 'logout');line(online?'Sync now':'Connect to WatchPath',()=> 'connect')
- para('Use the same email as the website. Changes are saved on this iPhone while offline.')
+ if(owner){head('Account');line('Sign out',()=> 'logout');line(online?'Sync now':'Retry sync',()=> 'connect')}
+ if(owner)para('Changes are saved on this iPhone while offline.')
  line('Reset all progress',()=>{confirmation=()=>{for(const k of Object.keys(state))if(/^[wes]:/.test(k)&&state[k])set(k,false)};return 'confirm'})
  }
  }

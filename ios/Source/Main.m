@@ -220,7 +220,7 @@ static NSString *readFile(NSString *n,NSString *type){
 }
 - (void)stopAuth {
  generation++;attempt++;loading=ready=working=probing=0;[auth stopLoading];
- [self signInVisible:0];[js[@"disconnected"] callWithArguments:@[@"Connect"]];[self draw:0];
+ [self signInVisible:0];[js[@"disconnected"] callWithArguments:@[@"Sign in"]];[self draw:0];
 }
 - (void)failSync:(NSString*)code {
  BOOL show=visible;
