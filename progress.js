@@ -95,6 +95,14 @@ function beginSync(){
 }
 
 function signOutWP(){
+ const d=document.createElement('dialog')
+ d.setAttribute('aria-labelledby','logoutTitle')
+ d.innerHTML='<h2 id="logoutTitle">Sign out of WatchPath?</h2><p>Your synced progress will stay in your account.</p><form method="dialog" class="row"><button autofocus value="cancel">Cancel</button><button value="logout" style="color:#ff9696">Sign out</button></form>'
+ document.body.append(d)
+ d.onclose=()=>{d.remove();if(d.returnValue==='logout')confirmSignOut()}
+ d.showModal()
+}
+function confirmSignOut(){
  if(busy||Object.keys(outbox).length){alert('Sync your pending changes before signing out.');exchange();return}
  cloud.logout();location.reload()
 }

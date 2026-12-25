@@ -3,15 +3,23 @@ let db,F,G,state,pending,stamp,device,online=false,sent=null,syncLabel='Sign in'
 function setup(data,saved,uuid){
  db=JSON.parse(data);F=Object.fromEntries(db.films.map(x=>[x.id,x]));G=Object.fromEntries(db.targets.map(x=>[x.canonical,x]));
  const d=JSON.parse(saved||'{}');state=d.state||{};pending=d.pending||{};stamp=d.stamp||0;device=uuid;
- owner=d.owner||"";guest=d.guest||null;linked=!!owner;if(linked)syncLabel='Connecting…'
+ held=d.held||{};remembered=true;owner=d.owner||"";guest=d.guest||null;linked=!!owner;if(linked)syncLabel='Connecting…'
  return linked
 }
+let remembered=true,held={}
 let linked=false,owner='',guest=null
 function accountOwner(){return owner}
 function leaveAccount(){
  state=guest||{};guest=null;owner='';linked=false;pending={};online=false;syncLabel='Sign in';screen='Home';selected.clear();return true
 }
-function save(){return JSON.stringify({state,pending,stamp,linked,guest,owner})}
+function save(){
+ if(owner&&!remembered){
+  const backup={...held}
+  if(dirty())backup[owner]=pending
+  return JSON.stringify({state:guest||{},pending:{},stamp,held:backup})
+ }
+ return JSON.stringify({state,pending,stamp,linked,guest,owner,held})
+}
 function set(k,v){if(state[k]===v)return;stamp=Math.max(stamp+1,Date.now());state[k]=v;pending[k]=[stamp,device,v]}
 function begin(){
  if(sent)return ''
@@ -22,12 +30,13 @@ function finish(payload){
  const outgoing=sent;sent=null
  if(!payload){syncLabel='Retry sync';online=false;return false}
  try{
- const {remote,id,merge}=JSON.parse(payload)
+ const {remote,id,merge,remember}=JSON.parse(payload)
  if(!id||(owner&&owner!==id))throw Error()
  if(!remote||typeof remote!=='object'||Array.isArray(remote)||Object.values(remote).some(v=>!Array.isArray(v)||v.length!==3||!Number.isSafeInteger(v[0])))throw Error()
  if(!owner){
-  owner=id;guest=state;pending={};state={}
-  if(merge)for(const [k,v] of Object.entries(guest))if(!remote[k]){state[k]=v;pending[k]=[1,'import',v]}
+  owner=id;guest=state;pending=held[id]||{};delete held[id];state={}
+  for(const [k,v] of Object.entries(pending))state[k]=v[2]
+  if(merge)for(const [k,v] of Object.entries(guest))if(!remote[k]&&!pending[k]){state[k]=v;pending[k]=[1,'import',v]}
  }
  for(const [k,v] of Object.entries(outgoing||{}))if(pending[k]===v&&remote[k]&&remote[k][0]>=v[0])delete pending[k]
  let change=false
@@ -37,7 +46,7 @@ function finish(payload){
   if(state[k]!==v[2])change=true
   state[k]=v[2]
  }
- online=true;linked=true;syncLabel='Synced'
+ remembered=remember!==false;online=true;linked=true;syncLabel='Synced'
  return change
  }catch(e){syncLabel='Retry sync';online=false;return false}
 }

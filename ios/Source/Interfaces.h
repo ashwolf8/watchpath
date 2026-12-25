@@ -210,3 +210,23 @@ typedef unsigned long NSUInteger;
 @interface WKWebView (Auth)
 @property(readonly,getter=isLoading) BOOL loading;
 @end
+@protocol ASWebAuthenticationPresentationContextProviding
+@end
+typedef UIWindow *ASPresentationAnchor;
+@interface UIView (AuthWindow)
+@property(readonly) UIWindow *window;
+@end
+@interface ASWebAuthenticationSession:NSObject
+- (instancetype)initWithURL:(NSURL*)url callbackURLScheme:(NSString*)scheme completionHandler:(void(^)(NSURL*,NSError*))handler;
+@property(nonatomic,weak) id<ASWebAuthenticationPresentationContextProviding> presentationContextProvider;
+@property BOOL prefersEphemeralWebBrowserSession;
+- (BOOL)start;
+- (void)cancel;
+@end
+typedef NSInteger WKNavigationActionPolicy;
+@interface WKNavigationAction:NSObject
+@property(readonly) NSURLRequest *request;
+@end
+@interface NSURLRequest (AuthRequest)
+@property(readonly) NSURL *URL;
+@end

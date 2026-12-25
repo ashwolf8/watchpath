@@ -1,25 +1,27 @@
 #if __has_include(<UIKit/UIKit.h>)
 #import <UIKit/UIKit.h>
+#import <AuthenticationServices/AuthenticationServices.h>
 #import <QuartzCore/QuartzCore.h>
 #import <WebKit/WebKit.h>
 #import <JavaScriptCore/JavaScriptCore.h>
 #else
 #import "Interfaces.h"
 #endif
-static NSString *const endpoint=@"https://ashwolf8.github.io/watchpath/account.html?phone";
+static NSString *const endpoint=@"https://ashwolf8.github.io/watchpath/account.html?phone=9";
 static NSString *const storage=@"watchpath.v2.personal";
 static CGRect box(double x,double y,double w,double h){return (CGRect){{x,y},{w,h}};}
 static UIColor *rgb(unsigned n){return [UIColor colorWithRed:(n>>16)/255.0 green:((n>>8)&255)/255.0 blue:(n&255)/255.0 alpha:1];}
 static NSString *readFile(NSString *n,NSString *type){
  NSString *path=[[NSBundle mainBundle] pathForResource:n ofType:type]; return path?[NSString stringWithContentsOfFile:path encoding:4 error:0]:0;
 }
-@interface WatchPathController : UIViewController <WKNavigationDelegate>
+@interface WatchPathController : UIViewController <WKNavigationDelegate,ASWebAuthenticationPresentationContextProviding>
 @end
 @implementation WatchPathController {
  JSContext *js;
  UIScrollView *scroll;
  UIView *content,*tabs;
  WKWebView *auth;
+ ASWebAuthenticationSession *oauth;
  UIButton *cancel,*checkLogin;
  BOOL probing;
  BOOL ready,loading,working,visible,reconnect,initialPull;
@@ -171,13 +173,10 @@ static NSString *readFile(NSString *n,NSString *type){
  if(t<0){[js[@"tab"] callWithArguments:@[@(-1-t)]];[self draw:1];return;}
  NSString *a=[[js[@"act"] callWithArguments:@[@(t)]] toString];
  if([a isEqualToString:@"logout"]){
-  if(working||[[self run:@"dirty"] toBool]){[self explain:@"Sync pending changes before signing out."];return;}
-  if(![auth.URL.absoluteString isEqualToString:endpoint]){[self connect:1];return;}
-  [self stopAuth];
-  [auth callAsyncJavaScript:@"window.wpAccount.logout();return true" arguments:[NSDictionary dictionary] inFrame:0 inContentWorld:[WKContentWorld pageWorld] completionHandler:^(id value,NSError *error){
-   if(error){[self explain:@"Reconnect and try signing out again."];return;}
-   [self run:@"leaveAccount"];[self refresh:1];
-  }];return;
+  UIAlertController *dialog=[UIAlertController alertControllerWithTitle:@"Sign out of WatchPath?" message:@"Your synced progress will stay in your account." preferredStyle:1];
+  [dialog addAction:[UIAlertAction actionWithTitle:@"Cancel" style:1 handler:0]];
+  [dialog addAction:[UIAlertAction actionWithTitle:@"Sign out" style:2 handler:^(UIAlertAction *action){[self confirmLogout];}]];
+  [self presentViewController:dialog animated:1 completion:0];return;
  }
  if([a isEqualToString:@"connect"]){if(ready)[self sync];else [self connect:1];return;}
  if([a hasPrefix:@"https://"]){[[UIApplication sharedApplication] openURL:[NSURL URLWithString:a] options:[NSDictionary dictionary] completionHandler:0];return;}
@@ -194,6 +193,42 @@ static NSString *readFile(NSString *n,NSString *type){
   [self presentViewController:dialog animated:1 completion:0];return;
  }
  [self refresh:[a isEqualToString:@"top"]];
+}
+- (void)confirmLogout {
+  if(working||[[self run:@"dirty"] toBool]){[self explain:@"Sync pending changes before signing out."];return;}
+  if(![auth.URL.absoluteString isEqualToString:endpoint]){[self connect:1];return;}
+  [self stopAuth];
+  [auth callAsyncJavaScript:@"window.wpAccount.logout();return true" arguments:[NSDictionary dictionary] inFrame:0 inContentWorld:[WKContentWorld pageWorld] completionHandler:^(id value,NSError *error){
+   if(error){[self explain:@"Reconnect and try signing out again."];return;}
+   [self run:@"leaveAccount"];[self refresh:1];
+  }];return;
+ }
+
+- (ASPresentationAnchor)presentationAnchorForWebAuthenticationSession:(ASWebAuthenticationSession*)session {
+ return self.view.window;
+}
+- (void)finishProvider:(NSString*)callback {
+ oauth=0;
+ if(!loading||![auth.URL.absoluteString isEqualToString:endpoint])return;
+ [auth callAsyncJavaScript:@"await window.watchpathCallback(callback);return true" arguments:@{@"callback":callback} inFrame:0 inContentWorld:[WKContentWorld pageWorld] completionHandler:^(id result,NSError *error){
+  if(error)[self explain:@"Could not complete sign-in. Please try again."];
+  else [self probe:0];
+ }];
+}
+- (void)webView:(WKWebView*)web decidePolicyForNavigationAction:(WKNavigationAction*)action decisionHandler:(void (^)(WKNavigationActionPolicy))decision {
+ NSURL *url=action.request.URL;
+ if([url.absoluteString isEqualToString:endpoint]){decision(1);return;}
+ decision(0);
+ if(!visible||!loading||oauth||![web.URL.absoluteString isEqualToString:endpoint]||![url.absoluteString hasPrefix:@"https://apyhjqyeltqkddwlwyfg.supabase.co/auth/v1/authorize?"])return;
+ NSInteger epoch=generation;
+ __weak WatchPathController *weakSelf=self;
+ oauth=[[ASWebAuthenticationSession alloc] initWithURL:url callbackURLScheme:@"watchpath" completionHandler:^(NSURL *callback,NSError *error){
+  WatchPathController *controller=weakSelf;
+  if(controller&&controller->generation==epoch)[controller finishProvider:callback.absoluteString?:@""];
+ }];
+ oauth.presentationContextProvider=self;
+ oauth.prefersEphemeralWebBrowserSession=1;
+ if(![oauth start])[self finishProvider:@""];
 }
 - (void)signInVisible:(BOOL)show {
  visible=show;checkLogin.hidden=!show;auth.hidden=!show;cancel.hidden=!show;scroll.hidden=show;tabs.hidden=show;
@@ -219,7 +254,7 @@ static NSString *readFile(NSString *n,NSString *type){
  [self presentViewController:dialog animated:1 completion:0];
 }
 - (void)stopAuth {
- generation++;attempt++;loading=ready=working=probing=0;[auth stopLoading];
+ generation++;[oauth cancel];oauth=0;attempt++;loading=ready=working=probing=0;[auth stopLoading];
  [self signInVisible:0];[js[@"disconnected"] callWithArguments:@[@"Sign in"]];[self draw:0];
 }
 - (void)failSync:(NSString*)code {
@@ -260,7 +295,7 @@ static NSString *readFile(NSString *n,NSString *type){
   if(error){if(!self->auth.loading)[self failSync:[NSString stringWithFormat:@"Sign-in check %ld",(long)error.code]];return;}
   if(![value isEqualToString:@"ready"]){
    if(!self->visible)[self failSync:@"AUTH"];
-   else if(manual)[self->auth loadRequest:[NSURLRequest requestWithURL:[NSURL URLWithString:endpoint]]];
+   else if(manual)[self explain:@"Finish signing in below first."];
    return;
   }
   self->loading=0;self->ready=1;self->initialPull=1;
