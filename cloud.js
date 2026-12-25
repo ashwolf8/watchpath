@@ -7,7 +7,7 @@ const cloud=(()=>{
  async function post(path,body,token){
   const response=await fetch(url+path,{method:'POST',headers:{apikey:key,'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{})},body:JSON.stringify(body),signal:AbortSignal.timeout(18000),redirect:'error'})
   const data=await response.json()
-  if(!response.ok)throw Error(data.msg||data.message||data.error_description||'Please sign in again.')
+  if(!response.ok)throw Object.assign(Error(data.msg||data.message||data.error_description||'Please sign in again.'),{status:response.status})
   return data
  }
  function save(s){

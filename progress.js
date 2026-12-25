@@ -65,6 +65,7 @@ async function exchange(){
   const remote=await cloud.exchange(sent,accountId)
   if(!Object.keys(sent).every(k=>remote[k]))throw Error()
   if(!remote||Array.isArray(remote)||typeof remote!=='object')throw Error()
+  $('signIn').textContent='Account'
   for(const [k,v] of Object.entries(sent))if(outbox[k]===v)delete outbox[k]
   for(const v of Object.values(remote))clock=Math.max(clock,v[0])
   if(!$('modal').open&&!$('options').open)restore({...remote,...outbox})
@@ -72,7 +73,7 @@ async function exchange(){
   deviceStore.setItem(pendingKey,JSON.stringify(outbox))
   if(Object.keys(outbox).length)setTimeout(exchange,100)
   else reportSync('Synced')
- }catch{reportSync('Saved on device · Retry sync')}
+ }catch(err){if(err.status===401||err.status===400)$('signIn').textContent='Sign in';reportSync('Saved on device · Retry sync')}
  finally{busy=false}
 }
 function beginSync(){

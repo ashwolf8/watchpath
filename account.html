@@ -1,22 +1,65 @@
 <!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width, initial-scale=1"><title>WatchPath | Account</title>
 <style>
-*{box-sizing:border-box}body{background:#0c0e12;color:#f7f8fa;font:16px/1.55 system-ui;margin:0;color-scheme:dark}main{max-width:420px;margin:8vh auto;padding:24px}b,a{color:#c1fa65}h1{letter-spacing:-1px;margin-bottom:0}p{color:#b5bac4}input,button{display:block;width:100%;border:1px solid #353940;border-radius:12px;padding:13px 16px;background:#1b1e25;color:white;font:inherit;margin:6px 0 18px}button{cursor:pointer;font-weight:600}#login{background:#c1fa65;color:#111}a{text-decoration:none}button:disabled{opacity:.5}
+*{box-sizing:border-box}body{background:#0c0e12;color:#f7f8fa;font:16px/1.55 system-ui;margin:0;color-scheme:dark}main{max-width:420px;margin:8vh auto;padding:24px}b,a{color:#c1fa65}h1{letter-spacing:-1px;margin-bottom:0}p{color:#b5bac4}input,button{display:block;width:100%;border:1px solid #353940;border-radius:12px;padding:13px 16px;background:#1b1e25;color:white;font:inherit;margin:6px 0 18px}button{cursor:pointer;font-weight:600}#login{background:#c1fa65;color:#111}[hidden]{display:none!important}a{text-decoration:none}button:disabled{opacity:.5}
 </style><main><b>▶ WatchPath</b><h1>Your watchlist</h1><p id=status role=status>Sign in to sync across devices. Guest progress stays on this device.</p>
 <form hidden><label>Email<input type=email required autocomplete=email></label><label>Password<input type=password required autocomplete=current-password></label><label id=merge hidden><input style="display:inline;width:auto" type=checkbox> Add guest progress from this iPhone</label><button id=login>Sign in</button><button id=create>Create account</button></form>
-<a href="./">Continue as guest</a></main>
-<script src=cloud.js></script><script>
+<button id="retry" hidden>Try again</button><button id="switchUser" hidden>Use another account</button><a href="./" id="back">Continue as guest</a></main>
+<script src="cloud.js?v=8"></script><script>
 const phone=location.search==='?phone',msg=document.querySelector('p'),form=document.querySelector('form')
 if(location.hash)history.replaceState(null,'',location.pathname+location.search)
+const back=document.getElementById('back'),retry=document.getElementById('retry'),switchUser=document.getElementById('switchUser')
 function ready(){
  form.hidden=true
  if(!phone)return location.replace('./')
  msg.textContent='Signed in. Tap Check sign-in above to finish connecting.'
  msg.id='phone-ready'
 }
-if(phone){document.querySelector("a").hidden=true;document.querySelector("#merge").hidden=false}
-if(!cloud.enabled)msg.textContent='Account sync is not active yet. You can keep tracking as a guest.'
-else if(cloud.owner())ready()
-else form.hidden=false
+function showForm(text){
+ retry.hidden=switchUser.hidden=true
+ form.hidden=false
+ msg.textContent=text
+}
+async function checkSaved(){
+ if(typeof cloud==='undefined'||!cloud.enabled){
+  msg.textContent='Could not load sign-in. Check your connection and try again.'
+  retry.hidden=false
+  retry.onclick=()=>location.reload()
+  return
+ }
+ // Build 7 checks the marker as soon as navigation finishes. Its first
+ // exchange validates the session before the native app can report success.
+ window.wpAccount={...cloud,async exchange(changes,id){
+  try{return await cloud.exchange(changes,id)}
+  catch(err){
+   if(phone&&(err.status===400||err.status===401)&&cloud.owner()===id){
+    localStorage.setItem('wpReauth',id)
+    msg.id='status'
+    showForm('Please sign in again to reconnect.')
+   }
+   throw err
+  }
+ }}
+ const id=cloud.owner()
+ if(!id){form.hidden=false;return}
+ if(phone){
+  if(localStorage.getItem('wpReauth')===id)return showForm('Please sign in again to reconnect.')
+  return ready()
+ }
+ back.textContent='Back to watchlist'
+ msg.textContent='Checking your saved sign-in…'
+ try{
+  await cloud.exchange({},id)
+  msg.textContent='Signed in as '+cloud.read().user.email
+  switchUser.hidden=false
+  switchUser.onclick=()=>showForm('Sign in with another email. Your saved progress stays with its account.')
+ }catch(err){
+  showForm(err.status===401||err.status===400?'Your session expired. Sign in again to resume syncing.':'Could not verify your account. Check your connection and try again.')
+  retry.hidden=false
+  retry.onclick=()=>location.reload()
+ }
+}
+if(phone){back.hidden=true;document.querySelector("#merge").hidden=false}
+checkSaved()
 form.onsubmit=async e=>{
  e.preventDefault()
  const create=e.submitter.id==='create'
@@ -25,10 +68,12 @@ form.onsubmit=async e=>{
  for(const b of form.querySelectorAll('button'))b.disabled=true
  try{
   if(phone)localStorage.setItem("wpMerge",document.querySelector("#merge input").checked?"yes":"no")
-  if(await cloud.login(email.value.trim(),password.value,create))ready()
+  if(await cloud.login(email.value.trim(),password.value,create)){
+   localStorage.removeItem('wpReauth')
+   ready()
+  }
   else msg.textContent='Check your email to confirm your address, then come back here and sign in.'
  }catch(err){msg.textContent=err.message}
  finally{for(const b of form.querySelectorAll('button'))b.disabled=false}
 }
-window.wpAccount=cloud
 </script></html>

@@ -122,7 +122,7 @@ button:focus-visible,summary:focus-visible{outline:2px solid var(--green);outlin
 #filters[hidden]{display:none!important}
 @media(min-width:681px){#heading button{color:var(--green)}}
 </style>
-<header><div class="row spread"><div class=brand><svg viewBox="0 0 36 36" fill="#c1fa65"><path d="M3 4Q3 1 6 3L29 16Q33 18 29 20L6 33Q3 35 3 32L3 24L14 18L3 12Z"/><path fill="#0c0e12" d="M3 9L19 18L3 27Z"/><path d="M1 13L10 18L1 23Z"/></svg>WatchPath</div><nav></nav><div class="row headerActions"><a id="signIn" href="./account.html">Sign in</a><button class=plain id=settings aria-label=Settings></button></div></div></header>
+<header><div class="row spread"><div class=brand><svg viewBox="0 0 36 36" fill="#c1fa65"><path d="M3 4Q3 1 6 3L29 16Q33 18 29 20L6 33Q3 35 3 32L3 24L14 18L3 12Z"/><path fill="#0c0e12" d="M3 9L19 18L3 27Z"/><path d="M1 13L10 18L1 23Z"/></svg>WatchPath</div><nav></nav><div class="row headerActions"><a id="signIn" href="./account.html?v=8">Sign in</a><button class=plain id=settings aria-label=Settings></button></div></div></header>
 <main><div class="row spread top"><div><div class=cap>Road to</div><button class=target aria-label="Choose movie" onclick="pickTarget()"><h1></h1><svg viewBox="0 0 20 20"><path d="M3 7L10 14L17 7" stroke="currentColor" stroke-width="2" fill="none"/></svg></button><select aria-label="Target movie" id=targetMovie></select><button id=targetInfo class=plain onclick="why(targetMeta().id,true)">Movie details ›</button></div><div id=paths class=tabs></div></div>
 <div id=hero></div><div class=progress></div>
 <div id=heading class="row spread"></div>
@@ -135,7 +135,7 @@ button:focus-visible,summary:focus-visible{outline:2px solid var(--green);outlin
   <select id="phaseFilter"><option value="all">All phases</option></select>
   <select id="relevance"><option value="all">All priorities</option><option value="essential">Essential</option><option value="useful">Useful</option><option value="completion">Completion</option></select>
   <select id="status"><option value="all">All statuses</option><option value="skipped">Skipped</option><option value="unwatched">Unwatched</option><option value="watched">Watched</option></select>
-<button class=primary onclick="options.close()">Show results</button><button class=plain onclick="resetFilters();draw()">Clear filters</button></dialog><select id=phaseActionSelect hidden></select><script src="cloud.js"></script><script>
+<button class=primary onclick="options.close()">Show results</button><button class=plain onclick="resetFilters();draw()">Clear filters</button></dialog><select id=phaseActionSelect hidden></select><script src="cloud.js?v=8"></script><script>
 const accountId=typeof cloud==='object'&&cloud.owner()
 const rawStore=(()=>{try{const store=window.localStorage;store.setItem('wp-test','1');store.removeItem('wp-test');return store}catch{document.getElementById('localNotice').textContent='Storage is unavailable. Changes last only until this page closes.';const m=new Map();return {getItem:k=>m.get(k),setItem:(k,v)=>m.set(k,v),removeItem:k=>m.delete(k)}}})()
 const deviceStore=accountId?{getItem:k=>rawStore.getItem(accountId+':'+k),setItem:(k,v)=>rawStore.setItem(accountId+':'+k,v),removeItem:k=>rawStore.removeItem(accountId+':'+k)}:rawStore
@@ -784,9 +784,9 @@ function positionPanel(value){
  deviceStore.setItem('watchpath-panel-position',value)
 }
 positionPanel(deviceStore.getItem('watchpath-panel-position')||'static')
-</script><script src="progress.js"></script><script>
+</script><script src="progress.js?v=8"></script><script>
 populateTargets();draw();
-$('signIn').hidden=!!accountId||typeof cloud==='undefined'||!cloud.enabled
+// Keep the account entry point available even if sync is offline.
 if(accountId&&typeof beginSync==='function'){
  $('syncStatus').hidden=false
  beginSync()
