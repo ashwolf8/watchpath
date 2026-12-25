@@ -1,0 +1,312 @@
+#if __has_include(<UIKit/UIKit.h>)
+#import <UIKit/UIKit.h>
+#import <QuartzCore/QuartzCore.h>
+#import <WebKit/WebKit.h>
+#import <JavaScriptCore/JavaScriptCore.h>
+#else
+#import "Interfaces.h"
+#endif
+static NSString *const endpoint=@"https://ashwolf8.github.io/watchpath/account.html?phone";
+static NSString *const storage=@"watchpath.v2.personal";
+static CGRect box(double x,double y,double w,double h){return (CGRect){{x,y},{w,h}};}
+static UIColor *rgb(unsigned n){return [UIColor colorWithRed:(n>>16)/255.0 green:((n>>8)&255)/255.0 blue:(n&255)/255.0 alpha:1];}
+static NSString *readFile(NSString *n,NSString *type){
+ NSString *path=[[NSBundle mainBundle] pathForResource:n ofType:type]; return path?[NSString stringWithContentsOfFile:path encoding:4 error:0]:0;
+}
+@interface WatchPathController : UIViewController <WKNavigationDelegate>
+@end
+@implementation WatchPathController {
+ JSContext *js;
+ UIScrollView *scroll;
+ UIView *content,*tabs;
+ WKWebView *auth;
+ UIButton *cancel,*checkLogin;
+ BOOL probing;
+ BOOL ready,loading,working,visible,reconnect,initialPull;
+ BOOL launched,failed;
+ UILabel *message;
+ UIButton *start;
+ NSString *stage;
+ NSInteger generation,attempt;
+ double lastWidth;
+}
+- (JSValue*)run:(NSString*)name {return [js[name] callWithArguments:[NSArray array]];}
+- (void)persist {[[NSUserDefaults standardUserDefaults] setObject:[[self run:@"save"] toString] forKey:storage];}
+- (void)viewDidLoad {
+ [super viewDidLoad];
+ self.view.backgroundColor=rgb(0x090b10);
+ message=[UILabel new];message.textColor=rgb(0xc1fa65);message.numberOfLines=0;message.textAlignment=1;
+ message.font=[UIFont systemFontOfSize:19 weight:0.35];
+ NSString *last=[[NSUserDefaults standardUserDefaults] stringForKey:@"launch.stage"];
+ message.text=last.length?[@"WatchPath 2.0.3\nLast startup step: " stringByAppendingString:last]:@"WatchPath 2.0.3\nReady to open your watchlist";
+ [self.view addSubview:message];
+ start=[self button:@"Open WatchPath" style:@"lime" size:17 tag:-5];
+ [self.view addSubview:start];
+}
+- (void)step:(NSString*)s {
+ stage=s;
+ [[NSUserDefaults standardUserDefaults] setObject:s forKey:@"launch.stage"];
+}
+- (void)problem:(NSString*)reason {
+ failed=1;launched=0;ready=0;loading=0;
+ scroll.hidden=tabs.hidden=auth.hidden=cancel.hidden=1;
+ message.hidden=0;
+ message.text=[[[@"WatchPath 2.0.3\n" stringByAppendingString:stage?:@"Startup"] stringByAppendingString:@"\n"] stringByAppendingString:reason?:@"Unable to continue"];
+}
+- (void)launchTracker {
+ if(launched||failed)return;
+ start.hidden=1;
+ @try {
+ [self step:@"Reading bundled files"];
+ NSString *script=readFile(@"Plan",@"js"),*catalog=readFile(@"catalog",@"json");
+ if(!script.length||!catalog.length){[self problem:@"Missing app resources"];return;}
+ [self step:@"Loading planner"];
+ js=[JSContext new];
+ [js evaluateScript:script];
+ if(!js||js.exception){[self problem:@"Could not start the planner"];return;}
+ [self step:@"Opening saved progress"];
+ NSString *saved=[[NSUserDefaults standardUserDefaults] stringForKey:storage]?:@"";
+ JSValue *result=[js[@"setup"] callWithArguments:@[catalog,saved,[NSUUID UUID].UUIDString]];
+ if(!result||js.exception){[self problem:@"Could not open progress. Your saved data was retained."];return;}
+ reconnect=[result toBool];
+ [self step:@"Preparing controls"];
+ scroll=[UIScrollView new];scroll.contentInsetAdjustmentBehavior=2;[self.view addSubview:scroll];
+ tabs=[UIView new];tabs.backgroundColor=rgb(0x15171e);[self.view addSubview:tabs];
+ cancel=[self button:@"Close sign-in" style:@"panel" size:15 tag:-4];
+ cancel.hidden=1;[self.view addSubview:cancel];
+ checkLogin=[self button:@"Check sign-in" style:@"lime" size:14 tag:-6];
+ checkLogin.hidden=1;[self.view addSubview:checkLogin];
+ __weak WatchPathController *weakSelf=self;
+ [NSTimer scheduledTimerWithTimeInterval:15 repeats:1 block:^(NSTimer *t){[weakSelf sync];}];
+ launched=1;
+ [self step:@"Drawing home screen"];
+ [self layoutTracker];
+ if(failed)return;
+ message.hidden=1;
+ [self step:@""];
+ if(reconnect){reconnect=0;[self connect:0];}
+ } @catch(...) { [self problem:@"Unable to complete this step"]; }
+}
+- (void)viewDidAppear:(BOOL)anim {
+ [super viewDidAppear:anim];
+
+}
+- (void)viewDidLayoutSubviews {
+ [super viewDidLayoutSubviews];
+ [self layoutTracker];
+}
+- (void)layoutTracker {
+ UIEdgeInsets e=self.view.safeAreaInsets;
+ double w=self.view.bounds.size.width,h=self.view.bounds.size.height-e.top-e.bottom;
+ message.frame=box(16,e.top+h*0.31,w-32,130);
+ start.frame=box(34,e.top+h*0.31+148,w-68,52);
+ if(!launched||w<=0||h<100)return;
+ scroll.frame=box(0,e.top,w,h-57);tabs.frame=box(0,e.top+h-57,w,57);
+ cancel.frame=box(8,e.top,w*0.5-12,42);checkLogin.frame=box(4+w*0.5,e.top,w*0.5-12,42);auth.frame=box(0,e.top+46,w,h-46);
+ if(w!=lastWidth&&w>0){lastWidth=w;[self draw:0];}
+}
+- (UIButton*)button:(NSString*)title style:(NSString*)style size:(double)size tag:(NSInteger)tag {
+ UIButton *b=[UIButton buttonWithType:0];b.tag=tag;
+ BOOL bright=[style isEqualToString:@"lime"],link=[style isEqualToString:@"link"];
+ b.backgroundColor=rgb(bright?0xc1fa65:link?0x090b10:0x1b1e26);
+ [b setTitle:title forState:0];[b setTitleColor:rgb(bright?0x0c0e12:link?0xc1fa65:0xf6f7fa) forState:0];
+ b.titleLabel.font=[UIFont systemFontOfSize:size weight:0.3];b.titleLabel.numberOfLines=2;b.titleLabel.textAlignment=1;
+ b.titleLabel.adjustsFontSizeToFitWidth=1;b.titleLabel.minimumScaleFactor=0.72;
+ b.layer.cornerRadius=12;b.clipsToBounds=1;
+ [b addTarget:self action:@selector(press:) forControlEvents:64];return b;
+}
+- (void)draw:(BOOL)top {
+ if(lastWidth<=0||failed)return;
+ @try { [self paint:top]; } @catch(...) { [self step:@"Rendering"];[self problem:@"Unable to complete this step"]; }
+}
+- (void)paint:(BOOL)top {
+ NSArray *model=[[self run:@"render"] toArray];
+ if(js.exception||model.count<3){[self problem:@"Planner returned an invalid screen"];return;}
+ NSArray *items=model[0];
+ double scale=lastWidth/375.0,height=[model[1] doubleValue]*scale;
+ CGPoint offset=scroll.contentOffset;
+ [content removeFromSuperview];content=[[UIView alloc] initWithFrame:box(0,0,lastWidth,height)];
+ for(NSUInteger i=0;i<items.count;i++){
+  NSArray *r=items[i];NSString *kind=r[0],*s=r[1],*style=r[7];
+  CGRect frame=box([r[2] doubleValue]*scale,[r[3] doubleValue]*scale,[r[4] doubleValue]*scale,[r[5] doubleValue]*scale);
+  double size=[r[6] doubleValue]*scale;NSInteger tag=[r[8] integerValue];
+  UIView *v;
+  if([kind isEqualToString:@"text"]){
+   UILabel *l=[UILabel new];l.text=s;l.numberOfLines=0;l.adjustsFontSizeToFitWidth=1;l.minimumScaleFactor=0.68;
+   l.font=[UIFont systemFontOfSize:size weight:[style isEqualToString:@"mut"]?0:0.36];
+   l.textColor=rgb([style isEqualToString:@"mut"]?0xb8bdc9:[style isEqualToString:@"green"]?0xc1fa65:0xffffff);v=l;
+  }else if([kind isEqualToString:@"image"]){
+   UIImageView *iv=[UIImageView new];iv.backgroundColor=rgb(0x1b1e26);
+   NSString *p=[[NSBundle mainBundle] pathForResource:s ofType:@"webp" inDirectory:@"Posters"];
+   if(p)iv.image=[UIImage imageWithContentsOfFile:p];
+   iv.contentMode=2;iv.clipsToBounds=1;iv.layer.cornerRadius=13;v=iv;
+  }else if([kind isEqualToString:@"bar"]){
+   v=[UIView new];v.backgroundColor=rgb([style isEqualToString:@"lime"]?0xc1fa65:0x2b2e36);v.layer.cornerRadius=3;
+  }else v=[self button:s style:style size:size tag:tag];
+  v.frame=frame;[content addSubview:v];
+  if(tag&&[kind isEqualToString:@"image"]){
+   UIButton *hit=[UIButton buttonWithType:0];hit.tag=tag;hit.frame=frame;
+   [hit addTarget:self action:@selector(press:) forControlEvents:64];[content addSubview:hit];
+  }
+ }
+ [scroll addSubview:content];scroll.contentSize=(CGSize){lastWidth,height};
+ double maxY=height-scroll.bounds.size.height;
+ scroll.contentOffset=(CGPoint){0,top||maxY<0?0:offset.y>maxY?maxY:offset.y};
+ CGRect tf=tabs.frame;[tabs removeFromSuperview];tabs=[[UIView alloc] initWithFrame:tf];tabs.backgroundColor=rgb(0x090b10);
+ NSArray *names=@[@"Home",@"Watchlist",@"Progress"];
+ for(NSInteger i=0;i<3;i++){
+  UIButton *b=[self button:names[i] style:[model[2] isEqualToString:names[i]]?@"link":@"panel" size:14 tag:-1-i];
+  b.frame=box(lastWidth*i/3+3,5,lastWidth/3-6,46);[tabs addSubview:b];
+ }
+ if(!visible)[self.view addSubview:tabs];
+}
+- (void)refresh:(BOOL)top {
+ [self persist];[self draw:top];if([[self run:@"dirty"] toBool])[self sync];
+}
+- (void)press:(UIButton*)b {
+ NSInteger t=b.tag;
+ if(t==-5){[self launchTracker];return;}
+ if(t==-6){[self checkConnection];return;}
+ if(t==-4){[self stopAuth];return;}
+ if(t<0){[js[@"tab"] callWithArguments:@[@(-1-t)]];[self draw:1];return;}
+ NSString *a=[[js[@"act"] callWithArguments:@[@(t)]] toString];
+ if([a isEqualToString:@"logout"]){
+  if(working||[[self run:@"dirty"] toBool]){[self explain:@"Sync pending changes before signing out."];return;}
+  if(![auth.URL.absoluteString isEqualToString:endpoint]){[self connect:1];return;}
+  [self stopAuth];
+  [auth callAsyncJavaScript:@"window.wpAccount.logout();return true" arguments:[NSDictionary dictionary] inFrame:0 inContentWorld:[WKContentWorld pageWorld] completionHandler:^(id value,NSError *error){
+   if(error){[self explain:@"Reconnect and try signing out again."];return;}
+   [self run:@"leaveAccount"];[self refresh:1];
+  }];return;
+ }
+ if([a isEqualToString:@"connect"]){if(ready)[self sync];else [self connect:1];return;}
+ if([a hasPrefix:@"https://"]){[[UIApplication sharedApplication] openURL:[NSURL URLWithString:a] options:[NSDictionary dictionary] completionHandler:0];return;}
+ if([a isEqualToString:@"search"]||[a isEqualToString:@"confirm"]){
+  BOOL search=[a isEqualToString:@"search"];
+  UIAlertController *dialog=[UIAlertController alertControllerWithTitle:search?@"Search":@"Change watch progress?" message:search?@"Leave blank to show all titles.":@"Confirm this change. It will also sync to your other devices." preferredStyle:1];
+  if(search)[dialog addTextFieldWithConfigurationHandler:^(UITextField *field){field.placeholder=@"Title";}];
+  UITextField *input=dialog.textFields.firstObject;
+  [dialog addAction:[UIAlertAction actionWithTitle:@"Cancel" style:1 handler:0]];
+  [dialog addAction:[UIAlertAction actionWithTitle:search?@"Search":@"Confirm" style:search?0:2 handler:^(UIAlertAction *action){
+   if(search)[self->js[@"input"] callWithArguments:@[input.text?:@""]];else [self run:@"confirmAction"];
+   [self refresh:search];
+  }]];
+  [self presentViewController:dialog animated:1 completion:0];return;
+ }
+ [self refresh:[a isEqualToString:@"top"]];
+}
+- (void)signInVisible:(BOOL)show {
+ visible=show;checkLogin.hidden=!show;auth.hidden=!show;cancel.hidden=!show;scroll.hidden=show;tabs.hidden=show;
+}
+- (void)connect:(BOOL)user {
+ if(loading){if(user)[self signInVisible:1];return;}
+ if(!auth){
+  [self step:@"Preparing account connection"];
+  @try {
+   auth=[[WKWebView alloc] initWithFrame:box(0,0,1,1) configuration:[WKWebViewConfiguration new]];
+   auth.navigationDelegate=self;auth.hidden=1;[self.view addSubview:auth];[self layoutTracker];
+  } @catch(...){[self problem:@"Unable to complete this step"];return;}
+  [self step:@""];
+ }
+ generation++;loading=1;ready=working=probing=0;
+ [self signInVisible:user];
+ [auth loadRequest:[NSURLRequest requestWithURL:[NSURL URLWithString:endpoint]]];
+}
+- (void)explain:(NSString*)reason {
+ if(self.presentedViewController)return;
+ UIAlertController *dialog=[UIAlertController alertControllerWithTitle:@"WatchPath sync" message:reason preferredStyle:1];
+ [dialog addAction:[UIAlertAction actionWithTitle:@"OK" style:0 handler:0]];
+ [self presentViewController:dialog animated:1 completion:0];
+}
+- (void)stopAuth {
+ generation++;attempt++;loading=ready=working=probing=0;[auth stopLoading];
+ [self signInVisible:0];[js[@"disconnected"] callWithArguments:@[@"Connect"]];[self draw:0];
+}
+- (void)failSync:(NSString*)code {
+ BOOL show=visible;
+ [self stopAuth];
+ [js[@"disconnected"] callWithArguments:@[@"Retry sync"]];[self draw:0];
+ if(show||![code isEqualToString:@"AUTH"])[self explain:[@"Your local changes are saved. Connection status: " stringByAppendingString:code]];
+}
+- (void)navigationError:(NSError*)e {
+ if(e.code==-999||!loading)return;
+ [self failSync:[NSString stringWithFormat:@"Page load %ld",(long)e.code]];
+}
+- (void)webView:(WKWebView*)w didFailNavigation:(WKNavigation*)nav withError:(NSError*)err {[self navigationError:err];}
+- (void)webView:(WKWebView*)w didFailProvisionalNavigation:(WKNavigation*)nav withError:(NSError*)err {[self navigationError:err];}
+- (void)webViewWebContentProcessDidTerminate:(WKWebView*)w {if(loading||ready)[self failSync:@"Sign-in page stopped"];}
+- (void)webView:(WKWebView*)w didStartProvisionalNavigation:(WKNavigation*)nav {
+ if(loading){generation++;probing=0;}
+}
+- (void)webView:(WKWebView*)w didFinishNavigation:(WKNavigation*)nav {
+ if(loading)[self probe:0];
+}
+- (void)checkConnection {
+ if(working)return;
+ if(!loading)return;
+ if([auth.URL.absoluteString isEqualToString:endpoint])[self probe:1];
+ else [auth loadRequest:[NSURLRequest requestWithURL:[NSURL URLWithString:endpoint]]];
+}
+- (void)probe:(BOOL)manual {
+ if(probing||!loading||working||auth.loading)return;
+ if(![auth.URL.absoluteString isEqualToString:endpoint]){
+  if(!visible)[self failSync:@"AUTH"];
+  return;
+ }
+ NSInteger epoch=generation;probing=1;
+ [auth callAsyncJavaScript:@"return location.origin==='https://ashwolf8.github.io' && !!document.getElementById('phone-ready') ? 'ready' : 'waiting'" arguments:[NSDictionary dictionary] inFrame:0 inContentWorld:[WKContentWorld pageWorld] completionHandler:^(id value,NSError *error){
+  if(epoch!=self->generation)return;
+  self->probing=0;
+  if(error){if(!self->auth.loading)[self failSync:[NSString stringWithFormat:@"Sign-in check %ld",(long)error.code]];return;}
+  if(![value isEqualToString:@"ready"]){
+   if(!self->visible)[self failSync:@"AUTH"];
+   else if(manual)[self->auth loadRequest:[NSURLRequest requestWithURL:[NSURL URLWithString:endpoint]]];
+   return;
+  }
+  self->loading=0;self->ready=1;self->initialPull=1;
+  [self sync];
+ }];
+}
+- (void)sync {
+ if(loading){[self probe:0];return;}
+ if(!ready||working)return;
+ if(![auth.URL.absoluteString isEqualToString:endpoint]){[self failSync:@"AUTH"];return;}
+ NSString *payload=[[self run:@"begin"] toString];if(!payload.length)return;
+ working=1;NSInteger epoch=generation,seq=++attempt;
+ NSString *request=readFile(@"Sync",@"js");
+ if(!request.length){[self failSync:@"Missing sync module"];return;}
+ [auth callAsyncJavaScript:request arguments:@{@"owner":[[self run:@"accountOwner"] toString],@"body":payload,@"initial":@(initialPull?1L:0L)} inFrame:0 inContentWorld:[WKContentWorld pageWorld] completionHandler:^(id result,NSError *error){
+  if(epoch!=self->generation||seq!=self->attempt)return;
+  self->working=0;
+  if(error){[self failSync:[NSString stringWithFormat:@"WebKit %ld",(long)error.code]];return;}
+  if(![result hasPrefix:@"{"]){[self failSync:result?:@"Empty response"];return;}
+  BOOL changed=[[self->js[@"finish"] callWithArguments:@[result]] toBool];
+  if(![[self run:@"connected"] toBool]){[self failSync:@"Invalid progress data"];return;}
+  [self persist];
+  BOOL pending=[[self run:@"dirty"] toBool];
+  if(self->initialPull)[self signInVisible:0];
+  if(changed||![payload isEqualToString:@"{}"]||self->initialPull)[self draw:0];
+  self->initialPull=0;
+  if(pending&&[payload isEqualToString:@"{}"])[self sync];
+ }];
+}
+
+@end
+@interface AppDelegate : UIResponder <UIApplicationDelegate>
+@end
+@implementation AppDelegate
+- (BOOL)application:(UIApplication *)app didFinishLaunchingWithOptions:(NSDictionary *)options {return 1;}
+@end
+@interface WatchPathSceneDelegate : UIResponder <UIWindowSceneDelegate>
+@property(nonatomic,strong) UIWindow *window;
+@end
+@implementation WatchPathSceneDelegate
+- (void)scene:(UIScene *)scene willConnectToSession:(UISceneSession *)session options:(UISceneConnectionOptions *)options {
+ self.window=[[UIWindow alloc] initWithWindowScene:(UIWindowScene *)scene];
+ self.window.rootViewController=[WatchPathController new];
+ [self.window makeKeyAndVisible];
+}
+@end
+int main(int argc,char **argv){
+ @autoreleasepool {return UIApplicationMain(argc,argv,0,@"AppDelegate");}
+}

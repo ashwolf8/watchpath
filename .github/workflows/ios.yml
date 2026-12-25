@@ -1,0 +1,21 @@
+name: WatchPath IPA
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['ios/**', 'index.html', '.github/workflows/ios.yml']
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: macos-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash ios/build.sh
+      - run: unzip -tq ios/watchpath.ipa
+      - uses: actions/upload-artifact@v4
+        with:
+          name: watchpath
+          path: ios/watchpath.ipa
+          if-no-files-found: error

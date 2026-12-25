@@ -1,0 +1,11 @@
+#!/bin/bash
+set -eu
+cd "$(dirname "$0")"
+python3 posters.py
+tmp=$(mktemp -d)
+app="$tmp/Payload/WatchPath.app"
+mkdir -p "$app"
+cp -R Resources/. "$app/"
+xcrun --sdk iphoneos clang -arch arm64 -miphoneos-version-min=16.0 -fobjc-arc -fblocks -Oz Source/Main.m -framework UIKit -framework Foundation -framework WebKit -framework JavaScriptCore -framework QuartzCore -Wl,-adhoc_codesign -o "$app/WatchPath"
+(cd "$tmp" && zip -qr -n .webp watchpath.ipa Payload)
+mv "$tmp/watchpath.ipa" .
