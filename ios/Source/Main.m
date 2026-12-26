@@ -8,6 +8,10 @@
 #import "Interfaces.h"
 #endif
 static NSString *const endpoint=@"https://getwatchpath.com/account.html?phone=9";
+static NSString *versionLine(void) {
+ NSBundle *bundle=[NSBundle mainBundle];
+ return [NSString stringWithFormat:@"WatchPath %@ (build %@)\n",[bundle objectForInfoDictionaryKey:@"CFBundleShortVersionString"],[bundle objectForInfoDictionaryKey:@"CFBundleVersion"]];
+}
 static NSString *const storage=@"watchpath.v2.personal";
 static CGRect box(double x,double y,double w,double h){return (CGRect){{x,y},{w,h}};}
 static UIColor *rgb(unsigned n){return [UIColor colorWithRed:(n>>16)/255.0 green:((n>>8)&255)/255.0 blue:(n&255)/255.0 alpha:1];}
@@ -23,7 +27,7 @@ static NSString *readFile(NSString *n,NSString *type){
  WKWebView *auth;
  ASWebAuthenticationSession *oauth;
  UIButton *cancel,*checkLogin;
- BOOL probing;
+ BOOL probing, retriedLoad, handingOff;
  BOOL ready,loading,working,visible,reconnect,initialPull;
  BOOL launched,failed;
  UILabel *message;
@@ -40,7 +44,7 @@ static NSString *readFile(NSString *n,NSString *type){
  message=[UILabel new];message.textColor=rgb(0xc1fa65);message.numberOfLines=0;message.textAlignment=1;
  message.font=[UIFont systemFontOfSize:19 weight:0.35];
  NSString *last=[[NSUserDefaults standardUserDefaults] stringForKey:@"launch.stage"];
- message.text=last.length?[@"WatchPath 2.0.3\nLast startup step: " stringByAppendingString:last]:@"WatchPath 2.0.3\nReady to open your watchlist";
+ message.text=[versionLine() stringByAppendingString:(last.length?[@"Last startup step: " stringByAppendingString:last]:@"Ready to open your watchlist")];
  [self.view addSubview:message];
  start=[self button:@"Open WatchPath" style:@"lime" size:17 tag:-5];
  [self.view addSubview:start];
@@ -53,7 +57,7 @@ static NSString *readFile(NSString *n,NSString *type){
  failed=1;launched=0;ready=0;loading=0;
  scroll.hidden=tabs.hidden=auth.hidden=cancel.hidden=1;
  message.hidden=0;
- message.text=[[[@"WatchPath 2.0.3\n" stringByAppendingString:stage?:@"Startup"] stringByAppendingString:@"\n"] stringByAppendingString:reason?:@"Unable to continue"];
+ message.text=[[[versionLine() stringByAppendingString:stage?:@"Startup"] stringByAppendingString:@"\n"] stringByAppendingString:reason?:@"Unable to continue"];
 }
 - (void)launchTracker {
  if(launched||failed)return;
@@ -208,7 +212,7 @@ static NSString *readFile(NSString *n,NSString *type){
  return self.view.window;
 }
 - (void)finishProvider:(NSString*)callback {
- oauth=0;
+ oauth=0;handingOff=0;
  if(!loading||![auth.URL.absoluteString isEqualToString:endpoint])return;
  [auth callAsyncJavaScript:@"await window.watchpathCallback(callback);return true" arguments:@{@"callback":callback} inFrame:0 inContentWorld:[WKContentWorld pageWorld] completionHandler:^(id result,NSError *error){
   if(error)[self explain:@"Could not complete sign-in. Please try again."];
@@ -218,8 +222,10 @@ static NSString *readFile(NSString *n,NSString *type){
 - (void)webView:(WKWebView*)web decidePolicyForNavigationAction:(WKNavigationAction*)action decisionHandler:(void (^)(WKNavigationActionPolicy))decision {
  NSURL *url=action.request.URL;
  if([url.absoluteString isEqualToString:endpoint]){decision(1);return;}
+ if(!visible||!loading||oauth||![web.URL.absoluteString isEqualToString:endpoint]||![url.absoluteString hasPrefix:@"https://apyhjqyeltqkddwlwyfg.supabase.co/auth/v1/authorize?"]){decision(0);return;}
+ // Cancelling the web view navigation is intentional when opening system sign-in.
+ handingOff=1;
  decision(0);
- if(!visible||!loading||oauth||![web.URL.absoluteString isEqualToString:endpoint]||![url.absoluteString hasPrefix:@"https://apyhjqyeltqkddwlwyfg.supabase.co/auth/v1/authorize?"])return;
  NSInteger epoch=generation;
  __weak WatchPathController *weakSelf=self;
  oauth=[[ASWebAuthenticationSession alloc] initWithURL:url callbackURLScheme:@"watchpath" completionHandler:^(NSURL *callback,NSError *error){
@@ -233,6 +239,9 @@ static NSString *readFile(NSString *n,NSString *type){
 - (void)signInVisible:(BOOL)show {
  visible=show;checkLogin.hidden=!show;auth.hidden=!show;cancel.hidden=!show;scroll.hidden=show;tabs.hidden=show;
 }
+- (void)loadAccount {
+ [auth loadRequest:[NSURLRequest requestWithURL:[NSURL URLWithString:endpoint] cachePolicy:NSURLRequestReloadIgnoringLocalCacheData timeoutInterval:30]];
+}
 - (void)connect:(BOOL)user {
  if(loading){if(user)[self signInVisible:1];return;}
  if(!auth){
@@ -243,9 +252,9 @@ static NSString *readFile(NSString *n,NSString *type){
   } @catch(...){[self problem:@"Unable to complete this step"];return;}
   [self step:@""];
  }
- generation++;loading=1;ready=working=probing=0;
+ generation++;retriedLoad=handingOff=0;loading=1;ready=working=probing=0;
  [self signInVisible:user];
- [auth loadRequest:[NSURLRequest requestWithURL:[NSURL URLWithString:endpoint]]];
+ [self loadAccount];
 }
 - (void)explain:(NSString*)reason {
  if(self.presentedViewController)return;
@@ -265,7 +274,19 @@ static NSString *readFile(NSString *n,NSString *type){
 }
 - (void)navigationError:(NSError*)e {
  if(e.code==-999||!loading)return;
- [self failSync:[NSString stringWithFormat:@"Page load %ld",(long)e.code]];
+ if(e.code==102 && [e.domain isEqualToString:@"WebKitErrorDomain"]){
+  if(handingOff || oauth)return;
+  if(!retriedLoad){
+   retriedLoad=1;
+   [self loadAccount];
+   return;
+  }
+ }
+ if([e.domain isEqualToString:NSURLErrorDomain] && e.code<=-1200 && e.code>=-1206){
+  [self failSync:[NSString stringWithFormat:@"Could not establish a secure connection to getwatchpath.com (%ld).",(long)e.code]];
+  return;
+ }
+ [self failSync:[NSString stringWithFormat:@"Page load %@ %ld",e.domain,(long)e.code]];
 }
 - (void)webView:(WKWebView*)w didFailNavigation:(WKNavigation*)nav withError:(NSError*)err {[self navigationError:err];}
 - (void)webView:(WKWebView*)w didFailProvisionalNavigation:(WKNavigation*)nav withError:(NSError*)err {[self navigationError:err];}
@@ -280,7 +301,7 @@ static NSString *readFile(NSString *n,NSString *type){
  if(working)return;
  if(!loading)return;
  if([auth.URL.absoluteString isEqualToString:endpoint])[self probe:1];
- else [auth loadRequest:[NSURLRequest requestWithURL:[NSURL URLWithString:endpoint]]];
+ else [self loadAccount];
 }
 - (void)probe:(BOOL)manual {
  if(probing||!loading||working||auth.loading)return;
