@@ -7,7 +7,7 @@
 #else
 #import "Interfaces.h"
 #endif
-static NSString *const endpoint=@"https://ashwolf8.github.io/watchpath/account.html?phone=9";
+static NSString *const endpoint=@"https://getwatchpath.com/account.html?phone=9";
 static NSString *const storage=@"watchpath.v2.personal";
 static CGRect box(double x,double y,double w,double h){return (CGRect){{x,y},{w,h}};}
 static UIColor *rgb(unsigned n){return [UIColor colorWithRed:(n>>16)/255.0 green:((n>>8)&255)/255.0 blue:(n&255)/255.0 alpha:1];}
@@ -289,7 +289,7 @@ static NSString *readFile(NSString *n,NSString *type){
   return;
  }
  NSInteger epoch=generation;probing=1;
- [auth callAsyncJavaScript:@"return location.origin==='https://ashwolf8.github.io' && !!document.getElementById('phone-ready') ? 'ready' : 'waiting'" arguments:[NSDictionary dictionary] inFrame:0 inContentWorld:[WKContentWorld pageWorld] completionHandler:^(id value,NSError *error){
+ [auth callAsyncJavaScript:@"return location.origin==='https://getwatchpath.com' && !!document.getElementById('phone-ready') ? 'ready' : 'waiting'" arguments:[NSDictionary dictionary] inFrame:0 inContentWorld:[WKContentWorld pageWorld] completionHandler:^(id value,NSError *error){
   if(epoch!=self->generation)return;
   self->probing=0;
   if(error){if(!self->auth.loading)[self failSync:[NSString stringWithFormat:@"Sign-in check %ld",(long)error.code]];return;}

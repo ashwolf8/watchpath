@@ -41,7 +41,7 @@ const cloud=(()=>{
   const s=read();(sessionStorage.getItem(sessionKey)?sessionStorage:localStorage).removeItem(sessionKey)
   if(s)fetch(url+'/auth/v1/logout?scope=local',{method:'POST',headers:{apikey:key,Authorization:'Bearer '+s.access_token},keepalive:true}).catch(()=>{})
  }
- const redirect='https://ashwolf8.github.io/watchpath/account.html'
+ const redirect=location.origin==='https://getwatchpath.com'?'https://getwatchpath.com/account.html':'https://ashwolf8.github.io/watchpath/account.html'
  const settings=()=>post('/auth/v1/settings',undefined,null,'GET')
  const recover=email=>post('/auth/v1/recover?redirect_to='+encodeURIComponent(redirect),{email})
  const recoveryUser=token=>post('/auth/v1/user',undefined,token,'GET')

@@ -1,4 +1,4 @@
-if(location.href!=='https://ashwolf8.github.io/watchpath/account.html?phone=9')return 'AUTH'
+if(location.href!=='https://getwatchpath.com/account.html?phone=9')return 'AUTH'
 try{
  const id=window.wpAccount.owner()
  if(!id||owner&&owner!==id)return 'Use your previous account to sync pending changes.'
