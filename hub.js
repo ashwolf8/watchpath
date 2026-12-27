@@ -5,13 +5,26 @@ for(const f of expansionFilms){
  detailsById[f.id]={story:f.story,genre:f.phase}
  guide[f.id]={im:[f.im,''],rows:[],sources:[],status:''}
 }
-let browseTerm='',browseCategory='All'
-section='home';let collectionBack='home',collectionOrder='release'
+const destinations={home:'Discover',movies:'Movies',shows:'TV Shows',anime:'Anime',saved:'My Library',explore:'Watch paths',stats:'My Progress'}
+let collectionBack='home',collectionOrder=deviceStore.getItem('wp:collectionOrder')==='release'?'release':'timeline'
+let browseTerm='',browseCategory='All',browseLimit=15,backPosition=0,pathFilter='all'
+section='home'
 function hub(to){
- if(franchises.some(g=>g.key===to)&&['home','explore','stats'].includes(section))collectionBack=section
+ if(franchises.some(g=>g.key===to)){
+  if(destinations[section]){collectionBack=section;backPosition=scrollY}
+  pathFilter=['movies','shows'].includes(section)?section:'all'
+ }else if(to!==section){
+  browseTerm='';browseCategory='All';browseLimit=15
+ }
  section=to
  if(to==='planner')page=0
  draw();scrollTo(0,0)
+}
+function leavePath(){
+ section=collectionBack;draw();scrollTo(0,backPosition)
+}
+function setPathOrder(order){
+ collectionOrder=order;deviceStore.setItem('wp:collectionOrder',order);draw()
 }
 function followGroup(key,n){
  const k='follow:'+key
@@ -29,47 +42,132 @@ function resumeFromHome(id){
  const b=$('wp-media')?.querySelector('button')
  if(b?.textContent.includes('Resume'))b.click()
 }
+function wpIcon(key){
+ const paths={
+  home:'M12 2a10 10 0 1 0 .01 0 M16 8l-2.5 5.5L8 16l2.5-5.5Z',
+  movies:'M3 9h18v11H3z M3 9L2 5l18-3 1 4L3 9M7 5l3 3m3-4 3 3',
+  shows:'M3 5h18v13H3zM8 21h8',
+  anime:'M12 3l2.6 6.4L21 12l-6.4 2.6L12 21l-2.6-6.4L3 12l6.4-2.6ZM20 2v4m-2-2h4',
+  saved:'M5 3h14v18l-7-5-7 5z',
+  arrow:'M4 12h16m-6-6 6 6-6 6',
+  plus:'M12 5v14M5 12h14',search:'M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0m-2 5 6 6',
+  route:'M5 6h11a4 4 0 1 1 0 8H8a3 3 0 0 0 0 6h11m-3-3 3 3-3 3M5 4a2 2 0 1 0 .01 0'
+ }
+ return '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="'+paths[key]+'"/></svg>'
+}
+const wpTitle=f=>displayTitle(f.title.replace('Marvel One-Shot: ',''))
+const wpPoster=(id,lazy=true)=>`<img alt="" loading="${lazy?'lazy':'eager'}" referrerpolicy="no-referrer" src="${posterURL(id)}" onerror="this.style.visibility='hidden'">`
+const wpAvailable=f=>!f.upcoming&&!releaseDates[f.id]?.startsWith('999')&&(!releaseDates[f.id]||releaseDates[f.id]<=new Date().toLocaleDateString('sv-SE'))
+const wpMatches=(f,mode)=>mode==='movies'?f.type==='Movie':mode==='shows'?!!totals[f.id]:true
+const wpTrack=(done,count)=>`<div class="wp-track"><i style="width:${done*100/(count||1)}%"></i></div>`
+function wpPin(g,small=false){
+ return `<button class="wp-pin${small?' mini':''}" aria-pressed="${g.following}" aria-label="${g.following?'Remove':'Add'} ${g.name} ${g.following?'from':'to'} library" onclick="followGroup('${g.key}',${+!g.following})">${g.following?icon('check'):wpIcon('plus')}${small?'':g.following?'In library':'Add to library'}</button>`
+}
+function wpShelves(list){
+ return '<div class="wp-shelves">'+list.map(g=>`<div class="wp-shelf"><button class="wp-open" onclick="hub('${g.key}')"><span class="wp-cover">${wpPoster(g.cover)}${g.finished?wpTrack(g.finished,g.list.length):''}</span><b>${g.name}</b><small>${g.finished?g.finished+' of '+g.list.length+' watched':g.list.length+(g.list.length===1?' title':' titles')}</small></button>${wpPin(g,true)}</div>`).join('')+'</div>'
+}
+function wpFeatured(mine,recent,groups){
+ const resume=recent[0]
+ const parent=resume&&[...mine,...groups].find(g=>g.list.includes(resume))
+ let g=parent||mine.find(g=>g.finished&&g.finished<g.list.length)||mine[0]||groups[0]
+ const planner=g.key==='marvel'&&!resume&&mine.includes(g)
+ let seq=planner?plan.filter(f=>!skipped(f.id)):collectionTimeline(g)
+ let pending=seq.filter(f=>!watched.has(f.id)&&wpAvailable(f))
+ if(!resume&&!pending.length){
+  return `<div class="wp-empty"><h2>${planner?'Your Marvel path':'This collection'} is up to date</h2><button class="primary" onclick="hub('${planner?'planner':'explore'}')">${planner?'Choose your next goal':'Find a watch path'} ${wpIcon('arrow')}</button></div>`
+ }
+ const f=resume||pending[0],meta=[year(f),f.type,viewing(f)?.text||(totals[f.id]?totals[f.id]+' episodes':duration(f))].filter(v=>v&&v!=='TBD')
+ const covers=[...new Map([f,...pending,...seq].filter(x=>posterURL(x.id)).map(x=>[x.im||x.id,x.id])).values()].slice(0,3)
+ covers[0]=f.id
+ const label=planner?'Road to '+displayTitle(currentTarget):g.name
+ const path=planner?'planner':g.key
+ return `<section class="wp-feature">
+ <div class="wp-haze">${wpPoster(f.id,false)}</div>
+ <div class="wp-stack" aria-hidden="true">${covers.map(id=>wpPoster(id,false)).join('')}</div>
+ <div class="wp-copy"><div class="wp-kicker"><i></i>${resume?'Continue watching':mine.length?'Up next':'Featured path'}</div>
+ <h2 class="${wpTitle(f).length>33?"long":""}">${wpTitle(f)}</h2><p class="wp-meta">${meta.join(' &nbsp;·&nbsp; ')}</p>
+ <div class="wp-caption">${wpIcon('route')}${label}</div>
+ <div class="wp-actions"><button class="primary" onclick="${resume?"resumeFromHome('"+f.id+"')":"why('"+f.id+"')"}">${icon(resume?'next':'info')}${resume?'Resume':'View details'}</button>
+ <button class="wp-ghost" onclick="hub('${path}')">Watch path ${wpIcon('arrow')}</button></div></div></section>`
+}
+function wpPath(g){
+ const ordered=collectionOrder==='timeline'?collectionTimeline(g):g.list
+ const list=ordered.filter(f=>wpMatches(f,pathFilter))
+ const next=list.find(f=>!watched.has(f.id)&&wpAvailable(f))
+ const start=next?list.indexOf(next):-1
+ const modes=(pairs,current,handler)=>'<div class="wp-switch">'+pairs.map(([value,name])=>`<button aria-pressed="${current===value}" onclick="${handler.replace('VALUE',value)}">${name}</button>`).join('')+'</div>'
+ const mixed=g.list.some(f=>totals[f.id])&&g.list.some(f=>f.type==='Movie')
+ const note=g.key==='dc'?'Timeline groups separate continuities.':g.category==='Anime'||g.key==='pokemon'?'Episode numbering can vary by provider.':''
+ return `<div class="wp-path"><button class="plain wp-back" onclick="leavePath()">← ${destinations[collectionBack]}</button>
+ <div class="wp-pathhead"><div class="wp-smallcover">${wpPoster(g.cover,false)}</div><div class="wp-overview"><div class="wp-kicker">Watch path</div><h2>${g.name}</h2><p>${g.finished} of ${g.list.length} watched</p>${wpTrack(g.finished,g.list.length)}</div>${wpPin(g)}</div>
+ <div class="wp-controls">${modes([['timeline','Timeline'],['release','Release order']],collectionOrder,"setPathOrder('VALUE')")}${mixed?modes([['all','All'],['movies','Movies'],['shows','TV Shows']],pathFilter,"pathFilter='VALUE';draw()"):''}
+ ${start>0?`<button class="plain green" onclick="$('wp-next').scrollIntoView({block:'center'});$('wp-next').querySelector('button').focus({preventScroll:true})">Jump to next ↓</button>`:''}</div>
+ ${g.key==='marvel'?'<button class="plain green wp-planlink" onclick="hub(\'planner\')">Open Marvel watch path · Choose a target movie →</button>':''}
+ ${note?'<p class="wp-note">'+note+'</p>':''}
+ <ol class="wp-steps">${list.map((f,i)=>{
+ const done=watched.has(f.id),isNext=f===next,n=totals[f.id],ready=wpAvailable(f)
+ return `<li class="${done?'seen':isNext?'next':''}" ${isNext?'id="wp-next"':''}><span class="wp-node">${done?icon('check'):String(i+1).padStart(2,'0')}</span>
+ <div class="wp-step"><button class="wp-item" onclick="why('${f.id}')"><span class="wp-thumb">${wpPoster(f.id)}${posterMeter(f)}</span><span>${isNext?'<em>Up next</em>':''}<b>${wpTitle(f)}</b><small>${[year(f),f.type,ready?viewing(f)?.text||(n?episodes(f).length+' / '+n+' episodes':duration(f)):'Upcoming'].filter(v=>v&&v!=='TBD').join(' · ')}</small></span></button>
+ ${ready?`<button class="wp-done" aria-pressed="${done}" aria-label="Toggle watched for ${wpTitle(f)}" onclick="toggle('${f.id}')">${icon('check')}</button>`:''}</div></li>`
+ }).join('')}</ol></div>`
+}
+function wpRecent(list){
+ return list.length?`<div class="wp-recent">${list.map(f=>`<button onclick="resumeFromHome('${f.id}')"><span class="wp-thumb">${wpPoster(f.id)}${posterMeter(f)}</span><span><b>${wpTitle(f)}</b><small>${viewing(f)?.text||'Resume'}</small></span>${icon('next')}</button>`).join('')}</div>`:''
+}
+function wpHeading(name,to,label){
+ return `<div class="wp-heading"><h2>${name}</h2>${to?`<button class="plain" onclick="hub('${to}')">${label} ${wpIcon('arrow')}</button>`:''}</div>`
+}
 function showHub(){
- const active=section!=='planner'
+ const active=section!=='planner',nav=document.querySelector('nav')
  $('planner').hidden=active;$('library').hidden=!active
  if(!active){
-  document.querySelector('nav').insertAdjacentHTML('afterbegin','<button onclick="hub(\'home\')">‹ Library</button>')
+  nav.insertAdjacentHTML('afterbegin','<button onclick="hub(\'home\')">'+wpIcon('home')+'Discover</button>')
   return
  }
  const {groups,mine,soon,finished,recent}=libraryModel(items,k=>deviceStore.getItem('wp:'+k),x=>watched.has(x.id),x=>totals[x.id])
  const group=groups.find(g=>g.key===section)
- const nav=[['home','Home','home'],['explore','Explore','list'],['stats','My Progress','chart']]
- document.querySelector('nav').innerHTML=nav.map(([k,name,i])=>`<button class="${section===k?'on':''}" onclick="hub('${k}')">${icon(i)}${name}</button>`).join('')
- const pin=g=>`<button class="pin" aria-pressed="${g.following}" aria-label="${g.following?'Remove':'Add'} ${g.name} ${g.following?'from':'to'} library" onclick="followGroup('${g.key}',${+!g.following})">${g.following?'✓ In library':'+ Add'}</button>`
- const tiles=list=>'<div class="shelves">'+list.map(g=>`<div class="shelf"><button class="browse" onclick="hub('${g.key}')"><img loading="lazy" alt="" src="${posterURL(g.cover)}" referrerpolicy="no-referrer" onerror="this.hidden=true"><b>${g.name}</b><small>${g.finished} of ${g.list.length} watched</small><div class="track"><div style="width:${100*g.finished/g.list.length}%"></div></div></button>${pin(g)}</div>`).join('')+'</div>'
- const path='<button class="primary" onclick="hub(\'planner\')">Open Marvel watch path →</button>'
- const releases='<h2>Upcoming releases</h2>'+ (soon.map(({f,when})=>`<button class="line plain spread" onclick="why('${f.id}')"><b>${displayTitle(f.title)}</b><span class="green">${when}</span></button>`).join('')||'<p class="mut">No upcoming releases in your library.</p>')
+ const current=group?collectionBack:section
+ nav.innerHTML=['home','movies','shows','anime','saved'].map(k=>{
+  const on=k===(current==='explore'?'home':current==='stats'?'saved':current)
+  return `<button ${on?'class="on" aria-current="page"':''} onclick="hub('${k}')">${wpIcon(k)}${destinations[k]}</button>`
+ }).join('')
+ const releases=soon.length?wpHeading('Upcoming releases')+soon.map(({f,when})=>`<button class="line plain spread" onclick="why('${f.id}')"><b>${wpTitle(f)}</b><span class="green">${when}</span></button>`).join(''):''
+ const browse=['explore','movies','shows','anime'].includes(section)
  let html=''
- if(group){
-  const list=collectionOrder==='release'?group.list:collectionTimeline(group)
-  html=`<button class="plain green" onclick="hub('${collectionBack}')">‹ Back</button><div class="row spread"><h2>${group.name}</h2>${pin(group)}</div>${group.key==='marvel'?path:''}<div class="row spread section"><b>${group.finished} of ${list.length} watched</b><select aria-label="Collection order" onchange="collectionOrder=this.value;draw()"><option value="release">Release</option><option value="timeline" ${collectionOrder==='timeline'?'selected':''}>Timeline</option></select></div>${group.key==='dc'?'<p class="mut">Timeline groups separate continuities. Release order mixes them by premiere date.</p>':''}${group.category==='Anime'||group.key==='pokemon'?'<p class="mut">Episode numbers follow the series where shown. Providers may group seasons differently.</p>':''}${cards(list)}`
- }else if(section==='stats'){
-  html=`<h2>My Progress</h2><div class="numbers"><b>${finished} titles watched</b><b>${recent.length} resumable</b><b>${mine.length} collections</b></div><h2>Watch history</h2>${recentPlays()}<h2>By collection</h2>${tiles(mine)}`
- }else if(section==='explore'){
-  html=`<h2>Explore collections</h2><div class="row" style="flex-wrap:wrap;gap:10px;margin-bottom:16px"><input type="search" id="exploreQuery" placeholder="Search collections and titles" aria-label="Search collections and titles" style="flex:1;min-width:180px"><select id="exploreCategory" aria-label="Category">${browseCategories.map(k=>'<option>'+k+'</option>').join('')}</select></div><div id="exploreResults"></div>`
+ if(group)html=wpPath(group)
+ else if(section==='stats'){
+  html='<button class="plain wp-back" onclick="hub(\'saved\')">← My Library</button>'+wpHeading('My Progress')+`<div class="wp-stats">${[[finished,'Titles watched'],[recent.length,'In progress'],[mine.length,'Saved paths']].map(([n,l])=>'<div><b>'+n+'</b>'+l+'</div>').join('')}</div>`+wpHeading('Watch history')+recentPlays()+(mine.length?wpHeading('By collection')+wpShelves(mine):'')
+ }else if(section==='saved'){
+  html=wpHeading('My Library','stats','My Progress')+(recent.length?wpHeading('Continue Watching')+wpRecent(recent):'')+wpHeading('Saved paths','explore','Browse all')+(mine.length?wpShelves(mine):'<p class="mut">Use + on a watch path to save it here.</p>')+releases
+ }else if(browse){
+  html=wpHeading(destinations[section],section==='explore'?'saved':'explore',section==='explore'?'My Library':'All paths')+`<div class="wp-search"><label>${wpIcon('search')}<input id="exploreQuery" type="search" placeholder="Search paths and titles" aria-label="Search paths and titles"></label>${section==='anime'?'':`<select id="exploreCategory" aria-label="Category">${browseCategories.map(k=>'<option value="'+k+'">'+(k==='All'?'All categories':k)+'</option>').join('')}</select>`}</div><div id="exploreResults"></div>`
  }else{
-  if(recent.length)html+='<h2>Continue Watching</h2><div class="shelves">'+recent.slice(0,6).map(x=>`<button class="browse playcard" onclick="resumeFromHome('${x.id}')"><img alt="" src="${posterURL(x.id)}"><b>${displayTitle(x.title)}</b><small>▶ ${viewing(x)?.text||'Resume'}</small>${posterMeter(x)}</button>`).join('')+'</div>'
-  if(mine.some(g=>g.key==='marvel'))html+=`<div class="route"><div><div class="cap green">Marvel · Your watch path</div><h2>${displayTitle(currentTarget)}</h2>${path}</div><div class="covers">${['iron-man','avengers-endgame','thor-ragnarok'].map(id=>'<img alt="" src="'+posterURL(id)+'">').join('')}</div></div>`
-  html+='<div class="row spread"><h2>My Library</h2><button class="plain green" onclick="hub(\'explore\')">Explore all →</button></div>'+(mine.length?tiles(mine):'<p>Add a collection from Explore to get started.</p>')
-  const more=groups.filter(g=>!g.following).slice(0,4)
-  if(more.length)html+='<h2>Explore</h2>'+tiles(more)
+  const order=['marvel','wars','potter','dc','middle','piece','wick','thrones','verse','conjuring','spider','fast','toy','ball','jurassic']
+  const picks=order.map(k=>groups.find(g=>g.key===k)).filter(g=>g&&!g.following).slice(0,5)
+  html=wpFeatured(mine,recent,groups)
+  if(recent.length>1)html+=wpHeading('Continue Watching','saved','See all')+wpRecent(recent.slice(1,4))
+  html+=wpHeading('Explore watch paths','explore','Browse all')+wpShelves(picks.length?picks:groups.slice(0,5))
+  if(mine.length)html+=wpHeading('My Library','saved','View library')+wpShelves(mine.slice(0,5))
   html+=releases
  }
  $('library').innerHTML=html
- if(section==='explore'){
-  const q=$('exploreQuery'),category=$('exploreCategory')
-  q.value=browseTerm;category.value=browseCategory
-  const refresh=()=>{
-   browseTerm=q.value;browseCategory=category.value
-   const matches=browseMatches(groups,browseCategory,browseTerm)
-   $('exploreResults').innerHTML='<p class="mut" role="status">'+(matches.length?matches.length+' collections':'No matches. Try a different title or category.')+'</p>'+tiles(matches)
-  }
-  q.oninput=category.onchange=refresh
-  refresh()
+ if(!browse)return
+ const q=$('exploreQuery'),category=section==='anime'?null:$('exploreCategory')
+ q.value=browseTerm
+ if(category)category.value=browseCategory
+ function refresh(reset){
+  if(reset)browseLimit=15
+  browseTerm=q.value;browseCategory=category?.value||'All'
+  const candidates=groups.map(g=>{
+   const list=g.list.filter(f=>wpMatches(f,section))
+   return {...g,list,cover:list.some(f=>f.id===g.cover)?g.cover:list[0]?.id,finished:list.filter(f=>watched.has(f.id)).length}
+  }).filter(g=>g.list.length)
+  const matches=browseMatches(candidates,section==='anime'?'Anime':browseCategory,browseTerm)
+  const count=matches.length
+  $('exploreResults').innerHTML=`<p class="wp-count" role="status">${count?count+(count===1?' path':' paths'):'No matches. Try a different title or category.'}</p>${wpShelves(matches.slice(0,browseLimit))}${count>browseLimit?'<button id="wp-more">Show more paths</button>':''}`
+  if(count>browseLimit)$('wp-more').onclick=()=>{browseLimit+=15;refresh(false)}
  }
+ q.oninput=()=>refresh(true)
+ if(category)category.onchange=q.oninput
+ refresh(false)
 }
