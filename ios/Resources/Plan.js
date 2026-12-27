@@ -119,12 +119,37 @@ function summary(plan){
  if(active.length<plan.length)button((plan.length-active.length)+' skipped · Review',190,y+69,169,40,()=>{clean();filters.status='skipped';return go('Watchlist')},'link')
  y+=123
 }
+function playable(f){
+ return /^tt\d+$/.test(f.im)&&!['visionquest','avengers-doomsday','avengers-secret-wars','x-men-2028','ghost-rider','black-panther-3','blade','armor-wars'].includes(f.id)
+}
+function playerButton(f){
+ if(!playable(f))return
+ const start=Array.from({length:f.episodes||0},(_,i)=>i+1).find(n=>!state[ep(f,n)])||1
+ line('▶  Watch Now'+(f.episodes?'  ·  '+epLabel(f,start):''),()=> 'play:'+f.id,'lime')
+}
+function playback(id){
+ const f=F[id]
+ if(!f||!playable(f))return null
+ const list=Array.from({length:f.episodes||1},(_,i)=>{
+  const label=epLabel(f,i+1),pair=label.match(/^S(\d+) E(\d+)$/)
+  const season=pair?.[1]||f.id.match(/-season-(\d+)$/)?.[1]||1
+  return {path:f.episodes?'tv/'+f.im+'/'+season+'/'+(pair?.[2]||i+1):'movie/'+f.im,label,done:f.episodes?!!state[ep(f,i+1)]:watched(f)}
+ })
+ return JSON.stringify({title:f.title,series:!!f.episodes,list,start:Math.max(0,list.findIndex(e=>!e.done))})
+}
+function finishVideo(id,i){
+ const f=F[id]
+ if(!f||!Number.isInteger(i)||i<0||i>=(f.episodes||1))return
+ if(f.episodes){if(!state[ep(f,i+1)])toggleEp(f,i+1)}
+ else if(!watched(f))complete(f,true)
+}
 function details(f){
  line('‹  Back',()=>go(previous),'link')
  if(f.year!=='TBD'||f.id==='avengers-doomsday'){image(f,104,y,167,247);y+=256}
  head(f.title);para([f.year,f.duration,f.kind,f.genre,f.rating].filter(Boolean).join(' · '))
+ playerButton(f)
  if(f.id!==target().id){
- line(watched(f)?'Mark unwatched':f.episodes?'Mark all episodes watched':'Mark watched',()=>toggle(f),'lime')
+ line(watched(f)?'Mark unwatched':f.episodes?'Mark all episodes watched':'Mark watched',()=>toggle(f),'panel')
  if(!watched(f))line(skipped(f)?'Restore to path':'Skip for this movie',()=>set(skipKey(f),!skipped(f)))
  if(f.episodes){
  head('Episodes · '+count(f)+' / '+f.episodes)
@@ -164,7 +189,8 @@ function render(){
  label('UP NEXT   ·   '+f.phase+'   ·   '+f.duration,16,y,343,20,12,'green');y+=23
  label(f.title,16,y,343,54,21);y+=58
  let n=1;while(n<=f.episodes&&state[ep(f,n)])n++
- button(f.episodes?'Mark '+epLabel(f,n)+' watched':'✓   Mark watched',16,y,208,45,()=>f.episodes?toggleEp(f,n):toggle(f),'lime',15)
+ playerButton(f)
+ button(f.episodes?'Mark '+epLabel(f,n)+' watched':'✓   Mark watched',16,y,208,45,()=>f.episodes?toggleEp(f,n):toggle(f),'panel',15)
  button('Details',232,y,127,45,()=>show(f));y+=51
  line('Skip for this movie',()=>set(skipKey(f),true),'link')
  }else head(plan.length?'All caught up':'No titles in this selection')

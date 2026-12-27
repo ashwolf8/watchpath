@@ -18,6 +18,66 @@ static UIColor *rgb(unsigned n){return [UIColor colorWithRed:(n>>16)/255.0 green
 static NSString *readFile(NSString *n,NSString *type){
  NSString *path=[[NSBundle mainBundle] pathForResource:n ofType:type]; return path?[NSString stringWithContentsOfFile:path encoding:4 error:0]:0;
 }
+@interface WPPlayer : UIViewController <WKScriptMessageHandler,WKNavigationDelegate>
+@property(nonatomic) BOOL opened;
+@property(nonatomic,copy) NSString *payload;
+@property(nonatomic,copy) void (^finished)(NSNumber *);
+@property(nonatomic,strong) WKWebView *player;
+@end
+@implementation WPPlayer
+- (void)viewDidLoad {
+ [super viewDidLoad];
+ self.view.backgroundColor=rgb(0x090b10);
+ WKWebViewConfiguration *config=[WKWebViewConfiguration new];
+ config.allowsInlineMediaPlayback=YES;
+ config.allowsPictureInPictureMediaPlayback=YES;
+ config.mediaTypesRequiringUserActionForPlayback=WKAudiovisualMediaTypeNone;
+ [config.userContentController addScriptMessageHandler:self name:@"finished"];
+ self.player=[[WKWebView alloc] initWithFrame:CGRectZero configuration:config];
+ self.player.navigationDelegate=self;
+ self.player.opaque=NO;
+ self.player.backgroundColor=self.view.backgroundColor;
+ self.player.translatesAutoresizingMaskIntoConstraints=NO;
+ [self.view addSubview:self.player];
+ UIButton *close=[UIButton buttonWithType:UIButtonTypeSystem];
+ [close setTitle:@"‹  Back to WatchPath" forState:UIControlStateNormal];
+ close.tintColor=rgb(0xc1fa65);
+ close.translatesAutoresizingMaskIntoConstraints=NO;
+ [close addTarget:self action:@selector(exitPlayer) forControlEvents:UIControlEventTouchUpInside];
+ [self.view addSubview:close];
+ UILayoutGuide *safe=self.view.safeAreaLayoutGuide;
+ [NSLayoutConstraint activateConstraints:@[
+  [close.topAnchor constraintEqualToAnchor:safe.topAnchor],
+  [close.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor constant:16],
+  [close.heightAnchor constraintEqualToConstant:44],
+  [self.player.topAnchor constraintEqualToAnchor:close.bottomAnchor],
+  [self.player.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor],
+  [self.player.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor],
+  [self.player.bottomAnchor constraintEqualToAnchor:safe.bottomAnchor]
+ ]];
+ NSString *json=[self.payload stringByReplacingOccurrencesOfString:@"<" withString:@"\\u003c"];
+ NSString *html=[readFile(@"Player",@"html") stringByReplacingOccurrencesOfString:@"__PAYLOAD__" withString:json];
+ [self.player loadHTMLString:html baseURL:[NSURL URLWithString:@"https://getwatchpath.com/"]];
+}
+- (void)webView:(WKWebView*)web decidePolicyForNavigationAction:(WKNavigationAction*)action decisionHandler:(void (^)(WKNavigationActionPolicy))decision {
+ NSURL *u=action.request.URL;
+ BOOL top=action.targetFrame.mainFrame;
+ BOOL initial=!self.opened;
+ BOOL allowed=top?(initial&&([u.absoluteString isEqualToString:@"https://getwatchpath.com/"]||[u.absoluteString isEqualToString:@"about:blank"])):
+  (action.targetFrame && ([u.scheme isEqualToString:@"https"]||[u.scheme isEqualToString:@"about"]||[u.scheme isEqualToString:@"blob"]));
+ if(top&&allowed)self.opened=YES;
+ decision(allowed?WKNavigationActionPolicyAllow:WKNavigationActionPolicyCancel);
+}
+- (void)userContentController:(WKUserContentController*)c didReceiveScriptMessage:(WKScriptMessage*)m {
+ if(m.webView==self.player&&m.frameInfo.mainFrame&&[m.body isKindOfClass:NSNumber.class]&&self.finished)self.finished(m.body);
+}
+- (void)exitPlayer {
+ [self.player.configuration.userContentController removeScriptMessageHandlerForName:@"finished"];
+ [self.player stopLoading];[self.player removeFromSuperview];self.player=nil;
+ [self dismissViewControllerAnimated:YES completion:nil];
+}
+@end
+
 @interface WatchPathController : UIViewController <WKNavigationDelegate,ASWebAuthenticationPresentationContextProviding>
 @end
 @implementation WatchPathController {
@@ -176,6 +236,22 @@ static NSString *readFile(NSString *n,NSString *type){
  if(t==-4){[self stopAuth];return;}
  if(t<0){[js[@"tab"] callWithArguments:@[@(-1-t)]];[self draw:1];return;}
  NSString *a=[[js[@"act"] callWithArguments:@[@(t)]] toString];
+ if([a hasPrefix:@"play:"]){
+  NSString *film=[a substringFromIndex:5];
+  JSValue *data=[js[@"playback"] callWithArguments:@[film]];
+  if(!data.isString||self.presentedViewController)return;
+  WPPlayer *player=[WPPlayer new];
+  player.modalPresentationStyle=UIModalPresentationFullScreen;
+  player.payload=data.toString;
+  __weak WatchPathController *weakSelf=self;
+  player.finished=^(NSNumber *index){
+   WatchPathController *c=weakSelf;
+   if(!c)return;
+   [c->js[@"finishVideo"] callWithArguments:@[film,index]];
+   [c refresh:0];
+  };
+  [self presentViewController:player animated:YES completion:nil];return;
+ }
  if([a isEqualToString:@"logout"]){
   UIAlertController *dialog=[UIAlertController alertControllerWithTitle:@"Sign out of WatchPath?" message:@"Your synced progress will stay in your account." preferredStyle:1];
   [dialog addAction:[UIAlertAction actionWithTitle:@"Cancel" style:1 handler:0]];
