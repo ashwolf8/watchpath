@@ -12,6 +12,42 @@ function snapshot(){
  for(const [target,ids] of Object.entries(historyData.skips))for(const id of ids)state['s:'+target+':'+id]=true
  return state
 }
+// Playback keys live outside the watchlist snapshot so filters and rating
+// edits cannot accidentally delete positions received from the other device.
+let lastPositionPush=0
+function savePlayback(id,episode,seconds,flush){
+ if(seconds!==null){
+  const entries=[['resume:'+id+':'+episode,seconds]]
+  if(episode)entries.push(['last:'+id,seconds?episode:0])
+  for(const [key,value] of entries){
+   const local='wp:'+key
+   if(deviceStore.getItem(local)===String(value))continue
+   deviceStore.setItem(local,String(value))
+   if(accountId){
+    clock=Math.max(clock+1,Date.now())
+    outbox['p:'+key]=[clock,crypto.randomUUID?.()||Math.random().toString(36),value]
+   }
+  }
+  if(accountId)deviceStore.setItem(pendingKey,JSON.stringify(outbox))
+ }
+ if(accountId&&Object.keys(outbox).length&&(flush||Date.now()-lastPositionPush>=5000)){
+  lastPositionPush=Date.now()
+  exchange()
+ }
+}
+function restorePlayback(records){
+ let changed=false
+ for(const [k,row] of Object.entries(records)){
+  if(!/^p:(resume:[a-z0-9-]+:\d+|last:[a-z0-9-]+)$/.test(k))continue
+  const value=row[2],local='w'+k
+  if(!Number.isSafeInteger(value)||value<0||value>=86400)continue
+  if(deviceStore.getItem(local)!==String(value)){
+   deviceStore.setItem(local,String(value))
+   changed=true
+  }
+ }
+ if(changed)window.dispatchEvent(new Event('wp-position'))
+}
 function reportSync(msg){$('syncStatus').textContent=msg}
 function recordChanges(){
  if(!before)return
@@ -57,8 +93,13 @@ function restore(remote){
  for(const [k,v] of [[TRACK,JSON.stringify(historyData)],['watchpath-scores',JSON.stringify(myScores)],[ORDER_MODE_STORE,orderMode],[GROUP_STORE,grouped?'on':'off'],[PATH_MODE_STORE,pathMode],[CONTENT_MODE_STORE,contentMode]])deviceStore.setItem(k,v)
  draw()
 }
-async function exchange(){
- if(busy)return
+let exchangePromise
+function exchange(){
+ if(exchangePromise)return exchangePromise
+ exchangePromise=exchangeOnce().finally(()=>{exchangePromise=null})
+ return exchangePromise
+}
+async function exchangeOnce(){
  busy=true
  const sent={...outbox},send=Object.keys(sent).length>0
  try{
@@ -68,6 +109,7 @@ async function exchange(){
   $('signIn').textContent='Account'
   for(const [k,v] of Object.entries(sent))if(outbox[k]===v)delete outbox[k]
   for(const v of Object.values(remote))clock=Math.max(clock,v[0])
+  restorePlayback({...remote,...outbox})
   if(!$('modal').open&&!$('options').open)restore({...remote,...outbox})
   deviceStore.setItem(bootKey,'1')
   deviceStore.setItem(pendingKey,JSON.stringify(outbox))
@@ -89,6 +131,7 @@ function beginSync(){
   deviceStore.setItem('importDecision','1')
  }
  addEventListener('online',exchange)
+ addEventListener('focus',exchange)
  document.addEventListener('visibilitychange',()=>{if(!document.hidden||Object.keys(outbox).length)exchange()})
  setInterval(()=>{if(!document.hidden)exchange()},15000)
  exchange()

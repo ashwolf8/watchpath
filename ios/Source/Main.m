@@ -21,7 +21,7 @@ static NSString *readFile(NSString *n,NSString *type){
 @interface WPPlayer : UIViewController <WKScriptMessageHandler,WKNavigationDelegate>
 @property(nonatomic) BOOL opened;
 @property(nonatomic,copy) NSString *payload;
-@property(nonatomic,copy) void (^finished)(NSNumber *);
+@property(nonatomic,copy) void (^finished)(id);
 @property(nonatomic,strong) WKWebView *player;
 @end
 @implementation WPPlayer
@@ -69,9 +69,10 @@ static NSString *readFile(NSString *n,NSString *type){
  decision(allowed?WKNavigationActionPolicyAllow:WKNavigationActionPolicyCancel);
 }
 - (void)userContentController:(WKUserContentController*)c didReceiveScriptMessage:(WKScriptMessage*)m {
- if(m.webView==self.player&&m.frameInfo.mainFrame&&[m.body isKindOfClass:NSNumber.class]&&self.finished)self.finished(m.body);
+ if(m.webView==self.player&&m.frameInfo.mainFrame&&self.finished)self.finished(m.body);
 }
 - (void)exitPlayer {
+ if(self.finished)self.finished(@{@"flush":@YES});
  [self.player.configuration.userContentController removeScriptMessageHandlerForName:@"finished"];
  [self.player stopLoading];[self.player removeFromSuperview];self.player=nil;
  [self dismissViewControllerAnimated:YES completion:nil];
@@ -88,7 +89,7 @@ static NSString *readFile(NSString *n,NSString *type){
  ASWebAuthenticationSession *oauth;
  UIButton *cancel,*checkLogin;
  BOOL probing, retriedLoad, handingOff;
- BOOL ready,loading,working,visible,reconnect,initialPull;
+ BOOL ready,loading,working,syncAgain,visible,reconnect,initialPull;
  BOOL launched,failed;
  UILabel *message;
  UIButton *start;
@@ -144,6 +145,7 @@ static NSString *readFile(NSString *n,NSString *type){
  checkLogin.hidden=1;[self.view addSubview:checkLogin];
  __weak WatchPathController *weakSelf=self;
  [NSTimer scheduledTimerWithTimeInterval:15 repeats:1 block:^(NSTimer *t){[weakSelf sync];}];
+ [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(syncOnWake:) name:UIApplicationDidBecomeActiveNotification object:nil];
  launched=1;
  [self step:@"Drawing home screen"];
  [self layoutTracker];
@@ -153,8 +155,10 @@ static NSString *readFile(NSString *n,NSString *type){
  if(reconnect){reconnect=0;[self connect:0];}
  } @catch(...) { [self problem:@"Unable to complete this step"]; }
 }
+- (void)syncOnWake:(NSNotification*)note {if(launched&&ready)[self sync];}
 - (void)viewDidAppear:(BOOL)anim {
  [super viewDidAppear:anim];
+ if(launched&&ready){[self draw:0];[self sync];}
 
 }
 - (void)viewDidLayoutSubviews {
@@ -244,10 +248,20 @@ static NSString *readFile(NSString *n,NSString *type){
   player.modalPresentationStyle=UIModalPresentationFullScreen;
   player.payload=data.toString;
   __weak WatchPathController *weakSelf=self;
-  player.finished=^(NSNumber *index){
+  player.finished=^(id update){
    WatchPathController *c=weakSelf;
    if(!c)return;
-   [c->js[@"finishVideo"] callWithArguments:@[film,index]];
+   if([update isKindOfClass:NSDictionary.class]){
+    NSDictionary *info=update;
+    if([info[@"seconds"] isKindOfClass:NSNumber.class]&&[info[@"index"] isKindOfClass:NSNumber.class]){
+     [c->js[@"savePosition"] callWithArguments:@[film,info[@"index"],info[@"seconds"]]];
+     [c persist];
+    }
+    if([info[@"flush"] isEqual:@YES]&&[[c run:@"dirty"] toBool])[c sync];
+    return;
+   }
+   if(![update isKindOfClass:NSNumber.class])return;
+   [c->js[@"finishVideo"] callWithArguments:@[film,update]];
    [c refresh:0];
   };
   [self presentViewController:player animated:YES completion:nil];return;
@@ -401,7 +415,7 @@ static NSString *readFile(NSString *n,NSString *type){
 }
 - (void)sync {
  if(loading){[self probe:0];return;}
- if(!ready||working)return;
+ if(!ready)return;if(working){syncAgain=YES;return;}syncAgain=NO;
  if(![auth.URL.absoluteString isEqualToString:endpoint]){[self failSync:@"AUTH"];return;}
  NSString *payload=[[self run:@"begin"] toString];if(!payload.length)return;
  working=1;NSInteger epoch=generation,seq=++attempt;
@@ -419,7 +433,7 @@ static NSString *readFile(NSString *n,NSString *type){
   if(self->initialPull)[self signInVisible:0];
   if(changed||![payload isEqualToString:@"{}"]||self->initialPull)[self draw:0];
   self->initialPull=0;
-  if(pending&&[payload isEqualToString:@"{}"])[self sync];
+  if(pending&&(self->syncAgain||[payload isEqualToString:@"{}"]))[self sync];
  }];
 }
 

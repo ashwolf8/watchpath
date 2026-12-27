@@ -122,10 +122,32 @@ function summary(plan){
 function playable(f){
  return /^tt\d+$/.test(f.im)&&!['visionquest','avengers-doomsday','avengers-secret-wars','x-men-2028','ghost-rider','black-panther-3','blade','armor-wars'].includes(f.id)
 }
+function position(f,i){
+ const n=state['p:resume:'+f.id+':'+(f.episodes?i+1:0)]
+ return Number.isSafeInteger(n)&&n>0&&n<86400?n:0
+}
+function savePosition(id,i,seconds){
+ const f=F[id]
+ if(!f||!Number.isInteger(i)||i<0||i>=(f.episodes||1)||!Number.isSafeInteger(seconds)||seconds<0||seconds>=86400)return
+ const n=f.episodes?i+1:0
+ set('p:resume:'+id+':'+n,seconds)
+ if(n)set('p:last:'+id,seconds?n:0)
+}
+function firstVideo(f){
+ const n=state['p:last:'+f.id]
+ if(f.episodes&&n>0&&n<=f.episodes&&position(f,n-1))return n-1
+ let i=0
+ while(i<f.episodes&&state[ep(f,i+1)])i++
+ return i<f.episodes?i:0
+}
+function formatClock(n){
+ return (n>=3600?Math.floor(n/3600)+':':'')+String(Math.floor(n/60)%60).padStart(2,'0')+':'+String(n%60).padStart(2,'0')
+}
 function playerButton(f){
  if(!playable(f))return
- const start=Array.from({length:f.episodes||0},(_,i)=>i+1).find(n=>!state[ep(f,n)])||1
- line('▶  Watch Now'+(f.episodes?'  ·  '+epLabel(f,start):''),()=> 'play:'+f.id,'lime')
+ const i=firstVideo(f),t=position(f,i)
+ const label=(t?'Resume':'Watch Now')+(f.episodes?'  ·  '+epLabel(f,i+1):'')+(t?'  ·  '+formatClock(t):'')
+ line('▶  '+label,()=> 'play:'+f.id,'lime')
 }
 function playback(id){
  const f=F[id]
@@ -133,9 +155,9 @@ function playback(id){
  const list=Array.from({length:f.episodes||1},(_,i)=>{
   const label=epLabel(f,i+1),pair=label.match(/^S(\d+) E(\d+)$/)
   const season=pair?.[1]||f.id.match(/-season-(\d+)$/)?.[1]||1
-  return {path:f.episodes?'tv/'+f.im+'/'+season+'/'+(pair?.[2]||i+1):'movie/'+f.im,label,done:f.episodes?!!state[ep(f,i+1)]:watched(f)}
+  return {seconds:position(f,i),path:f.episodes?'tv/'+f.im+'/'+season+'/'+(pair?.[2]||i+1):'movie/'+f.im,label,done:f.episodes?!!state[ep(f,i+1)]:watched(f)}
  })
- return JSON.stringify({title:f.title,series:!!f.episodes,list,start:Math.max(0,list.findIndex(e=>!e.done))})
+ return JSON.stringify({title:f.title,series:!!f.episodes,list,start:firstVideo(f)})
 }
 function finishVideo(id,i){
  const f=F[id]

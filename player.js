@@ -1,5 +1,46 @@
 // Each provider returns playable sources on demand. Only full media can update progress.
 const watchPlayer = (() => {
+// Save positions independently from watched flags. Never let the initial zero
+// from a loading iframe erase the checkpoint before the seek is acknowledged.
+function trackPosition(frame,origin,start,save,finish,status){
+ let goal=Number.isSafeInteger(start)&&start>0&&start<86400?start:0
+ let playing=false,duration=0,tries=0,last=-1,marked=false,ended=false
+ function seek(){
+  if(!goal||!playing||!duration)return
+  if(goal>=duration){goal=0;return}
+  frame.contentWindow.postMessage({source:'bingeapi_player_command',command:'seek',value:goal},origin)
+  tries++
+ }
+ return (event,value)=>{
+  if(event==='duration'&&Number.isFinite(value)&&value>0&&value<86400){
+   duration=value;if(!tries)seek()
+  }
+  if(event==='play'){playing=true;ended=false;if(!tries)seek()}
+  if(event==='pause'){playing=false;save(null,true)}
+  if(event==='ended'&&!ended&&duration&&!goal&&last>=duration*.9){
+   ended=true;playing=false;save(0,true);return
+  }
+  if(event!=='time'||!playing||!duration||!Number.isFinite(value)||value<0||value>duration+1)return
+  if(goal){
+   if(Math.abs(value-goal)>5){
+    if(tries<3)seek()
+    else status('Could not resume automatically. Seek to '+formatClock(goal)+' to continue.')
+    return
+   }
+   status("BingeAPI");goal=0
+  }
+  const sec=Math.floor(value)
+  if(sec===last||sec===0)return
+  last=sec
+  const complete=value>=duration*.9
+  const nearEnd=duration-value<=Math.min(10,duration*.02)
+  save(nearEnd?0:sec,nearEnd||(!marked&&complete))
+  if(complete&&!marked){marked=true;finish()}
+ }
+}
+function formatClock(n){
+ return (n>=3600?Math.floor(n/3600)+':':'')+String(Math.floor(n/60)%60).padStart(2,'0')+':'+String(n%60).padStart(2,'0')
+}
  const origin='https://bingeapi.st'
  const optIn=new URLSearchParams(location.search).get('player')==='bingeapi'
  function binge(x){
@@ -103,8 +144,19 @@ const watchPlayer = (() => {
     retry.hidden=true
     foot.append(status,retry)
     const key='wp:resume:'+x.id+':'+(s.episode||0)
-    const lastKey='wp:last:'+x.id
-    let duration=0, playing=false, done=false
+    const flush=()=>savePlayback(x.id,s.episode||0,null,true)
+    const remember=(seconds,force)=>savePlayback(x.id,s.episode||0,seconds,force)
+    function mark(){
+     if(s.episode){
+      if(!episodes(x).includes(s.episode))markEpisode(x.id,s.episode)
+     }else if(!watched.has(x.id)){
+      complete(x.id,true);commit()
+      if($('whole'))$('whole').textContent='Mark unwatched'
+      if($('skipArea'))$('skipArea').innerHTML=''
+     }
+     status.textContent='Marked watched'
+    }
+    const track=trackPosition(frame,origin,Number(deviceStore.getItem(key)),remember,mark,msg=>status.textContent=msg)
     const timeout=setTimeout(()=>{status.textContent='If playback stalls, reload the player.';retry.hidden=false},22000)
     function receive(e){
      if(e.origin!==origin||!frame.contentWindow||e.source!==frame.contentWindow||e.data?.source!=='bingeapi_player')return
@@ -115,38 +167,19 @@ const watchPlayer = (() => {
       clearTimeout(timeout)
      }
      if(event==='play'){
-      playing=true
       clearTimeout(timeout)
       status.textContent='BingeAPI'
       retry.hidden=true
      }
-     if(event==='pause')playing=false
-     if(event==='duration'&&Number.isFinite(info)&&info>0)duration=info
-     if(event!=='time'||done||!playing||!duration||!Number.isFinite(info)||info<1||info>duration+1)return
-     if(info<duration*.9){
-      deviceStore.setItem(key,String(Math.floor(info)))
-      if(s.episode)deviceStore.setItem(lastKey,String(s.episode))
-      return
-     }
-     done=true
-     deviceStore.removeItem(key)
-     deviceStore.removeItem(lastKey)
-     if(s.episode){
-      if(!episodes(x).includes(s.episode))markEpisode(x.id,s.episode)
-     }else if(!watched.has(x.id)){
-      complete(x.id,true);commit()
-      if($('whole'))$('whole').textContent='Mark unwatched'
-      if($('skipArea'))$('skipArea').innerHTML=''
-     }
-     status.textContent='Marked watched'
+     track(event,info)
     }
     frame.title=title+' · '+(s.episode?epName(x,s.episode):'Movie')
     frame.allow='autoplay; fullscreen; picture-in-picture; encrypted-media'
     frame.allowFullscreen=true
     frame.referrerPolicy='strict-origin'
-    frame.src=origin+'/embed/'+s.path+'?color=c1fa65&autoplay=1&resume=1&episodes=0&next=0&autonext=0'
+    frame.src=origin+'/embed/'+s.path+'?color=c1fa65&autoplay=1&resume=0&episodes=0&next=0&autonext=0'
     window.addEventListener('message',receive)
-    dispose=()=>{clearTimeout(timeout);window.removeEventListener('message',receive);frame.remove()}
+    dispose=()=>{flush();clearTimeout(timeout);window.removeEventListener('message',receive);frame.remove()}
     stage.append(frame)
     return
    }
@@ -201,16 +234,30 @@ const watchPlayer = (() => {
    b.type='button';b.className='wp-play'
    b.innerHTML='<svg aria-hidden="true" viewBox="0 0 16 16"><path d="M3 1.5v13L14 8z"/></svg>'
    b.append(label)
-   b.onclick=()=>open(x,full,resolve(),b)
+   b.onclick=async()=>{
+    if(resolve().type==='binge'&&accountId){
+     b.disabled=true
+     try{await Promise.race([exchange(),new Promise(r=>setTimeout(r,1800))])}
+     finally{b.disabled=false}
+     if(!b.isConnected||!$('modal').open||$('wp-screen'))return
+    }
+    open(x,full,resolve(),b)
+   }
    if(resolve().type==='binge')b.title='Play via BingeAPI'
    host.append(b)
   }
   if(full.length){
-   const pick=()=>full.find(s=>s.episode&&s.episode===Number(deviceStore.getItem('wp:last:'+x.id))&&!episodes(x).includes(s.episode))||full.find(s=>!s.episode||!episodes(x).includes(s.episode))||full[0]
-   const label=()=> (Number(deviceStore.getItem('wp:resume:'+x.id+':'+(pick().episode||0)))?'Resume':pick().episode?'Watch':'Watch now')+(pick().episode?' '+epName(x,pick().episode):'')
+   const pick=()=>full.find(s=>s.episode&&s.episode===Number(deviceStore.getItem('wp:last:'+x.id))&&Number(deviceStore.getItem('wp:resume:'+x.id+':'+s.episode))>0)||full.find(s=>!s.episode||!episodes(x).includes(s.episode))||full[0]
+   const label=()=>{
+    const s=pick(),t=Number(deviceStore.getItem('wp:resume:'+x.id+':'+(s.episode||0)))
+    return (t?'Resume':s.episode?'Watch':'Watch now')+(s.episode?' '+epName(x,s.episode):'')+(t?' · '+formatClock(t):'')
+   }
    action(label(),pick)
+   const btn=host.querySelector('button')
+   host.updateResume=()=>{btn.lastChild.textContent=label()}
   }
   if(trailer)action('Watch '+trailer.kind.toLowerCase(),()=>trailer)
  }
+ window.addEventListener('wp-position',()=>$('wp-media')?.updateResume?.())
  return {attach,addProvider:resolve=>providers.unshift(resolve)}
 })()
