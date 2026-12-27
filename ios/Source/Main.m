@@ -129,6 +129,8 @@ static NSString *readFile(NSString *n,NSString *type){
  if(!script.length||!catalog.length){[self problem:@"Missing app resources"];return;}
  [self step:@"Loading planner"];
  js=[JSContext new];
+ [js evaluateScript:readFile(@"Library",@"js")];
+ if(js.exception){[self problem:@"Could not load collections"];return;}
  [js evaluateScript:script];
  if(!js||js.exception){[self problem:@"Could not start the planner"];return;}
  [self step:@"Opening saved progress"];
@@ -191,7 +193,7 @@ static NSString *readFile(NSString *n,NSString *type){
 }
 - (void)paint:(BOOL)top {
  NSArray *model=[[self run:@"render"] toArray];
- if(js.exception||model.count<3){[self problem:@"Planner returned an invalid screen"];return;}
+ if(js.exception||model.count<4){[self problem:@"Planner returned an invalid screen"];return;}
  NSArray *items=model[0];
  double scale=lastWidth/375.0,height=[model[1] doubleValue]*scale;
  CGPoint offset=scroll.contentOffset;
@@ -223,9 +225,11 @@ static NSString *readFile(NSString *n,NSString *type){
  double maxY=height-scroll.bounds.size.height;
  scroll.contentOffset=(CGPoint){0,top||maxY<0?0:offset.y>maxY?maxY:offset.y};
  CGRect tf=tabs.frame;[tabs removeFromSuperview];tabs=[[UIView alloc] initWithFrame:tf];tabs.backgroundColor=rgb(0x090b10);
- NSArray *names=@[@"Home",@"Watchlist",@"Progress"];
+ BOOL library=[model[3] boolValue];
+ NSArray *names=library?@[@"Home",@"Explore",@"Progress"]:@[@"Home",@"Watchlist",@"Progress"];
+ NSArray *keys=library?@[@"Library",@"Explore",@"Stats"]:names;
  for(NSInteger i=0;i<3;i++){
-  UIButton *b=[self button:names[i] style:[model[2] isEqualToString:names[i]]?@"link":@"panel" size:14 tag:-1-i];
+  UIButton *b=[self button:names[i] style:[model[2] isEqualToString:keys[i]]?@"link":@"panel" size:14 tag:-1-i];
   b.frame=box(lastWidth*i/3+3,5,lastWidth/3-6,46);[tabs addSubview:b];
  }
  if(!visible)[self.view addSubview:tabs];
@@ -457,3 +461,4 @@ static NSString *readFile(NSString *n,NSString *type){
 int main(int argc,char **argv){
  @autoreleasepool {return UIApplicationMain(argc,argv,0,@"AppDelegate");}
 }
+

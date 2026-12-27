@@ -1,5 +1,5 @@
 'use strict';
-let db,F,G,state,pending,stamp,device,online=false,sent=null,syncLabel='Sign in',screen='Home',previous='Home',detail='',query='',goalSearch='',filters={},selected=new Set(),expanded=new Set(),confirmation='',actions=[],elements=[],y=0;
+let db,F,G,state,pending,stamp,device,online=false,sent=null,syncLabel='Sign in',screen='Library',previous='Home',detail='',query='',goalSearch='',filters={},selected=new Set(),expanded=new Set(),confirmation='',actions=[],elements=[],y=0;
 function setup(data,saved,uuid){
  db=JSON.parse(data);F=Object.fromEntries(db.films.map(x=>[x.id,x]));G=Object.fromEntries(db.targets.map(x=>[x.canonical,x]));
  const d=JSON.parse(saved||'{}');state=d.state||{};pending=d.pending||{};stamp=d.stamp||0;device=uuid;
@@ -10,7 +10,7 @@ let remembered=true,held={}
 let linked=false,owner='',guest=null
 function accountOwner(){return owner}
 function leaveAccount(){
- state=guest||{};guest=null;owner='';linked=false;pending={};online=false;syncLabel='Sign in';screen='Home';selected.clear();return true
+ state=guest||{};guest=null;owner='';linked=false;pending={};online=false;syncLabel='Sign in';screen='Library';selected.clear();return true
 }
 function save(){
  if(owner&&!remembered){
@@ -110,7 +110,7 @@ function grid(list){
  image(f,x,yy,108,158,()=>show(f))
  button(watched(f)?'✓':'○',x+70,yy+4,34,34,()=>complete(f,!watched(f)),watched(f)?'lime':'panel',19)
  label(f.title,x,yy+160,108,39,13)
- label(skipped(f)?'Skipped':viewing(f)?.text|| (f.episodes?count(f)+' / '+f.episodes+' episodes':f.year+' · '+f.duration),x,yy+201,108,20,11,'mut')
+ label(screen!=='Collection'&&skipped(f)?'Skipped':viewing(f)?.text|| (f.episodes?count(f)+' / '+f.episodes+' episodes':f.year+' · '+f.duration),x,yy+201,108,20,11,'mut')
  })
  y+=236*Math.ceil(list.length/3)
 }
@@ -180,9 +180,9 @@ function details(f){
  if(f.year!=='TBD'||f.id==='avengers-doomsday'){image(f,104,y,167,247);y+=256}
  head(f.title);para([f.year,viewing(f)?.text||f.duration,f.kind,f.genre,f.rating].filter(Boolean).join(' · '))
  playerButton(f)
- if(f.id!==target().id){
+ if(f.id!==target().id||['Collection','Library','Stats'].includes(previous)){
  line(watched(f)?'Mark unwatched':f.episodes?'Mark all episodes watched':'Mark watched',()=>toggle(f),'panel')
- if(!watched(f))line(skipped(f)?'Restore to path':'Skip for this movie',()=>set(skipKey(f),!skipped(f)))
+ if(!['Collection','Library','Stats'].includes(previous)&&!watched(f))line(skipped(f)?'Restore to path':'Skip for this movie',()=>set(skipKey(f),!skipped(f)))
  if(f.episodes){
  head('Episodes · '+count(f)+' / '+f.episodes)
  for(let i=1;i<=f.episodes;i++)button(epLabel(f,i),16+87*((i-1)%4),y+45*Math.floor((i-1)/4),81,40,()=>toggleEp(f,i),state[ep(f,i)]?'lime':'panel')
@@ -207,14 +207,15 @@ function render(){
  const g=target(),plan=rows(),left=plan.filter(f=>!watched(f)&&!skipped(f))
  label('WatchPath',16,y,148,43,23)
  button(online&&dirty()?'Saving…':syncLabel,165,y,113,42,()=> 'connect','link',13)
- button('Settings',282,y,77,42,()=>go('Settings'),'panel',12);y+=55
+ button('Settings',282,y,77,42,()=>{settingsFrom=screen;return go('Settings')},'panel',12);y+=55
  if(['Home','Watchlist','Progress'].includes(screen)){
+ line('‹  My Library',()=>go('Library'),'link')
  label('ROAD TO',16,y,160,19,11,'green');y+=22
  button(F[g.id].title+'  ⌄',16,y,283,54,()=>go('Movies'),'panel',17)
  button('Info',305,y,54,54,()=>show(F[g.id]));y+=63
  segment(['Essentials','Recommended','Completionist'],['minimum','recommended','completionist'],path(),v=>{set('p:path',v);delete filters.priority})
  }
- if(screen==='Home'){
+ if(['Library','Explore','Stats','Collection'].includes(screen)){libraryUI()}else if(screen==='Home'){
  const f=left[0]
  if(f){
  image(f,16,y,343,185,()=>show(f));y+=194
@@ -256,7 +257,7 @@ function render(){
  for(const f of rows(g,true).filter(f=>!watched(f)&&norm(f.title).includes(norm(query))))line(f.title,()=>{if(selected.has(f.id))selected.delete(f.id);else selected.add(f.id)},selected.has(f.id)?'lime':'panel')
  }else{
  const filter=screen==='Filters'
- line(filter?'Show results':'Done',()=>go(filter?'Watchlist':'Home'),'lime')
+ line(filter?'Show results':'Done',()=>go(filter?'Watchlist':settingsFrom),'lime')
  if(!filter){
   head('Autoplay next episode')
   segment(['Off','On'],[0,1],state['p:auto']||0,v=>set('p:auto',v))
@@ -277,10 +278,10 @@ function render(){
  line('Reset all progress',()=>{confirmation=()=>{for(const k of Object.keys(state))if(/^[wes]:/.test(k)&&state[k])set(k,false)};return 'confirm'})
  }
  }
- return [elements,y+24,screen]
+ return [elements,y+24,screen,['Library','Explore','Stats','Collection'].includes(screen)||screen==='Details'&&['Library','Explore','Stats','Collection'].includes(previous)||screen==='Settings'&&['Library','Explore','Stats','Collection'].includes(settingsFrom)]
 }
 function confirmAction(){if(confirmation)confirmation();confirmation=null}
-function tab(i){if(filters.status==='skipped'&&i!==1)delete filters.status;return go(['Home','Watchlist','Progress'][i])}
+function tab(i){if(['Library','Explore','Stats','Collection'].includes(screen)||screen==='Details'&&['Library','Explore','Stats','Collection'].includes(previous)||screen==='Settings'&&['Library','Explore','Stats','Collection'].includes(settingsFrom))return go(['Library','Explore','Stats'][i]);if(filters.status==='skipped'&&i!==1)delete filters.status;return go(['Home','Watchlist','Progress'][i])}
 
 function playbackInfo(sec,length,minutes,count){
  if(!(sec>0&&sec<86400))return null
@@ -309,5 +310,57 @@ function recentPlays(){
  for(const {date,f,n} of rows.sort((a,b)=>b.date-a.date).slice(0,15)){
   label(f.title+(n?' · '+epLabel(f,n):''),16,y,343,38,15)
   label(new Date(date).toLocaleString(),16,y+38,343,21,12,'mut');y+=70
+ }
+}
+
+let groupKey='marvel',groupFrom='Library',byTimeline=false,settingsFrom='Library'
+function libraryUI(){
+ const {groups,mine,recent,soon,finished}=libraryModel(db.films,k=>state['p:'+k],watched,f=>f.episodes)
+ const pathButton=()=>line('Open Marvel watch path  ›',()=>go('Home'),'lime')
+ function shelf(g){
+  const open=()=>{groupKey=g.key;groupFrom=screen;return go('Collection')}
+  image(F[g.cover],16,y,84,124,open)
+  button(g.name+'   ›',110,y,249,44,open,'panel',15)
+  label(g.finished+' of '+g.list.length+' watched',114,y+45,244,25,13,'mut')
+  add('bar','',114,y+70,240,4,0,'panel')
+  if(g.finished)add('bar','',114,y+70,240*g.finished/g.list.length,4,0,'lime')
+  button(g.following?'✓  In library':'+  Add to library',110,y+78,249,44,()=>set('p:follow:'+g.key,g.following?0:1),g.following?'link':'panel')
+  y+=140
+ }
+ if(screen==='Collection'){
+  const g=groups.find(g=>g.key===groupKey)
+  line('‹  Back',()=>go(groupFrom),'link')
+  head(g.name)
+  line(g.following?'Remove from library':'+ Add to library',()=>set('p:follow:'+g.key,g.following?0:1))
+  if(g.key==='marvel')pathButton()
+  segment(['Release','Timeline'],[false,true],byTimeline,v=>{byTimeline=v})
+  grid(byTimeline?g.list.slice().sort((a,b)=>a.timeline-b.timeline):g.list)
+ }else if(screen==='Explore'){
+  head('Explore collections');groups.forEach(shelf)
+ }else if(screen==='Stats'){
+  head('My Progress')
+  para(finished+' titles watched  ·  '+recent.length+' resumable  ·  '+mine.length+' collections')
+  recentPlays();head('By collection');mine.forEach(shelf)
+ }else{
+  if(recent.length){
+   head('Continue Watching')
+   for(const f of recent.slice(0,6)){
+    image(f,16,y,64,92,()=>show(f))
+    label(f.title,92,y,267,42,15)
+    button('▶  '+(viewing(f)?.text||'Resume'),92,y+45,267,46,()=>playable(f)?'play:'+f.id:show(f),'lime')
+    y+=104
+   }
+  }
+  if(mine.some(g=>g.key==='marvel')){
+   label('MARVEL   ·   YOUR WATCH PATH',16,y,343,24,12,'green');y+=26
+   label(F[target().id].title,16,y,343,55,21);y+=58;pathButton()
+  }
+  head('My Library')
+  if(!mine.length)para('Add a collection from Explore to get started.')
+  mine.forEach(shelf)
+  line('Explore all collections  ›',()=>go('Explore'),'link')
+  head('Upcoming releases')
+  if(!soon.length)para('No upcoming releases in your library.')
+  for(const {f,when} of soon)line(f.title+'   ·   '+when,()=>show(f))
  }
 }

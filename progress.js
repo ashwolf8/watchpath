@@ -42,7 +42,7 @@ function savePlayback(id,episode,seconds,flush,length){
 function restorePlayback(records){
  let changed=false
  for(const [k,row] of Object.entries(records)){
-  if(!/^p:(auto|(?:resume|played|length):[a-z0-9-]+:\d+|last:[a-z0-9-]+)$/.test(k))continue
+  if(!/^p:(auto|follow:[a-z0-9-]+|(?:resume|played|length):[a-z0-9-]+:\d+|last:[a-z0-9-]+)$/.test(k))continue
   const value=row[2],local='w'+k
   if(!Number.isSafeInteger(value)||value<0||value>=(k.startsWith("p:played:")?8640000000000000:86400))continue
   if(deviceStore.getItem(local)!==String(value)){
@@ -196,3 +196,4 @@ function setAuto(on){
  deviceStore.setItem(pendingKey,JSON.stringify(outbox))
  exchange()
 }
+
