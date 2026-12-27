@@ -19,7 +19,7 @@ def poster(im):
  assert re.fullmatch(r'tt[0-9]+',im)
  urls=[f'https://images.metahub.space/poster/{size}/{im}/img' for size in ('medium','small')]
  if im in alternate:
-  assert re.fullmatch(r'https://static\.tvmaze\.com/uploads/images/medium_portrait/[0-9]+/[0-9]+\.jpg', alternate[im])
+  assert alternate[im]=='https://artworks.thetvdb.com/banners/v4/series/438096/posters/64d2687c485de.jpg' or re.fullmatch(r'https://static\.tvmaze\.com/uploads/images/medium_portrait/[0-9]+/[0-9]+\.jpg', alternate[im])
   urls.insert(0,alternate[im])
  for url in urls:
   try:
