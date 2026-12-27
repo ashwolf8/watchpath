@@ -14,11 +14,15 @@ print(len(data),'posters')
 from concurrent.futures import ThreadPoolExecutor
 import urllib.request, ssl, time
 rows=json.JSONDecoder().raw_decode((root/'Resources'/'Library.js').read_text().split('const expansionRows=',1)[1])[0]
+alternate=json.JSONDecoder().raw_decode((root/'Resources'/'Library.js').read_text().split('const seriesArtwork=',1)[1])[0]
 def poster(im):
  assert re.fullmatch(r'tt[0-9]+',im)
- for size in ('medium','small'):
+ urls=[f'https://images.metahub.space/poster/{size}/{im}/img' for size in ('medium','small')]
+ if im in alternate:
+  assert re.fullmatch(r'https://static\.tvmaze\.com/uploads/images/medium_portrait/[0-9]+/[0-9]+\.jpg', alternate[im])
+  urls.insert(0,alternate[im])
+ for url in urls:
   try:
-   url=f'https://images.metahub.space/poster/{size}/{im}/img'
    with urllib.request.urlopen(url,timeout=7) as r:
     b=r.read(2500001)
    if 1000<len(b)<=2500000 and (b.startswith((b'\xff\xd8\xff',b'\x89PNG')) or b[8:12]==b'WEBP'):
