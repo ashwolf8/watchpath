@@ -1,0 +1,130 @@
+// Each provider returns playable sources on demand. Only full media can update progress.
+const watchPlayer = (() => {
+ const providers = [
+  (x,m) => /^[\w-]{11}$/.test(m.video || '') ? [{
+   kind:m.preview?'Preview':'Trailer', type:'youtube', video:m.video,
+   external:'https://www.youtube.com/watch?v='+m.video
+  }] : []
+ ]
+ const style=document.createElement('style')
+ style.textContent=`
+ .film .wp-play{display:inline-flex;align-items:center;gap:7px;margin:10px 6px 0 0;padding:10px 14px;background:var(--green);color:#11160d;border:none;border-radius:10px;font-size:14px}
+ .wp-play svg{width:14px;height:14px;fill:currentColor}
+ #wp-screen{padding:0;width:min(940px,95vw,140dvh);max-width:96vw;max-height:95dvh;background:#13161d;line-height:1.4;box-shadow:0 24px 100px #000b}
+ #wp-screen::backdrop{background:#05070aec;backdrop-filter:blur(8px)}
+ #wp-screen .wp-bar{display:flex;align-items:center;gap:14px;padding:16px 20px}
+ #wp-screen .wp-head{min-width:0;flex:1}
+ #wp-screen .wp-kind{color:var(--green);font-size:11px;font-weight:700;letter-spacing:1.6px;text-transform:uppercase}
+ #wp-screen h2{margin:4px 0 0;font-size:clamp(16px,2vw,22px);overflow-wrap:anywhere}
+ #wp-screen .wp-close{border-radius:50%;width:40px;height:40px;font:24px/1 Arial;flex:none;padding:0;justify-content:center;background:#252932}
+ #wp-screen .wp-stage{aspect-ratio:16/9;position:relative;background:black}
+ #wp-screen iframe,#wp-screen video{position:absolute;inset:0;width:100%;height:100%;border:0}
+ #wp-screen footer{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;padding:15px 20px;color:#b9bfca;font-size:13px}
+ #wp-screen footer:empty{display:none}
+ #wp-screen a{color:var(--green);text-decoration:none;font-weight:bold}
+ #wp-screen a:hover{text-decoration:underline}
+ #wp-screen select{width:auto;margin:0;padding:8px}
+ @media(max-width:600px){#wp-screen .wp-bar,#wp-screen footer{padding:13px 14px}#wp-screen{border-radius:14px}.film .wp-play{font-size:13px;padding:10px}}
+ @media(orientation:landscape) and (max-height:530px){#wp-screen{width:116dvh}#wp-screen .wp-bar,#wp-screen footer{padding:6px 12px}}
+ `
+ document.head.append(style)
+ function open(x,sources,source,trigger){
+  const d=document.createElement('dialog')
+  d.id='wp-screen'
+  d.setAttribute('aria-labelledby','wp-name')
+  d.innerHTML='<div class="wp-bar"><div class="wp-head"><div class="wp-kind"></div><h2 id="wp-name"></h2></div><button type="button" autofocus class="wp-close" aria-label="Close player">×</button></div><div class="wp-stage"></div><footer></footer>'
+  const stage=d.querySelector('.wp-stage'), foot=d.querySelector('footer')
+  const title=displayTitle(x.title)
+  d.querySelector('h2').textContent=title
+  d.querySelector('button').onclick=()=>d.close()
+  d.onclick=e=>{if(e.target===d){
+   const r=d.getBoundingClientRect()
+   if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)d.close()
+  }}
+  let dispose=()=>{}
+  function show(s){
+   dispose()
+   stage.replaceChildren()
+   foot.replaceChildren()
+   d.querySelector('.wp-kind').textContent=s.kind+(s.episode?' · '+epName(x,s.episode):'')
+   if(s.type==='youtube'){
+    const frame=document.createElement('iframe')
+    frame.title=title+' '+s.kind
+    frame.allow='autoplay; fullscreen; picture-in-picture; encrypted-media'
+    frame.allowFullscreen=true
+    frame.referrerPolicy='strict-origin-when-cross-origin'
+    frame.src='https://www.youtube-nocookie.com/embed/'+s.video+'?autoplay=1&playsinline=1&rel=0'
+    stage.append(frame)
+    const a=document.createElement('a')
+    a.href=s.external;a.target='_blank';a.rel='noopener noreferrer'
+    a.textContent='Open on YouTube ↗'
+    foot.append('Playback unavailable?',a)
+    return
+   }
+   const v=document.createElement('video')
+   v.controls=v.playsInline=v.autoplay=true
+   const key='wp:resume:'+x.id+':'+(s.episode||0)
+   let finished=false,last=0
+   v.onloadedmetadata=()=>{
+    const t=Number(deviceStore.getItem(key))
+    if(t>0 && t<v.duration*.9)v.currentTime=t
+   }
+   const save=()=>{
+    if(!v.currentTime||finished||!Number.isFinite(v.duration)||!v.duration)return
+    if(v.currentTime>=v.duration*.9){
+     finished=true
+     deviceStore.removeItem(key)
+     if(s.episode){
+      if(!episodes(x).includes(s.episode))markEpisode(x.id,s.episode)
+     }else if(!watched.has(x.id)){
+      complete(x.id,true);commit()
+      if($('whole'))$('whole').textContent='Mark unwatched'
+      if($('skipArea'))$('skipArea').innerHTML=''
+     }
+     trigger.textContent='Play again'
+    }else deviceStore.setItem(key,String(Math.floor(v.currentTime)))
+   }
+   v.ontimeupdate=()=>{if(!v.seeking&&!v.paused&&Math.abs(v.currentTime-last)>=1){last=v.currentTime;save()}}
+   v.onended=save
+   v.onerror=()=>foot.prepend('Could not load this video. ')
+   const select=document.createElement('select')
+   if(s.episode){
+    select.setAttribute('aria-label','Choose episode')
+    for(const item of sources)select.add(new Option(epName(x,item.episode),item.episode,false,item===s))
+    select.onchange=()=>{show(sources[select.selectedIndex]);foot.querySelector('select').focus()}
+    foot.append(select)
+    const next=sources.find(item=>item.episode===s.episode+1)
+    if(next){
+     const b=document.createElement('button')
+     b.textContent='Next episode →';b.onclick=()=>show(next);foot.append(b)
+    }
+   }
+   dispose=()=>{v.onerror=v.ontimeupdate=v.onended=v.onloadedmetadata=null;v.pause();v.removeAttribute('src');v.load()}
+   stage.append(v);v.src=s.url
+  }
+  d.onclose=()=>{dispose();d.remove();trigger.focus({preventScroll:true})}
+  document.body.append(d);d.showModal();show(source)
+ }
+ function attach(host,x,m,target){
+  const sources=providers.flatMap(resolve=>resolve(x,m)||[])
+  const full=sources.filter(s=>s.type==='video'&&/^https:\/\//.test(s.url)&&!target&&
+   (totals[x.id]?Number.isInteger(s.episode)&&s.episode>=1&&s.episode<=totals[x.id]:!s.episode))
+  const trailer=sources.find(s=>s.type==='youtube')
+  if(!full.length&&!trailer)return
+  host.replaceChildren()
+  function action(label,resolve){
+   const b=document.createElement('button')
+   b.type='button';b.className='wp-play'
+   b.innerHTML='<svg aria-hidden="true" viewBox="0 0 16 16"><path d="M3 1.5v13L14 8z"/></svg>'
+   b.append(label)
+   b.onclick=()=>open(x,full,resolve(),b)
+   host.append(b)
+  }
+  if(full.length){
+   const pick=()=>full.find(s=>!s.episode||!episodes(x).includes(s.episode))||full[0]
+   action(Number(deviceStore.getItem('wp:resume:'+x.id+':'+(pick().episode||0)))?'Resume':'Watch now',pick)
+  }
+  if(trailer)action('Watch '+trailer.kind.toLowerCase(),()=>trailer)
+ }
+ return {attach,addProvider:resolve=>providers.unshift(resolve)}
+})()
