@@ -1,7 +1,7 @@
 'use strict';
 let db,F,G,state,pending,stamp,device,online=false,sent=null,syncLabel='Sign in',screen='Library',previous='Home',detail='',query='',goalSearch='',filters={},selected=new Set(),expanded=new Set(),confirmation='',actions=[],elements=[],y=0;
 function setup(data,saved,uuid){
- db=JSON.parse(data);F=Object.fromEntries(db.films.map(x=>[x.id,x]));G=Object.fromEntries(db.targets.map(x=>[x.canonical,x]));
+ db=JSON.parse(data);db.films.push(...expansionFilms);F=Object.fromEntries(db.films.map(x=>[x.id,x]));G=Object.fromEntries(db.targets.map(x=>[x.canonical,x]));
  const d=JSON.parse(saved||'{}');state=d.state||{};pending=d.pending||{};stamp=d.stamp||0;device=uuid;
  held=d.held||{};remembered=true;owner=d.owner||"";guest=d.guest||null;linked=!!owner;if(linked)syncLabel='Connecting…'
  return linked
@@ -108,9 +108,9 @@ function grid(list){
  list.forEach((f,i)=>{
  const x=16+117*(i%3),yy=y+Math.floor(i/3)*236
  image(f,x,yy,108,158,()=>show(f))
- button(watched(f)?'✓':'○',x+70,yy+4,34,34,()=>complete(f,!watched(f)),watched(f)?'lime':'panel',19)
+ if(!f.upcoming)button(watched(f)?'✓':'○',x+70,yy+4,34,34,()=>complete(f,!watched(f)),watched(f)?'lime':'panel',19)
  label(f.title,x,yy+160,108,39,13)
- label(screen!=='Collection'&&skipped(f)?'Skipped':viewing(f)?.text|| (f.episodes?count(f)+' / '+f.episodes+' episodes':f.year+' · '+f.duration),x,yy+201,108,20,11,'mut')
+ label(f.upcoming?f.release:screen!=='Collection'&&skipped(f)?'Skipped':viewing(f)?.text|| (f.episodes?count(f)+' / '+f.episodes+' episodes':f.year+' · '+f.duration),x,yy+201,108,20,11,'mut')
  })
  y+=236*Math.ceil(list.length/3)
 }
@@ -127,7 +127,7 @@ function summary(plan){
  y+=123
 }
 function playable(f){
- return /^tt\d+$/.test(f.im)&&!['visionquest','avengers-doomsday','avengers-secret-wars','x-men-2028','ghost-rider','black-panther-3','blade','armor-wars'].includes(f.id)
+ return !f.upcoming&&/^tt\d+$/.test(f.im)&&!['visionquest','avengers-doomsday','avengers-secret-wars','x-men-2028','ghost-rider','black-panther-3','blade','armor-wars'].includes(f.id)
 }
 function position(f,i){
  const n=state['p:resume:'+f.id+':'+(f.episodes?i+1:0)]
@@ -178,9 +178,9 @@ function finishVideo(id,i){
 function details(f){
  line('‹  Back',()=>go(previous),'link')
  if(f.year!=='TBD'||f.id==='avengers-doomsday'){image(f,104,y,167,247);y+=256}
- head(f.title);para([f.year,viewing(f)?.text||f.duration,f.kind,f.genre,f.rating].filter(Boolean).join(' · '))
+ if(artById[f.id])para(f.phase);head(f.title);para([f.year,viewing(f)?.text||f.duration,f.kind,f.genre,f.rating].filter(Boolean).join(' · '))
  playerButton(f)
- if(f.id!==target().id||['Collection','Library','Stats'].includes(previous)){
+ if(!f.upcoming&&(f.id!==target().id||['Collection','Library','Stats'].includes(previous))){
  line(watched(f)?'Mark unwatched':f.episodes?'Mark all episodes watched':'Mark watched',()=>toggle(f),'panel')
  if(!['Collection','Library','Stats'].includes(previous)&&!watched(f))line(skipped(f)?'Restore to path':'Skip for this movie',()=>set(skipKey(f),!skipped(f)))
  if(f.episodes){
@@ -194,9 +194,9 @@ function details(f){
  para(f.story);if(f.director)para('Directed by '+f.director);if(f.cast)para('Starring '+f.cast)
  head('Your rating');segment(['1 ★','2 ★','3 ★','4 ★','5 ★'],[1,2,3,4,5],state['r:'+f.id],v=>set('r:'+f.id,v))
  if(state['r:'+f.id])line('Clear rating',()=>set('r:'+f.id,false),'link')
- if(f.im)link('IMDb  '+f.score,'https://www.imdb.com/title/'+f.im+'/')
+ if(f.im)link('IMDb  '+(f.score||''),'https://www.imdb.com/title/'+f.im+'/')
  if(f.rt)link('Critics '+f.critics+'  ·  Audience '+f.audience,f.rt)
- head('Credit scenes');para(f.credit+' '+f.note)
+ if(f.credit){head('Credit scenes');para(f.credit+' '+f.note)}
  f.scenes.forEach((s,i)=>{line(s.when+(expanded.has(i)?' · Hide':' · Reveal spoilers'),()=>reveal(i));if(expanded.has(i))para(s.desc+(s.connect?'  → '+s.connect:''))})
  for(const url of f.sources)link(url.split('/')[2],url)
 }
@@ -330,7 +330,7 @@ function libraryUI(){
  if(screen==='Collection'){
   const g=groups.find(g=>g.key===groupKey)
   line('‹  Back',()=>go(groupFrom),'link')
-  head(g.name)
+  head(g.name);if(g.key==='dc')para('Timeline groups separate continuities. Release order mixes them by premiere date.')
   line(g.following?'Remove from library':'+ Add to library',()=>set('p:follow:'+g.key,g.following?0:1))
   if(g.key==='marvel')pathButton()
   segment(['Release','Timeline'],[false,true],byTimeline,v=>{byTimeline=v})
