@@ -209,7 +209,7 @@ static NSString *readFile(NSString *n,NSString *type){
    l.textColor=rgb([style isEqualToString:@"mut"]?0xb8bdc9:[style isEqualToString:@"green"]?0xc1fa65:0xffffff);v=l;
   }else if([kind isEqualToString:@"image"]){
    UIImageView *iv=[UIImageView new];iv.backgroundColor=rgb(0x1b1e26);
-   NSString *p=[[NSBundle mainBundle] pathForResource:s ofType:@"webp" inDirectory:@"Posters"];
+   NSString *p=[[NSBundle mainBundle] pathForResource:([s hasPrefix:@"lib-"]?[[s componentsSeparatedByString:@"-season-"] firstObject]:s) ofType:@"webp" inDirectory:@"Posters"];
    if(p)iv.image=[UIImage imageWithContentsOfFile:p];
    iv.contentMode=2;iv.clipsToBounds=1;iv.layer.cornerRadius=13;v=iv;
   }else if([kind isEqualToString:@"bar"]){

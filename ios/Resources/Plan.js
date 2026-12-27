@@ -65,7 +65,7 @@ function complete(f,yes){
  if(yes)for(let g of db.targets)if(state[skipKey(f,g)])set(skipKey(f,g),false)
 }
 function toggleEp(f,i){set(ep(f,i),!state[ep(f,i)]);if(watched(f))complete(f,true)}
-function epLabel(f,i){if(f.episodes!==76)return 'E'+i;let s=1;for(let n of [13,13,19,17,14]){if(i<=n)return 'S'+s+' E'+i;s++;i-=n}}
+function epLabel(f,i){if(f.id!=='legacy-x-men-the-animated-series-seasons-1-5')return 'E'+i;let s=1;for(let n of [13,13,19,17,14]){if(i<=n)return 'S'+s+' E'+i;s++;i-=n}}
 const order=()=>state['p:order']||'timeline',phase=()=>state['p:group']!==false,path=()=>state['p:path']||'recommended',type=()=>state['p:type']||'all'
 function rows(g=target(),full=false){
  const mode=order(),list=mode==='release'?g.releaseRows:g.rows
@@ -81,7 +81,8 @@ function match(f){
  return norm([f.title,f.fields,f.reason].join(' ')).includes(norm(query))&&Object.entries(filters).every(([k,v])=>!v||v===(k==='status'?status:f[k]))
 }
 function act(i){return actions[i]?.()||''}
-function input(s){if(screen==='Movies')goalSearch=s;else query=s;return 'top'}
+let browseTerm='',browseCategory='All',browseLimit=12
+function input(s){if(screen==='Explore'){browseTerm=s.trim();browseLimit=12}else if(screen==='Movies')goalSearch=s;else query=s;return 'top'}
 function add(k,t,x,yy,w,h,size,style,fn){
  let a=0;if(fn){actions.push(fn);a=actions.length-1}
  elements.push([k,String(t),x,yy,w,h,size,style,a])
@@ -178,7 +179,7 @@ function finishVideo(id,i){
 function details(f){
  line('‹  Back',()=>go(previous),'link')
  if(f.year!=='TBD'||f.id==='avengers-doomsday'){image(f,104,y,167,247);y+=256}
- if(artById[f.id])para(f.phase);head(f.title);para([f.year,viewing(f)?.text||f.duration,f.kind,f.genre,f.rating].filter(Boolean).join(' · '))
+ if(artById[f.id])para(f.phase);head(f.title);para([f.year,viewing(f)?.text||(f.episodes&&!f.minutes?f.episodes+' episodes':f.duration),f.kind,f.genre,f.rating].filter(Boolean).join(' · '))
  playerButton(f)
  if(!f.upcoming&&(f.id!==target().id||['Collection','Library','Stats'].includes(previous))){
  line(watched(f)?'Mark unwatched':f.episodes?'Mark all episodes watched':'Mark watched',()=>toggle(f),'panel')
@@ -219,7 +220,7 @@ function render(){
  const f=left[0]
  if(f){
  image(f,16,y,343,185,()=>show(f));y+=194
- label('UP NEXT   ·   '+f.phase+'   ·   '+(viewing(f)?.text||f.duration),16,y,343,20,12,'green');y+=23
+ label('UP NEXT   ·   '+f.phase+'   ·   '+(viewing(f)?.text||(f.episodes&&!f.minutes?f.episodes+' episodes':f.duration)),16,y,343,20,12,'green');y+=23
  label(f.title,16,y,343,54,21);y+=58
  let n=1;while(n<=f.episodes&&state[ep(f,n)])n++
  playerButton(f)
@@ -330,13 +331,23 @@ function libraryUI(){
  if(screen==='Collection'){
   const g=groups.find(g=>g.key===groupKey)
   line('‹  Back',()=>go(groupFrom),'link')
-  head(g.name);if(g.key==='dc')para('Timeline groups separate continuities. Release order mixes them by premiere date.')
+  head(g.name);if(g.category==='Anime'||g.key==='pokemon')para('Selected seasons. Episode numbering may vary by provider.')
+  if(g.key==='dc')para('Timeline groups separate continuities. Release order mixes them by premiere date.')
   line(g.following?'Remove from library':'+ Add to library',()=>set('p:follow:'+g.key,g.following?0:1))
   if(g.key==='marvel')pathButton()
   segment(['Release','Timeline'],[false,true],byTimeline,v=>{byTimeline=v})
-  grid(byTimeline?g.list.slice().sort((a,b)=>a.timeline-b.timeline):g.list)
+  grid(byTimeline?collectionTimeline(g):g.list)
  }else if(screen==='Explore'){
-  head('Explore collections');groups.forEach(shelf)
+  head('Explore collections')
+  line(browseTerm||'Search collections and titles',()=> 'search')
+  if(browseTerm)line('Clear search',()=>input(''),'link')
+  for(const names of [browseCategories.slice(0,3),browseCategories.slice(3)]){
+   segment(names,names,browseCategory,v=>{browseCategory=v;browseLimit=12;return 'top'})
+  }
+  const matches=browseMatches(groups,browseCategory,browseTerm)
+  para(matches.length?matches.length+' collections':'No matches. Try a different title or category.')
+  matches.slice(0,browseLimit).forEach(shelf)
+  if(matches.length>browseLimit)line('Show more collections',()=>{browseLimit+=12},'link')
  }else if(screen==='Stats'){
   head('My Progress')
   para(finished+' titles watched  ·  '+recent.length+' resumable  ·  '+mine.length+' collections')

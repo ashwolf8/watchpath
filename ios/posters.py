@@ -32,5 +32,5 @@ with ThreadPoolExecutor(6) as executor:
 for f in rows:
  assert re.fullmatch('[a-z0-9-]+',f['id'])
  if cache[f['im']]:
-  (out/(f['id']+'.webp')).write_bytes(cache[f['im']])
+  (out/((f['id'].split('-season-')[0] if f['id'].startswith('lib-') else f['id'])+'.webp')).write_bytes(cache[f['im']])
 print('Expansion posters:',sum(bool(cache[f['im']]) for f in rows),'of',len(rows))

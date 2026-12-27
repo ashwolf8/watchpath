@@ -597,7 +597,7 @@ function art(x,feature=false){
  return (feature?'<div class="backdrop" style="background-image:url('+encodeURI(src)+')"></div>':'')+'<img alt="" referrerpolicy="no-referrer" class="pic" loading="'+(feature?'eager':'lazy')+'" src="'+src+'" onerror="this.hidden=true">'
 }
 function year(x){return String(x.release||x.year).match(/\d{4}/)?.[0]||'TBD'}
-function duration(x){if(x.im)return x.upcoming?x.release:x.duration;return formatRuntime(estimatedRuntime(x))}
+function duration(x){if(x.episodes&&!x.minutes&&x.im)return x.episodes+' eps';if(x.im)return x.upcoming?x.release:x.duration;return formatRuntime(estimatedRuntime(x))}
 function go(n){if(page===1&&n!==1&&ui.status.value==="skipped")ui.status.value="all";page=n;draw();scrollTo(0,0)}
 const TRACK='watchpath-v21'
 let historyData=JSON.parse(deviceStore.getItem(TRACK)||'null')||{episodes:{},skips:{}}
@@ -625,7 +625,7 @@ function skip(id){
 }
 function nextEp(x){return Array.from({length:totals[x.id]},(_,i)=>i+1).find(n=>!episodes(x).includes(n))}
 function epName(x,n){
- if(totals[x.id]!==76)return 'E'+n
+ if(x.id!=='legacy-x-men-the-animated-series-seasons-1-5')return 'E'+n
  let season=1
  for(let length of [13,13,19,17,14]){
   if(n<=length)return 'S'+season+' E'+n
@@ -694,7 +694,7 @@ function creditView(g){
 function why(id,target=false){
  const x=target?targetMeta():section==='planner'?pool.find(v=>v.id===id):items.find(v=>v.id===id),m=detailsById[id]
  const guideEntry=guide[id]
- const specs=[x.im&&x.upcoming?x.release:year(x),x.type,totals[id]?totals[id]+' episodes':'',x.im&&x.upcoming?'':viewing(x)?.text||(duration(x)==='TBD'?'':duration(x)),m.rating?'US '+m.rating:''].filter(Boolean).join(' · ')
+ const specs=[x.im&&x.upcoming?x.release:year(x),x.type,totals[id]?totals[id]+' episodes':'',x.im&&x.upcoming?'':viewing(x)?.text||(duration(x)==='TBD'||(x.im&&x.episodes&&!x.minutes)?'':duration(x)),m.rating?'US '+m.rating:''].filter(Boolean).join(' · ')
  const video=m.video?`<a class=trailer href="https://www.youtube.com/watch?v=${m.video}" target="_blank" rel="noopener noreferrer">${icon('next')} Watch ${m.preview?'preview':'trailer'} ›</a>`:'<small>No trailer linked</small>'
  const meta=`<div class="overview ${posters[id]?'':'noart'}">${posters[id]?art(x):''}<div><div class="cap">${target?'Target movie':section==='planner'?relLabel(x.relevance):'Collection'}</div><div>${specs}</div><small>${m.genre||''}</small><span id="wp-media">${video}</span></div></div>
  ${m.story?`<p>${m.story}</p>`:''}
@@ -805,7 +805,7 @@ function positionPanel(value){
  deviceStore.setItem('watchpath-panel-position',value)
 }
 positionPanel(deviceStore.getItem('watchpath-panel-position')||'static')
-</script><script src="progress.js?v=12"></script><script src="ios/Resources/Library.js?v=31"></script><script src="hub.js?v=31"></script><script>
+</script><script src="progress.js?v=12"></script><script src="ios/Resources/Library.js?v=32"></script><script src="hub.js?v=32"></script><script>
 populateTargets();draw();
 // Keep the account entry point available even if sync is offline.
 if(accountId&&typeof beginSync==='function'){
