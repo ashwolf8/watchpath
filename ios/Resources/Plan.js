@@ -65,7 +65,7 @@ function complete(f,yes){
  if(yes)for(let g of db.targets)if(state[skipKey(f,g)])set(skipKey(f,g),false)
 }
 function toggleEp(f,i){set(ep(f,i),!state[ep(f,i)]);if(watched(f))complete(f,true)}
-function epLabel(f,i){if(f.id!=='legacy-x-men-the-animated-series-seasons-1-5')return 'E'+i;let s=1;for(let n of [13,13,19,17,14]){if(i<=n)return 'S'+s+' E'+i;s++;i-=n}}
+function epLabel(f,i){if(f.episodeOffset!=null)return 'E'+(f.episodeOffset+i);if(f.id!=='legacy-x-men-the-animated-series-seasons-1-5')return 'E'+i;let s=1;for(let n of [13,13,19,17,14]){if(i<=n)return 'S'+s+' E'+i;s++;i-=n}}
 const order=()=>state['p:order']||'timeline',phase=()=>state['p:group']!==false,path=()=>state['p:path']||'recommended',type=()=>state['p:type']||'all'
 function rows(g=target(),full=false){
  const mode=order(),list=mode==='release'?g.releaseRows:g.rows
@@ -166,7 +166,7 @@ function playback(id){
  const list=Array.from({length:f.episodes||1},(_,i)=>{
   const label=epLabel(f,i+1),pair=label.match(/^S(\d+) E(\d+)$/)
   const season=pair?.[1]||f.id.match(/-season-(\d+)$/)?.[1]||1
-  return {seconds:position(f,i),path:f.episodes?'tv/'+f.im+'/'+season+'/'+(pair?.[2]||i+1):'movie/'+f.im,label,done:f.episodes?!!state[ep(f,i+1)]:watched(f)}
+  return {seconds:position(f,i),path:f.episodes&&f.id.startsWith('lib-')?libraryEpisodePath(f,i+1):f.episodes?'tv/'+f.im+'/'+season+'/'+(pair?.[2]||i+1):'movie/'+f.im,label,done:f.episodes?!!state[ep(f,i+1)]:watched(f)}
  })
  return JSON.stringify({auto:state["p:auto"]===1,title:f.title,series:!!f.episodes,list,start:firstVideo(f)})
 }
@@ -331,7 +331,7 @@ function libraryUI(){
  if(screen==='Collection'){
   const g=groups.find(g=>g.key===groupKey)
   line('‹  Back',()=>go(groupFrom),'link')
-  head(g.name);if(g.category==='Anime'||g.key==='pokemon')para('Selected seasons. Episode numbering may vary by provider.')
+  head(g.name);if(g.category==='Anime'||g.key==='pokemon')para('Episode numbers follow the series where shown. Providers may group seasons differently.')
   if(g.key==='dc')para('Timeline groups separate continuities. Release order mixes them by premiere date.')
   line(g.following?'Remove from library':'+ Add to library',()=>set('p:follow:'+g.key,g.following?0:1))
   if(g.key==='marvel')pathButton()

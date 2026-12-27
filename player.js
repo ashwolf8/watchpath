@@ -75,7 +75,7 @@ function formatClock(n){
    const n=i+1
    const pair=epName(x,n).match(/^S(\d+) E(\d+)$/)
    const season=pair?.[1]||x.id.match(/-season-(\d+)$/)?.[1]||1
-   return {type:'binge',kind:'Series',episode:n,path:'tv/'+id+'/'+season+'/'+(pair?.[2]||n)}
+   return {type:'binge',kind:'Series',episode:n,path:x.id.startsWith('lib-')?libraryEpisodePath(x,n):'tv/'+id+'/'+season+'/'+(pair?.[2]||n)}
   })
  }
  const providers = [
