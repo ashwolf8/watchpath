@@ -1,6 +1,22 @@
 // Each provider returns playable sources on demand. Only full media can update progress.
 const watchPlayer = (() => {
+ const origin='https://bingeapi.st'
+ const optIn=new URLSearchParams(location.search).get('player')==='bingeapi'
+ function binge(x){
+  if(!optIn||x.upcoming)return []
+  const id=guide[x.id]?.im?.[0]
+  if(!/^tt[0-9]+$/.test(id))return []
+  const count=totals[x.id]
+  if(!count)return x.type==='Series'?[]:[{type:'binge',kind:'Movie',path:'movie/'+id}]
+  return Array.from({length:count},(_,i)=>{
+   const n=i+1
+   const pair=epName(x,n).match(/^S(\d+) E(\d+)$/)
+   const season=pair?.[1]||x.id.match(/-season-(\d+)$/)?.[1]||1
+   return {type:'binge',kind:'Series',episode:n,path:'tv/'+id+'/'+season+'/'+(pair?.[2]||n)}
+  })
+ }
  const providers = [
+  binge,
   (x,m) => /^[\w-]{11}$/.test(m.video || '') ? [{
    kind:m.preview?'Preview':'Trailer', type:'youtube', video:m.video,
    external:'https://www.youtube.com/watch?v='+m.video
@@ -10,6 +26,8 @@ const watchPlayer = (() => {
  style.textContent=`
  .film .wp-play{display:inline-flex;align-items:center;gap:7px;margin:10px 6px 0 0;padding:10px 14px;background:var(--green);color:#11160d;border:none;border-radius:10px;font-size:14px}
  .wp-play svg{width:14px;height:14px;fill:currentColor}
+ .film .wp-play+.wp-play{background:transparent;color:#eee;border:1px solid #566070}
+ #wp-screen .wp-status{flex:1;min-width:100px}
  #wp-screen{padding:0;width:min(940px,95vw,140dvh);max-width:96vw;max-height:95dvh;background:#13161d;line-height:1.4;box-shadow:0 24px 100px #000b}
  #wp-screen::backdrop{background:#05070aec;backdrop-filter:blur(8px)}
  #wp-screen .wp-bar{display:flex;align-items:center;gap:14px;padding:16px 20px}
@@ -61,6 +79,77 @@ const watchPlayer = (() => {
     foot.append('Playback unavailable?',a)
     return
    }
+   const select=document.createElement('select')
+   if(s.episode){
+    select.setAttribute('aria-label','Choose episode')
+    for(const item of sources)select.add(new Option(epName(x,item.episode),item.episode,false,item===s))
+    select.onchange=()=>{show(sources[select.selectedIndex]);foot.querySelector('select').focus()}
+    foot.append(select)
+    const next=sources.find(item=>item.episode===s.episode+1)
+    if(next){
+     const b=document.createElement('button')
+     b.textContent='Next episode →';b.onclick=()=>show(next);foot.append(b)
+    }
+   }
+   if(s.type==='binge'){
+    const frame=document.createElement('iframe')
+    const status=document.createElement('span')
+    status.className='wp-status'
+    status.setAttribute('role','status')
+    status.textContent='Loading BingeAPI…'
+    const retry=document.createElement('button')
+    retry.textContent='Reload player'
+    retry.onclick=()=>show(s)
+    retry.hidden=true
+    foot.append(status,retry)
+    const key='wp:resume:'+x.id+':'+(s.episode||0)
+    const lastKey='wp:last:'+x.id
+    let duration=0, playing=false, done=false
+    const timeout=setTimeout(()=>{status.textContent='If playback stalls, reload the player.';retry.hidden=false},22000)
+    function receive(e){
+     if(e.origin!==origin||!frame.contentWindow||e.source!==frame.contentWindow||e.data?.source!=='bingeapi_player')return
+     const {event,info}=e.data
+     if(event==='error'){
+      status.textContent='Source error. Try another server or reload.'
+      retry.hidden=false
+      clearTimeout(timeout)
+     }
+     if(event==='play'){
+      playing=true
+      clearTimeout(timeout)
+      status.textContent='BingeAPI'
+      retry.hidden=true
+     }
+     if(event==='pause')playing=false
+     if(event==='duration'&&Number.isFinite(info)&&info>0)duration=info
+     if(event!=='time'||done||!playing||!duration||!Number.isFinite(info)||info<1||info>duration+1)return
+     if(info<duration*.9){
+      deviceStore.setItem(key,String(Math.floor(info)))
+      if(s.episode)deviceStore.setItem(lastKey,String(s.episode))
+      return
+     }
+     done=true
+     deviceStore.removeItem(key)
+     deviceStore.removeItem(lastKey)
+     if(s.episode){
+      if(!episodes(x).includes(s.episode))markEpisode(x.id,s.episode)
+     }else if(!watched.has(x.id)){
+      complete(x.id,true);commit()
+      if($('whole'))$('whole').textContent='Mark unwatched'
+      if($('skipArea'))$('skipArea').innerHTML=''
+     }
+     status.textContent='Marked watched'
+    }
+    frame.title=title+' · '+(s.episode?epName(x,s.episode):'Movie')
+    frame.allow='autoplay; fullscreen; picture-in-picture; encrypted-media'
+    frame.allowFullscreen=true
+    frame.referrerPolicy='strict-origin'
+    frame.src=origin+'/embed/'+s.path+'?color=c1fa65&autoplay=1&resume=1&episodes=0&next=0&autonext=0'
+    window.addEventListener('message',receive)
+    dispose=()=>{clearTimeout(timeout);window.removeEventListener('message',receive);frame.remove()}
+    stage.append(frame)
+    return
+   }
    const v=document.createElement('video')
    v.controls=v.playsInline=v.autoplay=true
    const key='wp:resume:'+x.id+':'+(s.episode||0)
@@ -87,27 +176,22 @@ const watchPlayer = (() => {
    v.ontimeupdate=()=>{if(!v.seeking&&!v.paused&&Math.abs(v.currentTime-last)>=1){last=v.currentTime;save()}}
    v.onended=save
    v.onerror=()=>foot.prepend('Could not load this video. ')
-   const select=document.createElement('select')
-   if(s.episode){
-    select.setAttribute('aria-label','Choose episode')
-    for(const item of sources)select.add(new Option(epName(x,item.episode),item.episode,false,item===s))
-    select.onchange=()=>{show(sources[select.selectedIndex]);foot.querySelector('select').focus()}
-    foot.append(select)
-    const next=sources.find(item=>item.episode===s.episode+1)
-    if(next){
-     const b=document.createElement('button')
-     b.textContent='Next episode →';b.onclick=()=>show(next);foot.append(b)
-    }
-   }
    dispose=()=>{v.onerror=v.ontimeupdate=v.onended=v.onloadedmetadata=null;v.pause();v.removeAttribute('src');v.load()}
    stage.append(v);v.src=s.url
   }
-  d.onclose=()=>{dispose();d.remove();trigger.focus({preventScroll:true})}
+  d.onclose=()=>{
+   dispose();d.remove()
+   if(source.type==='binge'&&trigger.parentElement){
+    const host=trigger.parentElement
+    attach(host,x,detailsById[x.id],false)
+    host.querySelector('button')?.focus({preventScroll:true})
+   }else trigger.focus({preventScroll:true})
+  }
   document.body.append(d);d.showModal();show(source)
  }
  function attach(host,x,m,target){
   const sources=providers.flatMap(resolve=>resolve(x,m)||[])
-  const full=sources.filter(s=>s.type==='video'&&/^https:\/\//.test(s.url)&&!target&&
+  const full=sources.filter(s=>(s.type==='binge'||(s.type==='video'&&/^https:\/\//.test(s.url)))&&(!target||!totals[x.id])&&
    (totals[x.id]?Number.isInteger(s.episode)&&s.episode>=1&&s.episode<=totals[x.id]:!s.episode))
   const trailer=sources.find(s=>s.type==='youtube')
   if(!full.length&&!trailer)return
@@ -118,11 +202,13 @@ const watchPlayer = (() => {
    b.innerHTML='<svg aria-hidden="true" viewBox="0 0 16 16"><path d="M3 1.5v13L14 8z"/></svg>'
    b.append(label)
    b.onclick=()=>open(x,full,resolve(),b)
+   if(resolve().type==='binge')b.title='Play via BingeAPI'
    host.append(b)
   }
   if(full.length){
-   const pick=()=>full.find(s=>!s.episode||!episodes(x).includes(s.episode))||full[0]
-   action(Number(deviceStore.getItem('wp:resume:'+x.id+':'+(pick().episode||0)))?'Resume':'Watch now',pick)
+   const pick=()=>full.find(s=>s.episode&&s.episode===Number(deviceStore.getItem('wp:last:'+x.id))&&!episodes(x).includes(s.episode))||full.find(s=>!s.episode||!episodes(x).includes(s.episode))||full[0]
+   const label=()=> (Number(deviceStore.getItem('wp:resume:'+x.id+':'+(pick().episode||0)))?'Resume':pick().episode?'Watch':'Watch now')+(pick().episode?' '+epName(x,pick().episode):'')
+   action(label(),pick)
   }
   if(trailer)action('Watch '+trailer.kind.toLowerCase(),()=>trailer)
  }
