@@ -1,5 +1,27 @@
 // Each provider returns playable sources on demand. Only full media can update progress.
 const watchPlayer = (() => {
+function nextCountdown(){
+ let timer=null
+ function stop(){
+  if(timer!==null)clearInterval(timer)
+  timer=null
+ }
+ function start(label,button,advance){
+  stop()
+  let seconds=10
+  const cancel=()=>{stop();button.hidden=true;label.textContent='Autoplay cancelled'}
+  button.hidden=false
+  button.onclick=cancel
+  const update=()=>{label.textContent='Next episode in '+seconds+'s'}
+  update()
+  timer=setInterval(()=>{
+   if(document.hidden){cancel();return}
+   if(--seconds>0){update();return}
+   stop();button.hidden=true;advance()
+  },1000)
+ }
+ return {start,stop}
+}
 // Save positions independently from watched flags. Never let the initial zero
 // from a loading iframe erase the checkpoint before the seek is acknowledged.
 function trackPosition(frame,origin,start,save,finish,status){
@@ -18,7 +40,7 @@ function trackPosition(frame,origin,start,save,finish,status){
   if(event==='play'){playing=true;ended=false;if(!tries)seek()}
   if(event==='pause'){playing=false;save(null,true)}
   if(event==='ended'&&!ended&&duration&&!goal&&last>=duration*.9){
-   ended=true;playing=false;save(0,true);return
+   ended=true;playing=false;save(0,true,duration);return true
   }
   if(event!=='time'||!playing||!duration||!Number.isFinite(value)||value<0||value>duration+1)return
   if(goal){
@@ -34,7 +56,7 @@ function trackPosition(frame,origin,start,save,finish,status){
   last=sec
   const complete=value>=duration*.9
   const nearEnd=duration-value<=Math.min(10,duration*.02)
-  save(nearEnd?0:sec,nearEnd||(!marked&&complete))
+  save(nearEnd?0:sec,nearEnd||(!marked&&complete),duration)
   if(complete&&!marked){marked=true;finish()}
  }
 }
@@ -142,10 +164,12 @@ function formatClock(n){
     retry.textContent='Reload player'
     retry.onclick=()=>show(s)
     retry.hidden=true
-    foot.append(status,retry)
+    const countdown=nextCountdown(),cancel=document.createElement('button')
+    cancel.textContent='Cancel';cancel.hidden=true
+    foot.append(status,retry,cancel)
     const key='wp:resume:'+x.id+':'+(s.episode||0)
     const flush=()=>savePlayback(x.id,s.episode||0,null,true)
-    const remember=(seconds,force)=>savePlayback(x.id,s.episode||0,seconds,force)
+    const remember=(seconds,force,length)=>savePlayback(x.id,s.episode||0,seconds,force,length)
     function mark(){
      if(s.episode){
       if(!episodes(x).includes(s.episode))markEpisode(x.id,s.episode)
@@ -171,7 +195,11 @@ function formatClock(n){
       status.textContent='BingeAPI'
       retry.hidden=true
      }
-     track(event,info)
+     if(event==='play'||event==='error'){countdown.stop();cancel.hidden=true}
+     if(track(event,info)&&s.episode&&deviceStore.getItem('wp:auto')==='1'){
+      const next=sources.find(v=>v.episode===s.episode+1)
+      if(next)countdown.start(status,cancel,()=>{if(d.open)show(next)})
+     }
     }
     frame.title=title+' · '+(s.episode?epName(x,s.episode):'Movie')
     frame.allow='autoplay; fullscreen; picture-in-picture; encrypted-media'
@@ -179,7 +207,7 @@ function formatClock(n){
     frame.referrerPolicy='strict-origin'
     frame.src=origin+'/embed/'+s.path+'?color=c1fa65&autoplay=1&resume=0&episodes=0&next=0&autonext=0'
     window.addEventListener('message',receive)
-    dispose=()=>{flush();clearTimeout(timeout);window.removeEventListener('message',receive);frame.remove()}
+    dispose=()=>{countdown.stop();flush();clearTimeout(timeout);window.removeEventListener('message',receive);frame.remove()}
     stage.append(frame)
     return
    }
@@ -214,6 +242,7 @@ function formatClock(n){
   }
   d.onclose=()=>{
    dispose();d.remove()
+   if(source.type==='binge')draw()
    if(source.type==='binge'&&trigger.parentElement){
     const host=trigger.parentElement
     attach(host,x,detailsById[x.id],false)

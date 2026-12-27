@@ -88,7 +88,14 @@ function add(k,t,x,yy,w,h,size,style,fn){
 }
 const label=(s,x,yy,w,h,z=15,c='white')=>add('text',s,x,yy,w,h,z,c)
 const button=(s,x,yy,w,h,fn,c='panel',z=14)=>add('button',s,x,yy,w,h,z,c,fn)
-const image=(f,x,yy,w,h,fn)=>add('image',f.id,x,yy,w,h,0,'',fn)
+const image=(f,x,yy,w,h,fn)=>{
+ add('image',f.id,x,yy,w,h,0,'',fn)
+ const pct=viewing(f)?.pct
+ if(pct){
+  add('bar','',x+7,yy+h-9,w-14,5,0,'panel')
+  add('bar','',x+7,yy+h-9,(w-14)*pct/100,5,0,'lime')
+ }
+}
 function line(s,fn,c='panel'){button(s,16,y,343,46,fn,c);y+=53}
 function head(s){label(s,16,y,343,38,21);y+=44}
 function para(s){if(!s)return;let h=22*(Math.ceil(s.length/35)+1);label(s,16,y,343,h,15,'mut');y+=h+4}
@@ -103,7 +110,7 @@ function grid(list){
  image(f,x,yy,108,158,()=>show(f))
  button(watched(f)?'✓':'○',x+70,yy+4,34,34,()=>complete(f,!watched(f)),watched(f)?'lime':'panel',19)
  label(f.title,x,yy+160,108,39,13)
- label(skipped(f)?'Skipped':f.episodes?count(f)+' / '+f.episodes+' episodes':f.year+' · '+f.duration,x,yy+201,108,20,11,'mut')
+ label(skipped(f)?'Skipped':viewing(f)?.text|| (f.episodes?count(f)+' / '+f.episodes+' episodes':f.year+' · '+f.duration),x,yy+201,108,20,11,'mut')
  })
  y+=236*Math.ceil(list.length/3)
 }
@@ -126,10 +133,13 @@ function position(f,i){
  const n=state['p:resume:'+f.id+':'+(f.episodes?i+1:0)]
  return Number.isSafeInteger(n)&&n>0&&n<86400?n:0
 }
-function savePosition(id,i,seconds){
+function savePosition(id,i,seconds,length){
  const f=F[id]
  if(!f||!Number.isInteger(i)||i<0||i>=(f.episodes||1)||!Number.isSafeInteger(seconds)||seconds<0||seconds>=86400)return
  const n=f.episodes?i+1:0
+ const k=id+':'+n
+ if(Number.isFinite(length)&&length>0&&length<86400)set('p:length:'+k,Math.ceil(length))
+ if(Date.now()-(state['p:played:'+k]||0)>30000||!seconds)set('p:played:'+k,Date.now())
  set('p:resume:'+id+':'+n,seconds)
  if(n)set('p:last:'+id,seconds?n:0)
 }
@@ -157,7 +167,7 @@ function playback(id){
   const season=pair?.[1]||f.id.match(/-season-(\d+)$/)?.[1]||1
   return {seconds:position(f,i),path:f.episodes?'tv/'+f.im+'/'+season+'/'+(pair?.[2]||i+1):'movie/'+f.im,label,done:f.episodes?!!state[ep(f,i+1)]:watched(f)}
  })
- return JSON.stringify({title:f.title,series:!!f.episodes,list,start:firstVideo(f)})
+ return JSON.stringify({auto:state["p:auto"]===1,title:f.title,series:!!f.episodes,list,start:firstVideo(f)})
 }
 function finishVideo(id,i){
  const f=F[id]
@@ -168,7 +178,7 @@ function finishVideo(id,i){
 function details(f){
  line('‹  Back',()=>go(previous),'link')
  if(f.year!=='TBD'||f.id==='avengers-doomsday'){image(f,104,y,167,247);y+=256}
- head(f.title);para([f.year,f.duration,f.kind,f.genre,f.rating].filter(Boolean).join(' · '))
+ head(f.title);para([f.year,viewing(f)?.text||f.duration,f.kind,f.genre,f.rating].filter(Boolean).join(' · '))
  playerButton(f)
  if(f.id!==target().id){
  line(watched(f)?'Mark unwatched':f.episodes?'Mark all episodes watched':'Mark watched',()=>toggle(f),'panel')
@@ -208,7 +218,7 @@ function render(){
  const f=left[0]
  if(f){
  image(f,16,y,343,185,()=>show(f));y+=194
- label('UP NEXT   ·   '+f.phase+'   ·   '+f.duration,16,y,343,20,12,'green');y+=23
+ label('UP NEXT   ·   '+f.phase+'   ·   '+(viewing(f)?.text||f.duration),16,y,343,20,12,'green');y+=23
  label(f.title,16,y,343,54,21);y+=58
  let n=1;while(n<=f.episodes&&state[ep(f,n)])n++
  playerButton(f)
@@ -238,7 +248,7 @@ function render(){
  grid(group)
  }
  }else if(screen==='Progress'){
- summary(plan);head('Progress by target movie')
+ summary(plan);recentPlays();head('Progress by target movie')
  for(const o of db.targets){const a=rows(o).filter(f=>!skipped(f,o));line(F[o.id].title+'   '+a.filter(watched).length+' / '+a.length,()=>choose(o))}
  }else if(screen==='Quick'){
  line('Mark selected ('+selected.size+')',()=>{for(const id of selected)complete(F[id],true);query='';return go('Home')},'lime')
@@ -247,6 +257,10 @@ function render(){
  }else{
  const filter=screen==='Filters'
  line(filter?'Show results':'Done',()=>go(filter?'Watchlist':'Home'),'lime')
+ if(!filter){
+  head('Autoplay next episode')
+  segment(['Off','On'],[0,1],state['p:auto']||0,v=>set('p:auto',v))
+ }
  head('Watch order')
  segment(['Phase','Strict'],[true,false],phase(),v=>set('p:group',v))
  segment(['Timeline','Release'],['timeline','release'],order(),v=>set('p:order',v))
@@ -267,3 +281,33 @@ function render(){
 }
 function confirmAction(){if(confirmation)confirmation();confirmation=null}
 function tab(i){if(filters.status==='skipped'&&i!==1)delete filters.status;return go(['Home','Watchlist','Progress'][i])}
+
+function playbackInfo(sec,length,minutes,count){
+ if(!(sec>0&&sec<86400))return null
+ const exact=length>sec&&length<86400
+ const total=exact?length:Math.round(minutes*60/(count||1))
+ if(!(total>sec))return {pct:0,text:Math.floor(sec/60)+'m played'}
+ const m=Math.ceil((total-sec)/60)
+ return {pct:Math.max(1,Math.min(99,Math.round(100*sec/total))),text:(exact?'':'≈ ')+(m>=60?Math.floor(m/60)+'h ':'')+(m%60?m%60+'m ':'')+'left'}
+}
+function viewing(f){
+ const i=firstVideo(f),n=f.episodes?i+1:0
+ const info=playbackInfo(position(f,i),state['p:length:'+f.id+':'+n],f.minutes,f.episodes)
+ if(info&&n)info.text=epLabel(f,n)+' · '+info.text
+ return info
+}
+function recentPlays(){
+ const rows=[]
+ for(const f of db.films){
+  for(let n=f.episodes||0;n>=(f.episodes?1:0);n--){
+   const date=state['p:played:'+f.id+':'+n]
+   if(Number.isSafeInteger(date)&&date>0)rows.push({date,f,n})
+  }
+ }
+ head('Watch history')
+ if(!rows.length)para('Movies and episodes you play will appear here.')
+ for(const {date,f,n} of rows.sort((a,b)=>b.date-a.date).slice(0,15)){
+  label(f.title+(n?' · '+epLabel(f,n):''),16,y,343,38,15)
+  label(new Date(date).toLocaleString(),16,y+38,343,21,12,'mut');y+=70
+ }
+}

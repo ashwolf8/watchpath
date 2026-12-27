@@ -72,7 +72,7 @@ static NSString *readFile(NSString *n,NSString *type){
  if(m.webView==self.player&&m.frameInfo.mainFrame&&self.finished)self.finished(m.body);
 }
 - (void)exitPlayer {
- if(self.finished)self.finished(@{@"flush":@YES});
+ if(self.finished)self.finished(@{@"flush":@YES,@"exit":@YES});
  [self.player.configuration.userContentController removeScriptMessageHandlerForName:@"finished"];
  [self.player stopLoading];[self.player removeFromSuperview];self.player=nil;
  [self dismissViewControllerAnimated:YES completion:nil];
@@ -254,9 +254,10 @@ static NSString *readFile(NSString *n,NSString *type){
    if([update isKindOfClass:NSDictionary.class]){
     NSDictionary *info=update;
     if([info[@"seconds"] isKindOfClass:NSNumber.class]&&[info[@"index"] isKindOfClass:NSNumber.class]){
-     [c->js[@"savePosition"] callWithArguments:@[film,info[@"index"],info[@"seconds"]]];
+     [c->js[@"savePosition"] callWithArguments:@[film,info[@"index"],info[@"seconds"],info[@"length"]?:@0]];
      [c persist];
     }
+    if([info[@"exit"] isEqual:@YES])[c draw:0];
     if([info[@"flush"] isEqual:@YES]&&[[c run:@"dirty"] toBool])[c sync];
     return;
    }

@@ -1,6 +1,6 @@
 <!doctype html><html lang="en"><meta name="viewport" content="width=device-width, initial-scale=1"><style>
 *{box-sizing:border-box}body{background:#090b10;color:white;font:15px -apple-system,sans-serif;margin:0;display:flex;flex-direction:column;justify-content:center;min-height:100dvh;color-scheme:dark}
-header,footer{display:flex;align-items:center;padding:12px 16px;gap:12px}header strong{flex:1;font-size:17px}small{display:block;color:#c1fa65;font-size:11px;letter-spacing:1.5px;margin-bottom:6px}
+header,footer{display:flex;flex-wrap:wrap;align-items:center;padding:12px 16px;gap:12px}header strong{flex:1;font-size:17px}small{display:block;color:#c1fa65;font-size:11px;letter-spacing:1.5px;margin-bottom:6px}
 #stage{background:black;aspect-ratio:16/9;width:100%;max-height:72dvh}iframe{width:100%;height:100%;border:0}
 button,select{font:600 15px -apple-system,sans-serif;background:#242833;color:white;border:none;border-radius:11px;min-height:44px;padding:0 14px}select{flex:1;min-width:0}
 #next{background:#c1fa65;color:#10150a}#status{color:#a9b1bd;font-size:13px;margin:0 16px 12px}footer[hidden]{display:none}
@@ -8,10 +8,32 @@ button,select{font:600 15px -apple-system,sans-serif;background:#242833;color:wh
 </style>
 <header><strong><small>WATCHPATH</small><span id="name"></span></strong><button id="retry">Reload</button></header>
 <div id="stage"></div>
-<footer><select aria-label="Episode" id="episodes"></select><button id="next">Next episode ›</button></footer>
+<footer><select aria-label="Episode" id="episodes"></select><button id="next">Next episode ›</button><button id="cancel" hidden>Cancel</button></footer>
 <div id="status" role="status"></div>
 <script>
 const data=__PAYLOAD__, originURL='https://bingeapi.st', el=id=>document.getElementById(id)
+function nextCountdown(){
+ let timer=null
+ function stop(){
+  if(timer!==null)clearInterval(timer)
+  timer=null
+ }
+ function start(label,button,advance){
+  stop()
+  let seconds=10
+  const cancel=()=>{stop();button.hidden=true;label.textContent='Autoplay cancelled'}
+  button.hidden=false
+  button.onclick=cancel
+  const update=()=>{label.textContent='Next episode in '+seconds+'s'}
+  update()
+  timer=setInterval(()=>{
+   if(document.hidden){cancel();return}
+   if(--seconds>0){update();return}
+   stop();button.hidden=true;advance()
+  },1000)
+ }
+ return {start,stop}
+}
 // Save positions independently from watched flags. Never let the initial zero
 // from a loading iframe erase the checkpoint before the seek is acknowledged.
 function trackPosition(frame,origin,start,save,finish,status){
@@ -30,7 +52,7 @@ function trackPosition(frame,origin,start,save,finish,status){
   if(event==='play'){playing=true;ended=false;if(!tries)seek()}
   if(event==='pause'){playing=false;save(null,true)}
   if(event==='ended'&&!ended&&duration&&!goal&&last>=duration*.9){
-   ended=true;playing=false;save(0,true);return
+   ended=true;playing=false;save(0,true,duration);return true
   }
   if(event!=='time'||!playing||!duration||!Number.isFinite(value)||value<0||value>duration+1)return
   if(goal){
@@ -46,7 +68,7 @@ function trackPosition(frame,origin,start,save,finish,status){
   last=sec
   const complete=value>=duration*.9
   const nearEnd=duration-value<=Math.min(10,duration*.02)
-  save(nearEnd?0:sec,nearEnd||(!marked&&complete))
+  save(nearEnd?0:sec,nearEnd||(!marked&&complete),duration)
   if(complete&&!marked){marked=true;finish()}
  }
 }
@@ -54,6 +76,7 @@ function formatClock(n){
  return (n>=3600?Math.floor(n/3600)+':':'')+String(Math.floor(n/60)%60).padStart(2,'0')+':'+String(n%60).padStart(2,'0')
 }
 
+const countdown=nextCountdown()
 let current,frame,timer,track
 function flush(){window.webkit.messageHandlers.finished.postMessage({flush:true})}
 document.addEventListener('visibilitychange',()=>{if(document.hidden)flush()})
@@ -64,6 +87,7 @@ data.list.forEach((s,i)=>el('episodes').add(new Option(s.label+(s.done?' ✓':''
 function play(i){
  const s=data.list[i]
  if(!s)return
+ countdown.stop();el('cancel').hidden=true
  if(frame)flush()
  current=i
  el('episodes').selectedIndex=i
@@ -79,13 +103,13 @@ function play(i){
  frame.src=originURL+'/embed/'+s.path+'?color=c1fa65&autoplay=1&resume=0&episodes=0&next=0&autonext=0'
  el('stage').replaceChildren(frame)
  let sentAt=0
- track=trackPosition(frame,originURL,s.seconds,(seconds,force)=>{
+ track=trackPosition(frame,originURL,s.seconds,(seconds,force,length)=>{
   if(seconds===null){flush();return}
   if(seconds===s.seconds)return
   s.seconds=seconds
   const send=force||Date.now()-sentAt>=5000
   if(send)sentAt=Date.now()
-  window.webkit.messageHandlers.finished.postMessage({index:i,seconds,flush:send})
+  window.webkit.messageHandlers.finished.postMessage({index:i,seconds,length,flush:send})
  },()=>{
   if(s.done)return
   s.done=true
@@ -103,7 +127,9 @@ window.addEventListener('message',e=>{
  if(event==='play'){clearTimeout(timer);el('status').textContent='BingeAPI'}
 
  if(event==='error'){clearTimeout(timer);el('status').textContent='Playback issue. Try a different server or reload.'}
- track(event,info)
+ if(event==='play'||event==='error'){countdown.stop();el('cancel').hidden=true}
+ if(track(event,info)&&data.auto&&data.series&&current+1<data.list.length)
+  countdown.start(el('status'),el('cancel'),()=>play(current+1))
 })
 play(data.start)
 </script></html>

@@ -15,9 +15,13 @@ function snapshot(){
 // Playback keys live outside the watchlist snapshot so filters and rating
 // edits cannot accidentally delete positions received from the other device.
 let lastPositionPush=0
-function savePlayback(id,episode,seconds,flush){
+function savePlayback(id,episode,seconds,flush,length){
  if(seconds!==null){
   const entries=[['resume:'+id+':'+episode,seconds]]
+  const key=id+':'+episode
+  if(Number.isFinite(length)&&length>0&&length<86400)entries.push(['length:'+key,Math.ceil(length)])
+  const played='played:'+key
+  if(Date.now()-Number(deviceStore.getItem('wp:'+played)||0)>30000||!seconds)entries.push([played,Date.now()])
   if(episode)entries.push(['last:'+id,seconds?episode:0])
   for(const [key,value] of entries){
    const local='wp:'+key
@@ -38,15 +42,18 @@ function savePlayback(id,episode,seconds,flush){
 function restorePlayback(records){
  let changed=false
  for(const [k,row] of Object.entries(records)){
-  if(!/^p:(resume:[a-z0-9-]+:\d+|last:[a-z0-9-]+)$/.test(k))continue
+  if(!/^p:(auto|(?:resume|played|length):[a-z0-9-]+:\d+|last:[a-z0-9-]+)$/.test(k))continue
   const value=row[2],local='w'+k
-  if(!Number.isSafeInteger(value)||value<0||value>=86400)continue
+  if(!Number.isSafeInteger(value)||value<0||value>=(k.startsWith("p:played:")?8640000000000000:86400))continue
   if(deviceStore.getItem(local)!==String(value)){
    deviceStore.setItem(local,String(value))
    changed=true
   }
  }
- if(changed)window.dispatchEvent(new Event('wp-position'))
+ if(changed){
+  window.dispatchEvent(new Event('wp-position'))
+  if(typeof draw==='function'&&!$('modal').open&&!$('options').open)draw()
+ }
 }
 function reportSync(msg){$('syncStatus').textContent=msg}
 function recordChanges(){
@@ -148,4 +155,44 @@ function signOutWP(){
 function confirmSignOut(){
  if(busy||Object.keys(outbox).length){alert('Sync your pending changes before signing out.');exchange();return}
  cloud.logout();location.reload()
+}
+
+function playbackInfo(sec,length,minutes,count){
+ if(!(sec>0&&sec<86400))return null
+ const exact=length>sec&&length<86400
+ const total=exact?length:Math.round(minutes*60/(count||1))
+ if(!(total>sec))return {pct:0,text:Math.floor(sec/60)+'m played'}
+ const m=Math.ceil((total-sec)/60)
+ return {pct:Math.max(1,Math.min(99,Math.round(100*sec/total))),text:(exact?'':'≈ ')+(m>=60?Math.floor(m/60)+'h ':'')+(m%60?m%60+'m ':'')+'left'}
+}
+function viewing(x){
+ const read=k=>Number(deviceStore.getItem('wp:'+k))
+ const n=totals[x.id]?read('last:'+x.id):0,k=x.id+':'+n
+ const info=playbackInfo(read('resume:'+k),read('length:'+k),estimatedRuntime(x),totals[x.id])
+ if(info&&n)info.text=epName(x,n)+' · '+info.text
+ return info
+}
+function posterMeter(x){
+ const info=viewing(x)
+ return info?.pct?'<i class="wp-meter" aria-label="'+info.pct+'% played"><i style="width:'+info.pct+'%"></i></i>':''
+}
+function recentPlays(){
+ const rows=[]
+ for(const x of items){
+  for(let n=totals[x.id]||0;n>=(totals[x.id]?1:0);n--){
+   const date=Number(deviceStore.getItem('wp:played:'+x.id+':'+n))
+   if(date>0)rows.push({date,x,n})
+  }
+ }
+ const html=rows.sort((a,b)=>b.date-a.date).slice(0,15).map(({x,date,n})=>
+  '<div class="line row spread"><b>'+displayTitle(x.title)+(n?' · '+epName(x,n):'')+'</b><small class="mut">'+new Date(date).toLocaleString(undefined,{day:'numeric',month:'short',year:'numeric',hour:'numeric',minute:'2-digit'})+'</small></div>').join('')
+ return (html||'<p class="mut">Movies and episodes you play will appear here.</p>')
+}
+function setAuto(on){
+ deviceStore.setItem('wp:auto',on?'1':'0')
+ if(!accountId)return
+ clock=Math.max(clock+1,Date.now())
+ outbox['p:auto']=[clock,crypto.randomUUID(),Number(on)]
+ deviceStore.setItem(pendingKey,JSON.stringify(outbox))
+ exchange()
 }
