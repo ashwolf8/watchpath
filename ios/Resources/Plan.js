@@ -182,6 +182,7 @@ function details(f){
  if(artById[f.id])para(f.phase);head(f.title);para([f.year,viewing(f)?.text||(f.episodes&&!f.minutes?f.episodes+' episodes':f.duration),f.kind,f.genre,f.rating].filter(Boolean).join(' · '))
  if(f.upcoming)para('Upcoming · '+releaseLabel(f))
  playerButton(f)
+ if(/^tt[0-9]{5,10}$/.test(f.im))line('TMDB  ·  Details & ratings   ›',()=> 'catalog:'+(f.kind==='Series'?'tv':'movie')+':'+f.im,'link')
  if(!f.upcoming&&(f.id!==target().id||['Collection','Library','Stats'].includes(previous))){
  line(watched(f)?'Mark unwatched':f.episodes?'Mark all episodes watched':'Mark watched',()=>toggle(f),'panel')
  if(!['Collection','Library','Stats'].includes(previous)&&!watched(f))line(skipped(f)?'Restore to path':'Skip for this movie',()=>set(skipKey(f),!skipped(f)))

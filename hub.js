@@ -257,7 +257,7 @@ function openCatalog(kind){
  }
  dialog.onclose=()=>{window.removeEventListener('message',receive);dialog.remove()}
  window.addEventListener('message',receive)
- frame.src='/catalog/?v=350'
+ frame.src='/catalog/?v=360'
  dialog.append(frame,close);document.body.append(dialog);dialog.showModal()
 }
 

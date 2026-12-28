@@ -1,8 +1,19 @@
+import {metadata,cardData,hydrate,rating,runtime,picture} from './metadata.mjs?v=360'
 import {normal,words,bucket,rank} from './search.mjs'
 const $=s=>document.querySelector(s),dlg=$('#detail'),q=$('#q')
 const app=window.webkit?.messageHandlers?.catalog,frame=parent!==window
 const valid=id=>/^[mt][1-9]\d{0,9}$/.test(id)
 const modes={movie:'movies',tv:'TV shows',anime:'anime titles',saved:'saved titles'}
+let lang='en',sort='popular'
+try{if(localStorage.getItem('wp:lang')==='ar')lang='ar'}catch{}
+function language(code){
+ lang=code
+ try{localStorage.setItem('wp:lang',lang)}catch{}
+ $('#lang').value=lang
+}
+language(lang)
+$('#lang').onchange=e=>{language(e.target.value);page=0;display()}
+$('#sort').onchange=e=>{sort=e.target.value;page=0;display()}
 const pageSize=24,store={},cached=new Map()
 let mode='movie',page=0,meta,anime={},generation=0,delay,focused='',guideSeq=0
 function el(tag,txt,cls){
@@ -39,8 +50,10 @@ function change(id,obj){
 }
 function setup({saved,kind}){
  load(saved)
+ const handoff=/^(movie|tv):(tt[0-9]{5,10})$/.exec(kind)
+ if(handoff){mode=handoff[1];directOpen(handoff[1],handoff[2]);return}
  if(Object.hasOwn(modes,kind))mode=kind
- display()
+ if(meta||mode==='saved')display()
 }
 window.receiveCatalog=setup
 window.addEventListener('message',e=>{
@@ -48,7 +61,7 @@ window.addEventListener('message',e=>{
 })
 $('#back').onclick=()=>frame||app?send({action:'exit'}):location.assign('/')
 $('.close').onclick=()=>dlg.close()
-dlg.onclose=()=>{focused='';guideSeq++;display()}
+dlg.onclose=()=>{focused='';detailSeq++;guideSeq++;if(direct)send({action:'exit'});else display()}
 function current(){return meta?.day||''}
 async function json(url){
  const r=await fetch(url,{signal:AbortSignal.timeout(20000),credentials:'omit',cache:'no-cache'})
@@ -69,20 +82,175 @@ function filter(row){
  const [id]=row
  return mode==='saved'?!!store[id]:mode==='anime'?!!anime[id]:mode===type(id)
 }
+function localText(tag,txt,cls){
+ const e=el(tag,txt,cls);e.dir='auto';return e
+}
+function mediaImage(url,cls){
+ const img=el('img',null,cls)
+ img.alt='';img.loading=cls==='backdrop'?'eager':'lazy';img.referrerPolicy='no-referrer'
+ img.onerror=()=>img.remove();img.src=url
+ return img
+}
+function drawCard(b,row,item){
+ const [id]=row,a=anime[id],entry=store[id]
+ const art=el('span',null,'art '+type(id))
+ const src=picture(item?.poster)||a?.poster
+ const displayName=item?.title||name(row)
+ art.append(localText('span',displayName,'fallback'))
+ if(src)art.append(mediaImage(src,'poster'))
+ const note=[a?'Anime':null,label(id),item?.date?.slice(0,4)||a?.year].filter(Boolean)
+ if(note.length===1)note.push('#'+id.slice(1))
+ if(rating(item))art.append(el('span',rating(item),'score'))
+ if(entry)art.append(el('span',entry.state===2?'✓':'★','saved'))
+ b.replaceChildren(art,localText('b',displayName),el('span',note.join(' · '),'meta'))
+ b.title=item?.overview||displayName
+}
 function card(row){
- const [id,title]=row,a=anime[id],entry=store[id]
  const b=btn('',()=>open(row),'row')
- const icon=el('span',type(id)==='movie'?'FILM':'TV','art '+type(id))
- if(a?.poster){
-  const img=el('img');img.alt='';img.loading='lazy';img.referrerPolicy='no-referrer'
-  img.onerror=()=>icon.replaceChildren(label(id));img.src=a.poster;icon.replaceChildren(img)
- }
- const text=el('span')
- text.append(el('b',name(row)),el('span',[a?'Anime':null,label(id),a?.year,'#'+id.slice(1)].filter(Boolean).join(' · '),'meta'))
- b.append(icon,text)
- if(entry)b.append(el('span',entry.state===2?'✓':'★','saved'))
+ drawCard(b,row,cardData(row[0],lang))
  return b
 }
+function showCards(list,seq){
+ const rows=list.map(card)
+ $('#list').replaceChildren(...rows)
+ const byId=new Map(list.map((r,i)=>[r[0],i]))
+ hydrate(list,lang,()=>seq===generation,item=>{
+  const i=byId.get(item.id)
+  if(i!=null)drawCard(rows[i],list[i],item)
+ })
+}
+function guideTMDB(id,seasons){
+ const box=el('section',null,'seasons')
+ box.append(el('h3','Seasons & episodes'))
+ const list=el('select')
+ list.setAttribute('aria-label','Choose season')
+ const output=el('div',null,'season-list')
+ const placeholder=el('option','Choose a season');placeholder.value='';list.append(placeholder)
+ for(const [num,title,n] of seasons.slice().sort((a,b)=>(b[0]-a[0]))){
+  const opt=el('option',(title||'Season '+num)+' · '+n+' episodes')
+  opt.value=String(num);list.append(opt)
+ }
+ list.onchange=async()=>{
+  const choice=list.value
+  output.replaceChildren()
+  if(!choice)return
+  output.append(el('p','Loading episodes…','hint'))
+  try{
+   const {episodes}=await metadata('season',{id,season:choice},lang)
+   if(list.value!==choice||!box.isConnected)return
+   output.replaceChildren()
+   if(!episodes.length)output.append(el('p','No episodes listed yet.','hint'))
+   const today=new Date().toISOString().slice(0,10)
+   for(const [n,title,date,minutes,overview] of episodes){
+    const ep=el('details'),toggle=el('summary')
+    toggle.append(el('span','E'+n,'epno'),localText('span',title||'Episode '+n))
+    ep.append(toggle,el('div',[date>today?'Upcoming':null,date||'Air date pending',runtime(minutes)].filter(Boolean).join(' · '),'hint'))
+    if(overview)ep.append(localText('p',overview))
+    output.append(ep)
+   }
+  }catch{if(choice===list.value)output.replaceChildren(btn('Retry episodes',list.onchange))}
+ }
+ box.append(list,output)
+ return box
+}
+function information(box,row,item){
+ const [id,title]=row,a=anime[id]
+ const hero=el('div',null,'hero')
+ const backdrop=picture(item?.backdrop,'w780')
+ if(backdrop)hero.append(mediaImage(backdrop,'backdrop'))
+ const intro=el('div',null,'intro'),copy=el('div',null,'copy')
+ const poster=picture(item?.poster)||a?.poster
+ if(poster)intro.append(mediaImage(poster,'cover'))
+ const heading=item?.title||name(row)
+ copy.append(el('div',[a?'Anime':null,label(id),item?.date?.slice(0,4)||a?.year,runtime(item?.runtime),item?.episodes?item.episodes+' episodes':null].filter(Boolean).join(' · '),'hint'),localText('h2',heading))
+ const original=item?.original||title
+ if(original&&heading!==original)copy.append(localText('div',original,'hint'))
+ if(rating(item)){
+  const votes=el('div',null,'votes')
+  votes.append(el('b',rating(item)+' / 10'),el('span','TMDB · '+item.votes.toLocaleString()+' votes'))
+  copy.append(votes)
+ }else if(item?.votes===0)copy.append(el('div','No TMDB ratings yet','hint'))
+ intro.append(copy);hero.append(intro)
+ box.replaceChildren(hero)
+ if(item?.genres?.length)box.append(localText('div',item.genres.join('  ·  '),'genres'))
+ if(item?.overview)box.append(localText('p',item.overview,'synopsis'))
+ const facts=el('div',null,'facts')
+ for(const [key,value] of [['Released',item?.date],['Director',item?.directors?.join(', ')],['Created by',item?.creators?.join(', ')],['Cast',item?.cast?.join(', ')]]){
+  if(!value)continue
+  const line=el('div');line.append(el('strong',key),localText('span',value));facts.append(line)
+ }
+ if(item?.trailer&&/^[\w-]{11}$/.test(item.trailer)){
+  const trailer=link('▶  Official trailer ↗','https://www.youtube.com/watch?v='+item.trailer)
+  trailer.className='trailer';facts.append(trailer)
+ }
+ if(item?.seasons?.length)facts.append(guideTMDB(id,item.seasons))
+ return facts
+}
+let detailSeq=0,direct=false
+async function directOpen(kind,imdb){
+ direct=true
+ const h=$('article')
+ h.replaceChildren(el('p','Finding TMDB details…'))
+ if(!dlg.open)dlg.showModal()
+ const seq=++detailSeq
+ try{
+  const item=await metadata('find',{kind,imdb},lang)
+  if(seq===detailSeq&&dlg.open)open([item.id,item.original||item.title])
+ }catch{
+  if(seq===detailSeq&&dlg.open)h.replaceChildren(el('p','No matching details available right now.'),btn('Try again',()=>directOpen(kind,imdb)))
+ }
+}
+function open(row){
+ const [id,title]=row,a=anime[id],article=$('article')
+ const addr=type(id)+'/'+id.slice(1)
+ focused=id;guideSeq++;article.replaceChildren()
+ const box=el('div'),extra=el('div'),buttons=el('div',null,'buttons')
+ const status=el('div','Loading TMDB details…','hint')
+ const renderButtons=()=>{
+  const entry=store[id]
+  const changeTo=state=>{change(id,state?{title:title.slice(0,500),state}:null);renderButtons()}
+  buttons.replaceChildren(btn(entry?'Remove from saved':'+ Save',()=>changeTo(entry?0:1),'primary'),btn(entry?.state===2?'✓ Watched':'Mark watched',()=>changeTo(entry?.state===2?1:2)))
+  buttons.append(btn(lang==='ar'?'English':'العربية',()=>{language(lang==='ar'?'en':'ar');open(row)},'swap'))
+ }
+ renderButtons()
+ const links=el('div',null,'buttons')
+ links.append(link('TMDB details ↗','https://www.themoviedb.org/'+addr),link('Open on Afterframe ↗','https://www.afterframe.my/title/'+addr))
+ article.append(box,buttons,status,extra)
+ information(box,row,cardData(id,lang))
+ const refresh=async()=>{
+  const seq=++detailSeq
+  status.replaceChildren(el('span','Loading TMDB details…'))
+  try{
+   const item=await metadata('detail',{id},lang)
+   if(seq!==detailSeq||!dlg.open)return
+   extra.replaceChildren(information(box,row,item))
+   status.replaceChildren()
+  }catch{
+   if(seq===detailSeq)status.replaceChildren(btn('TMDB unavailable · Retry',refresh))
+  }
+ }
+ if(a){
+  const segments=a.parts.filter(p=>p[2])
+  const map=el('details')
+  map.append(el('summary','Anime guide · '+segments.length+' entries'))
+  for(const [season,offset,ref,n] of segments){
+   const l=el('p'),url=ref>0?'https://myanimelist.net/anime/'+ref:'https://anilist.co/anime/'+(-ref)
+   l.append(link((type(id)==='movie'?'Film':season==='a'?'Series':season==='0'?'Specials':'Season '+season)+(n?' · '+n+' episodes':'')+' ↗',url))
+   map.append(l)
+  }
+  if(segments.length)article.append(map)
+ }
+ if(type(id)==='tv'){
+  const guide=el('section',null,'guide')
+  article.append(guide)
+  guide.append(btn('Find episode guide on TVmaze',()=>lookup(guide,name(row))))
+ }
+ article.append(links,el('p','External listings and availability may vary.','hint'))
+ if(!dlg.open)dlg.showModal()
+ dlg.scrollTop=0
+ refresh()
+}
+
 async function results(query){
  if(mode==='saved')return Object.entries(store).reverse().map(([id,v])=>[id,v.title])
  if(!query){
@@ -111,11 +279,33 @@ async function results(query){
  return rows
 }
 async function display(){
+ if(direct)return
  const seq=++generation,term=normal(q.value),start=page*pageSize
  document.querySelectorAll('[data-k]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.k===mode)))
  $('#retry').hidden=true;$('#prev').disabled=$('#next').disabled=true
  $('#list').replaceChildren();$('#page').textContent=''
  $('#status').textContent='Loading…'
+ const discover=mode==='tv'||mode==='movie'
+ $('#sort').hidden=!discover
+ const searching=term.length>=2&&!/^\d+$/.test(term)
+ for(const opt of $('#sort').options)opt.hidden=searching?!['search','index'].includes(opt.value):['search','index'].includes(opt.value)
+ if(searching&&!['search','index'].includes(sort))sort='search'
+ if(!searching&&['search','index'].includes(sort))sort='popular'
+ $('#sort').value=sort
+ let offline=false
+ if(discover&&sort!=='popular'&&sort!=='index'&&(searching||!term)){
+  try{
+   const result=await metadata(sort,{kind:mode,page:page+1,...(searching?{query:q.value.trim()}:{})},lang)
+   if(seq!==generation)return
+   if(result.items.length){
+    showCards(result.items.map(x=>[x.id,x.original||x.title]),seq)
+    $('#status').textContent=sort==='search'?'TMDB matches':sort==='top'?'Top rated':'Trending this week'
+    $('#page').textContent='Page '+(page+1)+' of '+result.pages
+    $('#prev').disabled=!page;$('#next').disabled=page+1>=result.pages
+    return
+   }
+  }catch{if(seq!==generation)return;offline=true}
+ }
  if(!meta&&mode!=='saved'){if(!$('#updated').textContent&&$('#summary').textContent.startsWith('Unavailable'))problem();return}
  try{
   const list=await results(term)
@@ -143,9 +333,10 @@ async function display(){
    total=hits.length;visible=hits.slice(start,start+pageSize)
   }else{visible=list;total=meta.counts[mode]}
   if(start>=total&&page>0){page=0;return display()}
-  $('#list').replaceChildren(...visible.map(card))
+  showCards(visible,seq)
   $('#status').textContent=total?(term?total.toLocaleString()+' matches':mode==='saved'?total+' saved':'Popular '+modes[mode]):mode==='saved'?'No saved titles here yet.':'No match. Try the original title or a TMDB ID.'
   $('#page').textContent=total?(start+1).toLocaleString()+'–'+(start+visible.length).toLocaleString()+' of '+total.toLocaleString():''
+  if(offline)$('#status').textContent='Showing the original index · TMDB unavailable'
   $('#prev').disabled=!page;$('#next').disabled=start+pageSize>=total
  }catch{if(seq===generation)problem()}
 }
@@ -165,38 +356,6 @@ async function init(){
   $('#updated').textContent='Updated '+dd+'/'+mm+'/'+yyyy
   display()
  }catch{problem()}
-}
-function open(row){
- const [id,title]=row,a=anime[id],entry=store[id],article=$('article')
- const addr=type(id)+'/'+id.slice(1)
- focused=id;guideSeq++;article.replaceChildren()
- if(a?.poster){const img=el('img',null,'cover');img.alt='';img.src=a.poster;img.onerror=()=>img.remove();article.append(img)}
- article.append(el('div',[label(id),a?.year,'TMDB #'+id.slice(1)].filter(Boolean).join(' · '),'hint'),el('h2',name(row)))
- if(title!==name(row))article.append(el('p',title,'hint'))
- const buttons=el('div',null,'buttons')
- function update(state){change(id,state?{title:title.slice(0,500),state}:null);open(row)}
- buttons.append(btn(entry?'Remove from saved':'+ Save',()=>update(entry?0:1),'primary'),btn(entry?.state===2?'✓ Watched':'Mark watched',()=>update(entry?.state===2?1:2)))
- const links=el('div',null,'buttons')
- links.append(link('TMDB details ↗','https://www.themoviedb.org/'+addr),link('Open on Afterframe ↗','https://www.afterframe.my/title/'+addr))
- article.append(buttons,links,el('p','External listings and availability may vary.','hint'))
- if(a){
-  const segments=a.parts.filter(p=>p[2])
-  const map=el('details')
-  map.append(el('summary','Anime guide · '+segments.length+' entries'))
-  for(const [season,offset,ref,n] of segments){
-   const l=el('p'),url=ref>0?'https://myanimelist.net/anime/'+ref:'https://anilist.co/anime/'+(-ref)
-   l.append(link((type(id)==='movie'?'Film':season==='a'?'Series':season==='0'?'Specials':'Season '+season)+(n?' · '+n+' episodes':'')+' ↗',url))
-   map.append(l)
-  }
-  if(segments.length)article.append(map)
- }
- if(type(id)==='tv'){
-  const guide=el('section',null,'guide')
-  article.append(guide)
-  guide.append(btn('Find episode guide on TVmaze',()=>lookup(guide,name(row))))
- }
- if(!dlg.open)dlg.showModal()
- dlg.scrollTop=0
 }
 async function lookup(box,title){
  const seq=++guideSeq
@@ -241,5 +400,6 @@ document.querySelectorAll('[data-k]').forEach(b=>b.onclick=()=>{mode=b.dataset.k
 if(frame||app)send({action:'ready'})
 else location.replace('/?catalog=movie')
 init()
-document.addEventListener('visibilitychange',()=>{if(!document.hidden&&meta&&current()!==new Date().toISOString().slice(0,10).replace(/(\d+)-(\d+)-(\d+)/,'$2_$3_$1'))init()})
+setInterval(()=>{if(!document.hidden&&!dlg.open)init()},3600000)
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&meta&&!dlg.open)display()})
 

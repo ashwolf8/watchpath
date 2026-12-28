@@ -1,0 +1,57 @@
+// Only the project's public client identifier is used here. TMDB auth is server-side.
+const endpoint='https://apyhjqyeltqkddwlwyfg.supabase.co/functions/v1/watchpath-metadata'
+const apikey='sb_publishable_S2f52nRIijmElyHEtIivNg_rPWYcDXR'
+const cache=new Map(),requests=new Map(),cards=new Map()
+const ttl=30*60*1000
+export const picture=(path,width='w342')=>/^\/[\w-]+\.(jpg|png|webp)$/.test(path)?'https://image.tmdb.org/t/p/'+width+path:''
+export const rating=m=>m?.votes>0&&m.rating>0?'★ '+m.rating.toFixed(1):''
+export const runtime=n=>n>0?[n>=60?Math.floor(n/60)+'h':'',n%60?n%60+'m':''].filter(Boolean).join(' '):''
+function remember(map,key,data,max){
+ if(map.size>=max)map.delete(map.keys().next().value)
+ map.set(key,{data,expires:Date.now()+ttl})
+}
+function cacheLookup(map,key){
+ const hit=map.get(key)
+ return hit?.expires>Date.now()?hit.data:null
+}
+export const cardData=(id,lang)=>cacheLookup(cards,lang+id)
+export async function metadata(op,args,lang){
+ const query=new URLSearchParams({op,...args,lang}).toString()
+ const hit=cacheLookup(cache,query)
+ if(hit)return hit
+ if(requests.has(query))return requests.get(query)
+ const task=(async()=>{
+  const res=await fetch(endpoint+'?'+query,{headers:{apikey},credentials:'omit',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(15000)})
+  if(!res.ok)throw Error(String(res.status))
+  const data=await res.json()
+  if(!data||data.error)throw Error('Unavailable')
+  if(op!=='cards')remember(cache,query,data,70)
+  for(const item of data.items||[data]){
+   if(/^[mt][1-9]\d{0,8}$/.test(item.id))remember(cards,lang+item.id,item,240)
+  }
+  return data
+ })().finally(()=>requests.delete(query))
+ requests.set(query,task)
+ return task
+}
+// Keep the visible titles responsive without queuing lookups for discarded searches.
+let nextBatch=0
+const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms))
+export async function hydrate(rows,lang,active,paint){
+ const ids=rows.map(r=>r[0]).filter(id=>!cardData(id,lang))
+ for(let i=0;i<ids.length&&active();i+=6){
+  const part=ids.slice(i,i+6)
+  const start=Math.max(nextBatch,Date.now())
+  nextBatch=start+315
+  if(start>Date.now())await wait(start-Date.now())
+  if(!active())break
+  try{
+   const data=await metadata('cards',{ids:part.join(',')},lang)
+   if(active())for(const item of data.items)paint(item)
+  }catch(e){
+   if(e.message==='429')await wait(1400)
+   if(!['404','429'].includes(e.message))break
+  }
+ }
+}
+

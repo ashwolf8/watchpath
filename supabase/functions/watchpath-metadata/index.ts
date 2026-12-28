@@ -1,0 +1,110 @@
+// Public read-only catalog. No account data, client-controlled destinations or credentials in responses.
+const origin='https://getwatchpath.com'
+const cors={'Access-Control-Allow-Origin':origin,'Access-Control-Allow-Headers':'apikey,content-type','Access-Control-Allow-Methods':'GET, OPTIONS','Access-Control-Max-Age':'86400','Vary':'Origin'}
+const reply=(body:unknown,status=200,seconds=0)=>Response.json(body,{status,headers:{...cors,'Cache-Control':seconds?'private, max-age='+seconds:'no-store'}})
+const cache=new Map<string,{until:number,value:any}>()
+const pending=new Map<string,Promise<any>>()
+const recent:number[]=[]
+let pause=0
+const token=(Deno.env.get('TMDB_READ_TOKEN')||'').trim().replace(/^Bearer\s+/i,'')
+const published=Object.values(JSON.parse(Deno.env.get('SUPABASE_PUBLISHABLE_KEYS')||'{}'))
+const valid=/^[mt][1-9]\d{0,8}$/
+function type(id:string){return id[0]==='m'?'movie':'tv'}
+function addr(id:string){return type(id)+'/'+id.slice(1)}
+function get(path:string,lang:string,params:Record<string,string>={}):Promise<any>{
+ const url='https://api.themoviedb.org/3/'+path+'?'+new URLSearchParams({language:lang,...params})
+ const hit=cache.get(url)
+ if(hit&&hit.until>Date.now())return Promise.resolve(hit.value)
+ if(pending.has(url))return pending.get(url)!
+ const call=(async()=>{
+  const now=Date.now()
+  while(recent.length&&recent[0]<now-1000)recent.shift()
+  if(now<pause||recent.length>=28||pending.size>=20)throw 429
+  recent.push(now)
+  const r=await fetch(url,{headers:{Authorization:'Bearer '+token,Accept:'application/json'},redirect:'error',signal:AbortSignal.timeout(9000)})
+  if(r.status===429)pause=Date.now()+1000*Math.min(60,Number(r.headers.get('Retry-After'))||5)
+  if(!r.ok){await r.body?.cancel();throw r.status}
+  const obj=await r.json()
+  if(obj.adult===true)throw 404
+  if(cache.size>=90)cache.delete(cache.keys().next().value!)
+  if(!params.query&&Number(r.headers.get('content-length')||0)<500000)cache.set(url,{value:obj,until:Date.now()+900000})
+  return obj
+ })().finally(()=>pending.delete(url))
+ pending.set(url,call)
+ return call
+}
+function basic(d:any,kind:string){
+ return {id:kind[0]+d.id,title:d.title||d.name||d.original_title||d.original_name,original:d.original_title||d.original_name,
+ date:d.release_date||d.first_air_date,poster:d.poster_path,backdrop:d.backdrop_path,
+ rating:d.vote_average,votes:d.vote_count,overview:d.overview||''}
+}
+async function info(id:string,lang:string,full=false){
+ const d=await get(addr(id),lang,full?{append_to_response:'credits,videos',include_video_language:'ar,en,null'}:{})
+ let meta=basic(d,type(id))
+ if(meta.id!==id)throw 404
+ if(!full)return meta
+ if(!meta.overview&&lang==='ar-SA'){
+  const en=await get(addr(id),'en-US').catch(()=>null)
+  if(en?.overview)meta.overview=en.overview
+ }
+ const trailers=(d.videos?.results||[]).filter((v:any)=>v.site==='YouTube'&&v.official&&v.type==='Trailer'&&/^[\w-]{11}$/.test(v.key))
+ return {...meta,runtime:d.runtime||d.episode_run_time?.[0],genres:d.genres?.map((g:any)=>g.name),
+  cast:d.credits?.cast?.slice(0,8).map((p:any)=>p.name),
+  directors:d.credits?.crew?.filter((p:any)=>p.job==='Director').map((p:any)=>p.name).slice(0,5),
+  creators:d.created_by?.map((p:any)=>p.name),trailer:(trailers.find((v:any)=>v.iso_639_1===lang.slice(0,2))||trailers[0])?.key,
+  seasons:d.seasons?.map((s:any)=>[s.season_number,s.name,s.episode_count,s.air_date]),episodes:d.number_of_episodes}
+}
+Deno.serve(async req=>{
+ const from=req.headers.get('Origin')
+ if(from&&from!==origin)return reply({error:'origin'},403)
+ if(req.method==='OPTIONS')return new Response(null,{status:204,headers:cors})
+ if(req.method!=='GET')return reply({error:'method'},405)
+ const key=req.headers.get('apikey')
+ if(!key?.startsWith('sb_publishable_')||!published.includes(key))return reply({error:'app_key'},401)
+ if(!token)return reply({error:'not_configured'},503)
+ const q=new URL(req.url).searchParams,arg=(s:string)=>q.get(s)||''
+ const id=arg('id'),lang=arg('lang')==='ar'?'ar-SA':'en-US',kind=arg('kind')
+ try{
+  if(arg('op')==='detail'&&valid.test(id))return reply(await info(id,lang,true),200,3600)
+  if(arg('op')==='cards'){
+   const ids=[...new Set(arg('ids').split(','))]
+   if(ids.length<=6&&ids.every(i=>valid.test(i))){
+    const result=await Promise.allSettled(ids.map(i=>info(i,lang)))
+    const items=result.flatMap(r=>r.status==='fulfilled'?[r.value]:[])
+    if(!items.length)throw (result[0] as PromiseRejectedResult).reason
+    return reply({items},200,items.length===ids.length?3600:0)
+   }
+  }
+  if(arg('op')==='season'&&valid.test(id)&&id[0]==='t'&&/^\d{1,4}$/.test(arg('season'))){
+   const s=await get(addr(id)+'/season/'+arg('season'),lang)
+   return reply({episodes:s.episodes.map((e:any)=>[e.episode_number,e.name,e.air_date,e.runtime,e.overview?.slice(0,800)])},200,1200)
+  }
+  if(kind==='movie'||kind==='tv'){
+   if(arg('op')==='find'&&/^tt\d{5,10}$/.test(arg('imdb'))){
+    const d=await get('find/'+arg('imdb'),lang,{external_source:'imdb_id'})
+    const item=d[kind+'_results']?.find((a:any)=>!a.adult)
+    if(!item)throw 404
+    return reply(basic(item,kind),200,3600)
+   }
+   const route=arg('op'),p=arg('page')||'1'
+   if(/^[1-9]\d{0,2}$/.test(p)&&Number(p)<=500){
+    const params:Record<string,string>={page:p}
+    let path=''
+    if(route==='search'&&arg('query').trim()&&arg('query').length<=120){
+     params.query=arg('query').trim();params.include_adult='false';path='search/'+kind
+    }
+    if(route==='trending')path='trending/'+kind+'/week'
+    if(route==='top')path=kind+'/top_rated'
+    if(path){
+     const data=await get(path,lang,params)
+     return reply({items:data.results.filter((a:any)=>!a.adult).map((a:any)=>basic(a,kind)),pages:Math.min(data.total_pages,500)},200,route==='search'?0:1200)
+    }
+   }
+  }
+  return reply({error:'invalid_request'},400)
+ }catch(e){
+  const status=e===429?429:e===404?404:502
+  return reply({error:e===401||e===403?'upstream_auth':status===429?'busy':status===404?'missing':'unavailable'},status)
+ }
+})
+

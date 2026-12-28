@@ -103,7 +103,7 @@ static NSString *readFile(NSString *n,NSString *type){
  [self loadCatalog];
 }
 - (void)loadCatalog {
- [self.web loadRequest:[NSURLRequest requestWithURL:[NSURL URLWithString:@"https://getwatchpath.com/catalog/?v=350"] cachePolicy:NSURLRequestReloadIgnoringLocalCacheData timeoutInterval:25]];
+ [self.web loadRequest:[NSURLRequest requestWithURL:[NSURL URLWithString:@"https://getwatchpath.com/catalog/?v=360"] cachePolicy:NSURLRequestReloadIgnoringLocalCacheData timeoutInterval:25]];
 }
 - (void)closeCatalog {
  [self.web.configuration.userContentController removeScriptMessageHandlerForName:@"catalog"];
@@ -117,7 +117,7 @@ static NSString *readFile(NSString *n,NSString *type){
  BOOL https=[u.scheme isEqualToString:@"https"];
  BOOL local=https&&[u.host isEqualToString:@"getwatchpath.com"]&&!u.port&&[u.path hasPrefix:@"/catalog"];
  if(https&&a.navigationType==WKNavigationTypeLinkActivated&&(!local||!a.targetFrame)){
-  NSSet *domains=[NSSet setWithArray:@[@"www.themoviedb.org",@"www.afterframe.my",@"developer.themoviedb.org",@"www.tvmaze.com",@"myanimelist.net",@"anilist.co",@"opendatacommons.org",@"getwatchpath.com"]];
+  NSSet *domains=[NSSet setWithArray:@[@"www.youtube.com",@"www.themoviedb.org",@"www.afterframe.my",@"developer.themoviedb.org",@"www.tvmaze.com",@"myanimelist.net",@"anilist.co",@"opendatacommons.org",@"getwatchpath.com"]];
   if(u.host&&[domains containsObject:u.host])[[UIApplication sharedApplication] openURL:u options:@{} completionHandler:nil];
   answer(WKNavigationActionPolicyCancel);return;
  }
@@ -333,9 +333,9 @@ static NSString *readFile(NSString *n,NSString *type){
  if(t==-4){[self stopAuth];return;}
  if(t<0){[js[@"tab"] callWithArguments:@[@(-1-t)]];[self draw:1];return;}
  NSString *a=[[js[@"act"] callWithArguments:@[@(t)]] toString];
- if([a isEqualToString:@"catalog"]||[a isEqualToString:@"catalog-saved"]){
+ if([a isEqualToString:@"catalog"]||[a isEqualToString:@"catalog-saved"]||[a hasPrefix:@"catalog:"]){
   WPCatalog *vc=[WPCatalog new];
-  NSString *kind=[a isEqualToString:@"catalog"]?@"movie":@"saved";
+  NSString *kind=[a hasPrefix:@"catalog:"]?[a substringFromIndex:8]:([a isEqualToString:@"catalog"]?@"movie":@"saved");
   vc.initial=[[js[@"catalogState"] callWithArguments:@[kind]] toString];
   __weak WatchPathController *weakSelf=self;
   __weak WPCatalog *weakCatalog=vc;

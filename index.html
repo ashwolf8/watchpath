@@ -679,13 +679,15 @@ function creditView(g){
 function why(id,target=false){
  const x=target?targetMeta():section==='planner'?pool.find(v=>v.id===id):items.find(v=>v.id===id),m=detailsById[id]
  const guideEntry=guide[id]
+ const imdbID=x.im||guideEntry?.im?.[0]
+ const tmdbLink=/^tt[0-9]{5,10}$/.test(imdbID)?`<button class="line plain" onclick="openCatalog('${x.type==='Series'?'tv':'movie'}:${imdbID}')">TMDB · Details &amp; ratings ›</button>`:''
  const specs=[x.upcoming?x.release:year(x),x.type,totals[id]?totals[id]+' episodes':'',x.upcoming?'':viewing(x)?.text||(duration(x)==='TBD'||(x.im&&x.episodes&&!x.minutes)?'':duration(x)),m.rating?'US '+m.rating:''].filter(Boolean).join(' · ')
  const video=m.video?`<a class=trailer href="https://www.youtube.com/watch?v=${m.video}" target="_blank" rel="noopener noreferrer">${icon('next')} Watch ${m.preview?'preview':'trailer'} ›</a>`:'<small>No trailer linked</small>'
  const meta=`<div class="overview ${posters[id]?'':'noart'}">${posters[id]?art(x):''}<div><div class="cap">${target?'Target movie':section==='planner'?relLabel(x.relevance):'Collection'}</div><div>${specs}</div><small>${m.genre||''}</small><span id="wp-media">${video}</span></div></div>
  ${m.story?`<p>${m.story}</p>`:''}
  <div class=people>${m.director?`<div><b>Director</b> ${m.director}</div>`:''}${m.cast?`<div><b>Cast</b> ${m.cast}</div>`:''}</div>
  <div class=scores>${scoreView(x,m,guideEntry)}
- <div id=ratingArea>${stars(id)}</div></div>
+ ${tmdbLink}<div id=ratingArea>${stars(id)}</div></div>
  ${creditView(guideEntry)}`
  const actions=target||x.upcoming?'':`${x.im?'':`<details class=why><summary>Why watch this?</summary><p>${x.priorityReason||x.note||'Part of the selected watch path.'}</p><small>${x.confidenceLabel?x.confidenceLabel+' · '+x.confidenceReason:''}</small></details>`}<button id=whole class=primary onclick="$('modal').close();toggle('${id}')">${watched.has(id)?'Mark unwatched':totals[id]?'Mark all episodes watched':'Mark as watched'}</button><div id=skipArea>${skipBtn(x)}</div>`
  openBox(displayTitle(x.title),`<div class=film><div id=episodeGrid>${target||x.upcoming?'':episodeGrid(x)}</div>${meta}${actions}</div>`)
@@ -790,7 +792,7 @@ function positionPanel(value){
  deviceStore.setItem('watchpath-panel-position',value)
 }
 positionPanel(deviceStore.getItem('watchpath-panel-position')||'static')
-</script><script src="progress.js?v=350"></script><script src="ios/Resources/Library.js?v=340"></script><script src="ios/Resources/Releases.js?v=340"></script><script src="hub.js?v=350"></script><script>
+</script><script src="progress.js?v=350"></script><script src="ios/Resources/Library.js?v=340"></script><script src="ios/Resources/Releases.js?v=340"></script><script src="hub.js?v=360"></script><script>
 populateTargets();draw();startReleases();
 // Keep the account entry point available even if sync is offline.
 if(accountId&&typeof beginSync==='function'){
