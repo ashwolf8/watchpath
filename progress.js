@@ -41,7 +41,15 @@ function savePlayback(id,episode,seconds,flush,length){
 }
 function restorePlayback(records){
  let changed=false
+ const favorites=JSON.parse(deviceStore.getItem('wp:catalog')||'{}')
+ let updatedCatalog=false
  for(const [k,row] of Object.entries(records)){
+  if(/^p:catalog:[mt][1-9]\d{0,9}$/.test(k)&&typeof row[2]==='string'&&row[2].length<=3200){
+   const id=k.slice(10)
+   if(row[2])favorites[id]=row[2];else delete favorites[id]
+   updatedCatalog=true
+   continue
+  }
   if(!/^p:(auto|follow:[a-z0-9-]+|(?:resume|played|length):[a-z0-9-]+:\d+|last:[a-z0-9-]+)$/.test(k))continue
   const value=row[2],local='w'+k
   if(!Number.isSafeInteger(value)||value<0||value>=(k.startsWith("p:played:")?8640000000000000:86400))continue
@@ -50,6 +58,7 @@ function restorePlayback(records){
    changed=true
   }
  }
+ if(updatedCatalog)deviceStore.setItem('wp:catalog',JSON.stringify(favorites))
  if(changed){
   window.dispatchEvent(new Event('wp-position'))
   if(typeof draw==='function'&&!$('modal').open&&!$('options').open)draw()

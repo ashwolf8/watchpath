@@ -55,3 +55,8 @@ assert.equal(scan({season:1,base:0},[ep(1,now-1),ep(2,now+1)],now)[0][1],1)
 assert.throws(()=>scan({season:1,base:0},[ep(2,now-1)],now))
 assert.equal(run("isScheduled('blade')"),true)
 console.log('Validated web/iOS parity, all collections, episode growth, sync keys, future dates and malformed input.')
+
+assert.equal(run(`catalogWrite('m5801',JSON.stringify({title:'Film',state:1}))`),true)
+assert(JSON.parse(run(`catalogState('saved')`)).saved.m5801)
+assert.equal(run(`catalogWrite('p:target','')`),false)
+assert.equal(run(`catalogWrite('m5801','')`),true)

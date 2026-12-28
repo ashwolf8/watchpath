@@ -77,3 +77,12 @@ WatchPath 3.4 includes a local catalog for offline use. Both clients check the s
 - Known movie dates roll over at midnight UTC. Undated and year-only releases require confirmation. A release date does not guarantee playback availability.
 - Each approved series has a mapping in ios/Resources/Releases.js. Automatic season creation is limited to straightforward, matching numbering with an existing collection. Review split seasons, specials, custom anime numbering and new titles before adding them. Check dates again when distributors announce delays.
 - Run `node scripts/test.mjs` from the repository root using Node 22 or newer. The live updater runs with `node scripts/releases.mjs` and writes episodes.json. A local previous.json can be supplied for continuity.
+
+## Full catalog in WatchPath 3.5
+The website and iOS app open the same online catalog. Personal bookmarks use p:catalog: plus the TMDB type and ID in the existing per-user sync store. They are separate from curated path progress. TVmaze show matches require a user choice.
+
+The Pages workflow rebuilds at 09:17 UTC and on pushes to main. It obtains the current public non-adult TMDB movie and series ID files, matches the open Afterframe anime index, and attaches names from the Anime Offline Database. Only a tested build gets deployed. The website holds the current search cache. Generated files are excluded from repository history. The existing independent TVmaze feed remains scheduled for 16:23 UTC.
+
+Run node scripts/test.mjs and node scripts/site.mjs with Node 22 or newer in a fresh checkout. The latter downloads the public feeds and writes _site. Deploy the contents of _site as a unit. For a retry run WatchPath catalog and website in GitHub Actions. Check the build logs for counts. TMDB exports contain original titles, not full poster and localization metadata. Coverage is broader than a single provider and listing a title does not establish playback availability.
+
+Sources include [TMDB daily IDs](https://developer.themoviedb.org/docs/daily-id-exports), [Afterframe credits](https://www.afterframe.my/anime-data.txt) and [Anime Offline Database](https://github.com/cedya77/anime-offline-database). Adapted anime mappings are published at /catalog/data/anime.json under ODbL 1.0 and DbCL 1.0. This product uses the TMDB API but is not endorsed or certified by TMDB.

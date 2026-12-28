@@ -341,6 +341,7 @@ function libraryUI(){
   grid(byTimeline?collectionTimeline(g):g.list)
  }else if(screen==='Explore'){
   head('Explore collections')
+  line('Full catalog   ·   Movies, TV & anime   ›',()=> 'catalog','lime')
   line(browseTerm||'Search collections and titles',()=> 'search')
   if(browseTerm)line('Clear search',()=>input(''),'link')
   for(const names of [browseCategories.slice(0,3),browseCategories.slice(3)]){
@@ -369,6 +370,8 @@ function libraryUI(){
    label(F[target().id].title,16,y,343,55,21);y+=58;pathButton()
   }
   head('My Library')
+  line('Browse full catalog   ›',()=> 'catalog','lime')
+  line('Saved catalog titles   ›',()=> 'catalog-saved','link')
   if(!mine.length)para('Add a collection from Explore to get started.')
   mine.forEach(shelf)
   line('Explore all collections  ›',()=>go('Explore'),'link')
@@ -389,3 +392,17 @@ function updateCatalog(text){
  return changed?2:rev!==feedRevision?1:0
 }
 function refreshDates(){return datedReleases(db.films)}
+function catalogState(kind){
+ const saved={}
+ for(const [key,value] of Object.entries(state)){
+  if(/^p:catalog:[mt][1-9]\d{0,9}$/.test(key)&&typeof value==='string'&&value.length<=3200&&value)saved[key.slice(10)]=value
+ }
+ return JSON.stringify({kind,saved})
+}
+function catalogWrite(id,value){
+ if(!/^[mt][1-9]\d{0,9}$/.test(id)||typeof value!=='string'||value.length>3200)return false
+ if(value){
+  try{const r=JSON.parse(value);if(typeof r.title!=='string'||r.title.length>500||![1,2].includes(r.state))return false}catch{return false}
+ }
+ set('p:catalog:'+id,value);return true
+}

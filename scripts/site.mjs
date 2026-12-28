@@ -1,0 +1,34 @@
+import {mkdirSync,cpSync,writeFileSync} from 'node:fs'
+import {execFileSync} from 'node:child_process'
+import {setTimeout as delay} from 'node:timers/promises'
+import {gunzipSync} from 'node:zlib'
+const dst='_site',source='_upstream'
+for(const p of [dst,source,dst+'/ios/Resources'])mkdirSync(p,{recursive:true})
+for(const file of ['index.html','CNAME','account.html','account.js','cloud.js','hub.js','player.js','progress.js','watch.css','tmdb.svg','catalog','ios/Resources/Library.js','ios/Resources/Releases.js'])cpSync(file,dst+'/'+file,{recursive:true})
+async function get(url,check){
+ for(let n=1;n<=3;n++){
+  try{
+   const r=await fetch(url,{signal:AbortSignal.timeout(100000),headers:{'User-Agent':'WatchPath library (getwatchpath.com)'}})
+   if(!r.ok)throw Error(url+' HTTP '+r.status)
+   const body=Buffer.from(await r.arrayBuffer())
+   if(!check(body))throw Error('Incomplete '+url)
+   return body
+  }catch(e){if(n===3)throw e;await delay(n*4000)}
+ }
+}
+const now=new Date()
+if(now.getUTCHours()<8)now.setUTCDate(now.getUTCDate()-1)
+const date=now.toISOString().slice(0,10).split('-')
+const stamp=[date[1],date[2],date[0]].join('_')
+for(const kind of ['movie','tv_series']){
+ const file=kind+'_ids_'+stamp+'.json.gz'
+ const b=await get('https://files.tmdb.org/p/exports/'+file,b=>gunzipSync(b).length>10000000)
+ writeFileSync(source+'/'+file,b)
+}
+const license=await get('https://www.afterframe.my/anime-data.txt',b=>b.includes('Open Database License 1.0'))
+writeFileSync(dst+'/catalog/credits.txt',license)
+writeFileSync(source+'/anime-index.json',await get('https://www.afterframe.my/anime-index.json',b=>b.length>100000&&JSON.parse(b).credit.includes('ODbL')))
+writeFileSync(source+'/anime.jsonl',await get('https://github.com/cedya77/anime-offline-database/releases/latest/download/anime-offline-database.jsonl',b=>b.length>30000000))
+execFileSync(process.execPath,['--max-old-space-size=4608','scripts/catalog.mjs',source],{stdio:'inherit'})
+execFileSync(process.execPath,['scripts/catalog-test.mjs',dst+'/catalog/data'],{stdio:'inherit'})
+

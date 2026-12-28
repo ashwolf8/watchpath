@@ -1,0 +1,24 @@
+import {readFileSync} from 'node:fs'
+import {join} from 'node:path'
+import assert from 'node:assert/strict'
+import {words,rank,bucket,normal} from '../catalog/search.mjs'
+const read=n=>JSON.parse(readFileSync(join(process.argv[2],n+'.json'),'utf8'))
+const m=read('manifest'),a=read('anime')
+for(const [kind,total] of Object.entries(m.counts)){
+ const first=read(kind+'-0'),last=read(kind+'-'+Math.floor((total-1)/m.size))
+ assert.equal(first.length,m.size)
+ assert.equal(last.length,(total-1)%m.size+1)
+ for(const [id,title] of [...first.slice(0,5),...last.slice(-5)]){
+  assert(read('id-'+(Number(id.slice(1))%256)).some(r=>r[0]===id&&r[1]===title))
+  if(kind==='anime')assert(a[id])
+ }
+}
+for(const [id,title] of [['m5801','পথের পাঁচালী'],['t1399','Game of Thrones'],['m1003596','Avengers: Doomsday']]){
+ const key=words(title).map(bucket).sort((a,b)=>m.shards[a]-m.shards[b])[0]
+ assert(read('s'+key).some(r=>r[0]===id&&rank(r[1],normal(title))<4),id)
+}
+assert.equal(a.t37854.title,'One Piece')
+assert.equal(rank('Spider-Man','spider man'),0)
+assert.equal(rank('Eşref Tek','esref'),1)
+console.log('Passed catalog searches, ID matches, pagination, aliases and anime guides.')
+

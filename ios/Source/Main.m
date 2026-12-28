@@ -79,6 +79,62 @@ static NSString *readFile(NSString *n,NSString *type){
 }
 @end
 
+// Shared online catalog. Only a typed bookmark event can reach the native state.
+@interface WPCatalog : UIViewController <WKScriptMessageHandler,WKNavigationDelegate>
+@property(nonatomic,strong) WKWebView *web;
+@property(nonatomic,copy) NSString *initial;
+@property(nonatomic,copy) void (^store)(NSString *,NSString *);
+@end
+@implementation WPCatalog
+- (void)viewDidLoad {
+ [super viewDidLoad];
+ self.view.backgroundColor=rgb(0x0c0e12);
+ self.navigationItem.title=@"WatchPath";
+ self.navigationItem.leftBarButtonItem=[[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemDone target:self action:@selector(closeCatalog)];
+ self.navigationItem.rightBarButtonItem=[[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemRefresh target:self action:@selector(loadCatalog)];
+ WKWebViewConfiguration *cfg=[WKWebViewConfiguration new];
+ cfg.websiteDataStore=WKWebsiteDataStore.nonPersistentDataStore;
+ [cfg.userContentController addScriptMessageHandler:self name:@"catalog"];
+ self.web=[[WKWebView alloc] initWithFrame:self.view.bounds configuration:cfg];
+ self.web.autoresizingMask=UIViewAutoresizingFlexibleWidth|UIViewAutoresizingFlexibleHeight;
+ self.web.navigationDelegate=self;
+ self.web.opaque=NO;
+ [self.view addSubview:self.web];
+ [self loadCatalog];
+}
+- (void)loadCatalog {
+ [self.web loadRequest:[NSURLRequest requestWithURL:[NSURL URLWithString:@"https://getwatchpath.com/catalog/?v=350"] cachePolicy:NSURLRequestReloadIgnoringLocalCacheData timeoutInterval:25]];
+}
+- (void)closeCatalog {
+ [self.web.configuration.userContentController removeScriptMessageHandlerForName:@"catalog"];
+ [self.web stopLoading];[self dismissViewControllerAnimated:YES completion:nil];
+}
+- (void)webView:(WKWebView*)w didFailProvisionalNavigation:(WKNavigation*)nav withError:(NSError*)error {
+ if(error.code!=NSURLErrorCancelled)self.navigationItem.title=@"Offline · Tap refresh";
+}
+- (void)webView:(WKWebView*)w decidePolicyForNavigationAction:(WKNavigationAction*)a decisionHandler:(void (^)(WKNavigationActionPolicy))answer {
+ NSURL *u=a.request.URL;
+ BOOL https=[u.scheme isEqualToString:@"https"];
+ BOOL local=https&&[u.host isEqualToString:@"getwatchpath.com"]&&!u.port&&[u.path hasPrefix:@"/catalog"];
+ if(https&&a.navigationType==WKNavigationTypeLinkActivated&&(!local||!a.targetFrame)){
+  NSSet *domains=[NSSet setWithArray:@[@"www.themoviedb.org",@"www.afterframe.my",@"developer.themoviedb.org",@"www.tvmaze.com",@"myanimelist.net",@"anilist.co",@"opendatacommons.org",@"getwatchpath.com"]];
+  if(u.host&&[domains containsObject:u.host])[[UIApplication sharedApplication] openURL:u options:@{} completionHandler:nil];
+  answer(WKNavigationActionPolicyCancel);return;
+ }
+ answer(local&&a.targetFrame.isMainFrame?WKNavigationActionPolicyAllow:WKNavigationActionPolicyCancel);
+}
+- (void)userContentController:(WKUserContentController*)c didReceiveScriptMessage:(WKScriptMessage*)m {
+ if(m.webView!=self.web||!m.frameInfo.mainFrame||![m.frameInfo.securityOrigin.host isEqualToString:@"getwatchpath.com"]||![m.body isKindOfClass:NSString.class]||[m.body length]>5000)return;
+ NSDictionary *msg=[NSJSONSerialization JSONObjectWithData:[m.body dataUsingEncoding:NSUTF8StringEncoding] options:0 error:nil];
+ if(![msg isKindOfClass:NSDictionary.class]||![msg[@"action"] isKindOfClass:NSString.class])return;
+ if([msg[@"action"] isEqualToString:@"exit"])[self closeCatalog];
+ else if([msg[@"action"] isEqualToString:@"ready"]){
+  self.navigationItem.title=@"WatchPath";
+  [self.web callAsyncJavaScript:@"window.receiveCatalog(JSON.parse(initial))" arguments:@{@"initial":self.initial} inFrame:nil inContentWorld:WKContentWorld.pageWorld completionHandler:nil];
+ }else if([msg[@"action"] isEqualToString:@"save"]&&[msg[@"id"] isKindOfClass:NSString.class]&&[msg[@"value"] isKindOfClass:NSString.class]&&self.store)self.store(msg[@"id"],msg[@"value"]);
+}
+@end
+
 @interface WatchPathController : UIViewController <WKNavigationDelegate,ASWebAuthenticationPresentationContextProviding>
 @end
 @implementation WatchPathController {
@@ -277,6 +333,25 @@ static NSString *readFile(NSString *n,NSString *type){
  if(t==-4){[self stopAuth];return;}
  if(t<0){[js[@"tab"] callWithArguments:@[@(-1-t)]];[self draw:1];return;}
  NSString *a=[[js[@"act"] callWithArguments:@[@(t)]] toString];
+ if([a isEqualToString:@"catalog"]||[a isEqualToString:@"catalog-saved"]){
+  WPCatalog *vc=[WPCatalog new];
+  NSString *kind=[a isEqualToString:@"catalog"]?@"movie":@"saved";
+  vc.initial=[[js[@"catalogState"] callWithArguments:@[kind]] toString];
+  __weak WatchPathController *weakSelf=self;
+  __weak WPCatalog *weakCatalog=vc;
+  vc.store=^(NSString *key,NSString *value){
+   WatchPathController *c=weakSelf;
+   if(!c)return;
+   if([[c->js[@"catalogWrite"] callWithArguments:@[key,value]] toBool]){
+    weakCatalog.initial=[[c->js[@"catalogState"] callWithArguments:@[kind]] toString];
+    [c refresh:0];
+   }
+  };
+  UINavigationController *nav=[[UINavigationController alloc] initWithRootViewController:vc];
+  nav.modalPresentationStyle=UIModalPresentationFullScreen;
+  [self presentViewController:nav animated:YES completion:nil];return;
+ }
+
  if([a hasPrefix:@"play:"]){
   NSString *film=[a substringFromIndex:5];
   JSValue *data=[js[@"playback"] callWithArguments:@[film]];

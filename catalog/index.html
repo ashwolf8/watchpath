@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://api.tvmaze.com; img-src 'self' https://cdn.myanimelist.net https://static.tvmaze.com; object-src 'none'; base-uri 'none'; form-action 'none'">
+<title>WatchPath · Full catalog</title><link rel="stylesheet" href="catalog.css?v=350">
+<script type="module" src="catalog.mjs?v=350"></script></head>
+<body>
+<main>
+<header><button id="back">‹ WatchPath</button><span id="updated"></span></header>
+<h1>Full catalog</h1>
+<p id="summary" aria-live="polite">Checking the latest library…</p>
+<nav aria-label="Filter catalog"><button data-k="movie">Movies</button><button data-k="tv">TV shows</button><button data-k="anime">Anime</button><button data-k="saved">Saved</button></nav>
+<label class="search"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2"><circle cx="10" cy="10" r="7"/><path d="M15 15l7 7"/></svg><input type="search" placeholder="Search by original title or TMDB ID" aria-label="Search titles" id="q" maxlength="120" autocomplete="off"></label>
+<div class="bar"><strong id="status" role="status"></strong><button id="retry" hidden>Retry</button></div>
+<section id="list"></section>
+<div class="pager"><button id="prev">← Previous</button><span id="page"></span><button id="next">Next →</button></div>
+<footer><a href="https://www.themoviedb.org/" target="_blank" rel="noopener"><img src="../tmdb.svg" width="112" alt="TMDB"></a>
+<p>This product uses the TMDB API but is not endorsed or certified by TMDB. Listings use original titles and can include upcoming releases.</p>
+<details><summary>Data sources &amp; credits</summary>
+<p><a href="https://developer.themoviedb.org/docs/daily-id-exports" target="_blank" rel="noopener">TMDB daily IDs</a> · <a href="https://www.tvmaze.com/api" target="_blank" rel="noopener">TVmaze episode guides</a> (CC BY-SA 4.0).</p>
+<p>Anime mappings adapted from Afterframe, Fribb and Anime-Lists with titles from cedya77 and manami-project. <a href="credits.txt" target="_blank">Source credits</a> · <a href="data/anime.json" target="_blank">Anime data</a> · <a href="https://opendatacommons.org/licenses/odbl/1-0/" target="_blank" rel="noopener">ODbL 1.0</a> and DbCL 1.0.</p></details></footer>
+</main><dialog id="detail"><button class="close" aria-label="Close details">×</button><article></article></dialog>
+</body></html>

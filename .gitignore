@@ -2,3 +2,6 @@ ios/Resources/Posters/
 ios/watchpath.ipa
 /episodes.json
 /previous.json
+
+/_site/
+/_upstream/
