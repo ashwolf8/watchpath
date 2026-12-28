@@ -102,6 +102,7 @@ function resumeFromHome(id){
 }
 function wpIcon(key){
  const paths={
+  calendar:'M4 5h16v16H4z M4 10h16 M8 3v4 M16 3v4 M8 14h2 M14 14h2 M8 17h2',
   home:'M12 2a10 10 0 1 0 .01 0 M16 8l-2.5 5.5L8 16l2.5-5.5Z',
   movies:'M3 9h18v11H3z M3 9L2 5l18-3 1 4L3 9M7 5l3 3m3-4 3 3',
   shows:'M3 5h18v13H3zM8 21h8',
@@ -196,7 +197,7 @@ function showHub(){
  else if(section==='stats'){
   html='<button class="plain wp-back" onclick="hub(\'saved\')">← My Library</button>'+wpHeading('My Progress')+`<div class="wp-stats">${[[finished,'Titles watched'],[recent.length,'In progress'],[mine.length,'Saved paths']].map(([n,l])=>'<div><b>'+n+'</b>'+l+'</div>').join('')}</div>`+wpHeading('Watch history')+recentPlays()+(mine.length?wpHeading('By collection')+wpShelves(mine):'')
  }else if(section==='saved'){
-  html=wpHeading('My Library','stats','My Progress')+catalogEntry('saved')+(recent.length?wpHeading('Continue Watching')+wpRecent(recent):'')+wpHeading('Saved paths','explore','Browse all')+(mine.length?wpShelves(mine):'<p class="mut">Use + on a watch path to save it here.</p>')+releases
+  html=wpHeading('My Library','stats','My Progress')+catalogEntry('schedule')+catalogEntry('saved')+(recent.length?wpHeading('Continue Watching')+wpRecent(recent):'')+wpHeading('Saved paths','explore','Browse all')+(mine.length?wpShelves(mine):'<p class="mut">Use + on a watch path to save it here.</p>')+releases
  }else if(browse){
   html=wpHeading(destinations[section],section==='explore'?'saved':'explore',section==='explore'?'My Library':'All paths')+catalogEntry(section==='shows'?'tv':section==='anime'?'anime':'movie')+`<div class="wp-search"><label>${wpIcon('search')}<input id="exploreQuery" type="search" placeholder="Search paths and titles" aria-label="Search paths and titles"></label>${section==='anime'?'':`<select id="exploreCategory" aria-label="Category">${browseCategories.map(k=>'<option value="'+k+'">'+(k==='All'?'All categories':k)+'</option>').join('')}</select>`}</div><div id="exploreResults"></div>`
  }else{
@@ -231,8 +232,8 @@ function showHub(){
  refresh(false)
 }
 function catalogEntry(mode){
- const label=mode==='saved'?'Saved catalog titles':mode==='tv'?'Search all TV shows':mode==='anime'?'Search all anime':mode==='movie'&&section==='movies'?'Search all movies':'Browse full catalog'
- return '<button class="wp-catalog" onclick="openCatalog(\''+mode+'\')">'+wpIcon('search')+'<span>'+label+'</span>'+wpIcon('arrow')+'</button>'
+ const label=mode==='schedule'?'Episode schedule':mode==='saved'?'Saved catalog titles':mode==='tv'?'Search all TV shows':mode==='anime'?'Search all anime':mode==='movie'&&section==='movies'?'Search all movies':'Browse full catalog'
+ return '<button class="wp-catalog" onclick="openCatalog(\''+mode+'\')">'+wpIcon(mode==='schedule'?'calendar':'search')+'<span>'+label+'</span>'+wpIcon('arrow')+'</button>'
 }
 function openCatalog(kind){
  const dialog=document.createElement('dialog'),frame=document.createElement('iframe')
@@ -245,7 +246,7 @@ function openCatalog(kind){
   const {action,id,value}=e.data||{}
   if(action==='exit'){dialog.close();return}
   const saved=JSON.parse(deviceStore.getItem('wp:catalog')||'{}')
-  if(action==='ready'){close.hidden=true;frame.contentWindow.postMessage({action:'start',saved,kind,player:new URLSearchParams(location.search).get('player')==='bingeapi',autoplay:deviceStore.getItem('wp:auto')==='1',animeLabels:episodeTypes.data},location.origin)}
+  if(action==='ready'){close.hidden=true;frame.contentWindow.postMessage({action:'start',saved,kind,paths:scheduledPaths(items,k=>deviceStore.getItem('wp:'+k),f=>f.im||guide[f.id]?.im?.[0]),player:new URLSearchParams(location.search).get('player')==='bingeapi',autoplay:deviceStore.getItem('wp:auto')==='1',animeLabels:episodeTypes.data},location.origin)}
   if(action!=='save'||!/^([mt][1-9]\d{0,9})(?:-\d{1,4}-\d{1,5})?$/.test(id)||typeof value!=='string'||value.length>3200)return
   if(value)saved[id]=value;else delete saved[id]
   deviceStore.setItem('wp:catalog',JSON.stringify(saved))
@@ -257,8 +258,9 @@ function openCatalog(kind){
  }
  dialog.onclose=()=>{window.removeEventListener('message',receive);dialog.remove()}
  window.addEventListener('message',receive)
- frame.src='/catalog/?v=370'
+ frame.src='/catalog/?v=380'
  dialog.append(frame,close);document.body.append(dialog);dialog.showModal()
 }
 
-if(new URLSearchParams(location.search).get('catalog')==='movie')addEventListener('DOMContentLoaded',()=>{const u=new URL(location.href);u.searchParams.delete('catalog');history.replaceState(null,'',u);openCatalog('movie')})
+const initialCatalog=new URLSearchParams(location.search).get('catalog')
+if(['movie','schedule'].includes(initialCatalog))addEventListener('DOMContentLoaded',()=>{const u=new URL(location.href);u.searchParams.delete('catalog');history.replaceState(null,'',u);openCatalog(initialCatalog)})

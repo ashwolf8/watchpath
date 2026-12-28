@@ -1,10 +1,11 @@
+import {scheduleView} from './schedule.mjs?v=380'
 import {makePlayer,playableDate,episodeQueue} from './playback.mjs?v=371'
-import {metadata,cardData,hydrate,rating,runtime,picture} from './metadata.mjs?v=360'
+import {metadata,clearScheduleCache,cardData,hydrate,rating,runtime,picture} from './metadata.mjs?v=380'
 import {normal,words,bucket,rank} from './search.mjs'
 const $=s=>document.querySelector(s),dlg=$('#detail'),q=$('#q')
 const app=window.webkit?.messageHandlers?.catalog,frame=parent!==window
 const valid=id=>/^[mt][1-9]\d{0,9}$/.test(id)
-const modes={movie:'movies',tv:'TV shows',anime:'anime titles',saved:'saved titles'}
+const modes={movie:'movies',tv:'TV shows',anime:'anime titles',saved:'saved titles',schedule:'premieres'}
 let lang='en',sort='popular'
 try{if(localStorage.getItem('wp:lang')==='ar')lang='ar'}catch{}
 function language(code){
@@ -49,14 +50,36 @@ function change(id,obj){
  send({action:'save',id,value})
 
 }
+let pathSeries=[],calendarRange=0
+async function showPremiere(event){
+ const seq=generation
+ if(event.id){open([event.id,event.title],event);return}
+ try{
+  const item=await metadata('find',{kind:'tv',imdb:event.im},lang)
+  if(seq===generation&&!dlg.open)open([item.id,item.title||event.title],event)
+ }catch{
+  if(seq!==generation||dlg.open)return
+  const article=$('article')
+  article.replaceChildren(el('h2',event.title),el('p','S'+event.s+' E'+event.n+' · '+(event.name||'Episode')),el('p','TMDB details are unavailable. The broadcast is still listed by TVmaze.'))
+  dlg.showModal()
+ }
+}
+function showSchedule(seq){
+ const active=()=>seq===generation&&mode==='schedule'
+ $('#summary').textContent='Upcoming episodes from saved shows, anime and followed watch paths.'
+ return scheduleView({box:$('#calendar'),store,paths:pathSeries,lang,metadata,json,active,el,btn,picture,
+  select:showPremiere,refresh:()=>{if(active()){clearScheduleCache();display()}},
+  range:calendarRange,setRange:n=>calendarRange=n})
+}
 const playback=makePlayer(send)
-function setup({saved,kind,player,autoplay,animeLabels}){
+function setup({saved,kind,player,autoplay,animeLabels,paths}){
+ pathSeries=Array.isArray(paths)?paths:[]
  playback.setup({saved,player,autoplay});episodeTypes.update(animeLabels)
  load(saved)
  const handoff=/^(movie|tv):(tt[0-9]{5,10})$/.exec(kind)
  if(handoff){mode=handoff[1];directOpen(handoff[1],handoff[2]);return}
  if(Object.hasOwn(modes,kind))mode=kind
- if(meta||mode==='saved')display()
+ if(meta||mode==='saved'||mode==='schedule')display()
 }
 window.receiveCatalog=setup
 window.addEventListener('message',e=>{
@@ -259,7 +282,7 @@ async function directOpen(kind,imdb){
   if(seq===detailSeq&&dlg.open)h.replaceChildren(el('p','No matching details available right now.'),btn('Try again',()=>directOpen(kind,imdb)))
  }
 }
-function open(row){
+function open(row,event){
  const [id,title]=row,a=anime[id],article=$('article')
  const addr=type(id)+'/'+id.slice(1)
  focused=id;guideSeq++;article.replaceChildren()
@@ -270,6 +293,9 @@ function open(row){
   const entry=store[id]
   const changeTo=state=>{change(id,state?{title:title.slice(0,500),state}:null);renderButtons()}
   buttons.replaceChildren(btn(entry?'Remove from saved':'+ Save',()=>changeTo(entry?0:1),'primary'),btn(entry?.state===2?'✓ Watched':'Mark watched',()=>changeTo(entry?.state===2?1:2)))
+  if(entry&&type(id)==='tv')buttons.append(btn('View schedule',()=>{
+   direct=false;mode='schedule';calendarRange=0;page=0;dlg.close();scrollTo(0,0)
+  },'calendar-link'))
   if(play)buttons.prepend(play)
   buttons.append(btn(lang==='ar'?'English':'العربية',()=>{language(lang==='ar'?'en':'ar');open(row)},'swap'))
  }
@@ -285,6 +311,22 @@ function open(row){
    const item=await metadata('detail',{id},lang)
    if(seq!==detailSeq||!dlg.open)return
    extra.replaceChildren(information(box,row,item))
+   if(event){
+    const select=extra.querySelector('.seasons select')
+    if(select&&item.seasons.some(r=>r[0]===event.s)){
+     select.value=String(event.s)
+     select.onchange().then(()=>{
+      if(seq!==detailSeq||!dlg.open)return
+      const ep=[...extra.querySelectorAll('.epno')].find(e=>e.textContent==='E'+event.n)
+      if(ep){
+       ep.closest('details').open=true
+       ep.closest('.ep-row').classList.add('cal-focus')
+       ep.scrollIntoView?.({block:'center'})
+      }
+     })
+    }
+    extra.prepend(el('p','Schedule · S'+event.s+' E'+event.n+' · '+(event.name||event.title)+' · '+event.day,'cal-banner'))
+   }
    const play=mediaAction(row,item)
    if(play)buttons.prepend(play)
    if(play?.matches('button'))extra.prepend(el('p','Playback by BingeAPI · Availability varies by title and region.','hint'))
@@ -346,6 +388,12 @@ async function display(){
  if(direct)return
  const seq=++generation,term=normal(q.value),start=page*pageSize
  document.querySelectorAll('[data-k]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.k===mode)))
+ const schedule=mode==='schedule'
+ document.querySelector('main').classList.toggle('calendar-open',schedule)
+ $('#calendar').hidden=!schedule
+ $('h1').textContent=schedule?'Episode schedule':'Full catalog'
+ if(schedule)return showSchedule(seq)
+ $('#summary').textContent=meta?Object.entries(meta.counts).map(([k,n])=>n.toLocaleString()+' '+modes[k]).join(' · '):'Checking the latest library…'
  $('#retry').hidden=true;$('#prev').disabled=$('#next').disabled=true
  $('#list').replaceChildren();$('#page').textContent=''
  $('#status').textContent='Loading…'
@@ -415,11 +463,11 @@ async function init(){
   if(m.format!==1)throw Error()
   const aliases=await json('data/anime.json?v='+m.day)
   cached.clear();meta=m;anime=aliases
-  $('#summary').textContent=Object.entries(m.counts).map(([k,n])=>n.toLocaleString()+' '+modes[k]).join(' · ')
+  if(mode!=='schedule')$('#summary').textContent=Object.entries(m.counts).map(([k,n])=>n.toLocaleString()+' '+modes[k]).join(' · ')
   const [mm,dd,yyyy]=m.day.split('_')
   $('#updated').textContent='Updated '+dd+'/'+mm+'/'+yyyy
-  display()
- }catch{problem()}
+  if(mode!=='schedule')display()
+ }catch{if(mode!=='schedule')problem()}
 }
 async function lookup(box,title){
  const seq=++guideSeq
@@ -464,5 +512,5 @@ document.querySelectorAll('[data-k]').forEach(b=>b.onclick=()=>{mode=b.dataset.k
 if(frame||app)send({action:'ready'})
 else location.replace('/?catalog=movie')
 init()
-setInterval(()=>{if(!document.hidden&&!dlg.open)init()},3600000)
-document.addEventListener('visibilitychange',()=>{if(!document.hidden&&meta&&!dlg.open)display()})
+setInterval(()=>{if(!document.hidden&&!dlg.open){if(mode==='schedule')display();else init()}},3600000)
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&(meta||mode==='schedule')&&!dlg.open)display()})

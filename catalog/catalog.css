@@ -74,3 +74,37 @@ dialog.catalog-player{width:min(98vw,1150px);max-width:100%;max-height:98dvh;pad
  .catalog-player button{min-height:32px;padding:5px 10px}
  .catalog-stage{max-height:calc(98dvh - 80px)}
 }
+
+/* Personal premiere schedule */
+nav{flex-wrap:wrap}
+.calendar-open{max-width:850px}
+.calendar-open :is(.search,.bar,#list,.pager){display:none}
+.calendar-link,.cal-banner{color:var(--accent)}
+.cal-banner{padding:13px 0;border-bottom:1px solid #363c48}
+.cal-focus{border-left:3px solid var(--accent);padding-left:10px;background:#c1fa6508}
+.calendar-tools{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:26px 0 14px;padding-top:19px;border-top:1px solid #303643}
+.calendar-tools button{font-size:14px;padding:7px 12px}
+.calendar-tools .cal-refresh{margin-left:auto;color:var(--accent);background:transparent;border-color:transparent}
+.cal-date{font-size:19px;margin:28px 0 12px}
+.cal-row{display:grid;grid-template-columns:99px 48px 1fr 18px;gap:17px;align-items:center;width:100%;background:#161a22;border:1px solid #2a303b;border-radius:16px;text-align:left;padding:12px 17px;margin-bottom:9px}
+.cal-row:hover,.cal-row:focus-visible{border-color:var(--accent)}
+.cal-time{color:var(--accent);font-variant-numeric:tabular-nums;font-size:15px}
+.cal-time small,.cal-info>span,.cal-info small{font-weight:450;display:block;font-size:14px;margin-top:4px;color:var(--mut)}
+.cal-time small{font-size:12px}
+.cal-art,.cal-art img{display:block;width:100%;aspect-ratio:2/3;object-fit:cover;border-radius:7px}
+.cal-art{background:#262d38}
+.cal-info{min-width:0;overflow-wrap:anywhere}
+.cal-info b{display:block;font-size:17px;letter-spacing:-.025em}
+.cal-open{color:#abb1bf;font-size:23px}
+.cal-empty{padding:28px 20px;text-align:center;border-radius:18px;border:1px dashed #393f4c;margin-top:24px}
+.cal-empty h2{font-size:22px}
+.cal-info .cal-warning,.cal-warning{color:#ffbf83;font-size:13px}
+@media(max-width:560px){
+ .cal-row{grid-template-columns:76px 38px 1fr;gap:10px;padding:12px 10px}
+ .cal-time,.cal-info>span{font-size:13px}
+ .cal-info b{font-size:15px}
+ .cal-open{display:none}
+ .calendar-tools button{font-size:13px;padding:8px 7px}
+ .calendar-tools{gap:3px}
+ nav button{font-size:12px;padding-inline:4px}
+}

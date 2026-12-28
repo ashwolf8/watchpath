@@ -119,3 +119,37 @@ assert.equal(run('act('+calendarAction[8]+')'),'catalog:schedule')
 assert(run("scheduledPaths(db.films,k=>1,f=>f.im).includes('tt0409591')"))
 assert.equal(run("scheduledPaths(db.films,k=>0,f=>f.im).length"),0)
 assert(run("JSON.parse(catalogState('schedule')).paths.every(im=>/^tt[0-9]+$/.test(im))"))
+
+// Watch paths and full-catalog saves can refer to the same series.
+const {combineSchedule,inRange,localDay,loadSchedule}=await import('../catalog/schedule.mjs')
+const {packSchedule}=await import('./schedule.mjs')
+const when=new Date(2032,11,30,10)
+const midnight=new Date(2032,11,31,0,15)
+const show={id:4,name:'Series',externals:{imdb:'tt1234567',thetvdb:32}}
+const makeAir=(number,time)=>({season:1,number,type:'regular',name:'Part '+number,airtime:time,
+ airdate:'2032-12-31',airstamp:midnight.toISOString(),_embedded:{show}})
+const schedule=packSchedule([makeAir(3,'00:15'),makeAir(4,''),makeAir(4,''),makeAir(0,'')],+when)
+assert.equal(schedule.rows.length,2)
+assert.equal(schedule.rows[1][5],null)
+const library=[{id:'t500',title:'Series',im:'tt1234567',next:[3,'Part 3','2032-12-31',1],
+ episodes:[[4,'Part 4','2033-01-01',1],[5,'Part 5','2033-01-06',1],[6,'Unknown',null,1],[1,'Past','2020-11-05',1]]}]
+const upcoming=combineSchedule(['tt1234567'],library,schedule,when)
+assert.equal(upcoming.length,3)
+assert.equal(upcoming[0].time,+midnight)
+assert.equal(upcoming[1].alternate.date,'2032-12-31')
+assert.equal(upcoming[1].day,'2033-01-01')
+assert.equal(inRange(upcoming,7,when).length,2)
+assert.equal(inRange(upcoming,1,when).length,0)
+assert.equal(inRange(upcoming,1,midnight).length,1)
+assert.equal(localDay(midnight),'2032-12-31')
+assert.equal(combineSchedule([],[],schedule,when).length,0)
+assert.equal(combineSchedule(['tt1234567'],[],schedule,when).length,2)
+const requests=[]
+let report
+await loadSchedule({store:{t500:{},m99:{},'t500-1-1':{}},paths:[],lang:'en',active:()=>true,
+ json:async()=>{throw Error('offline')},metadata:async(op,args)=>{requests.push(args.id);return op==='season'?{episodes:[]}:library[0]},
+ report:r=>report=r})
+assert(report.complete&&report.errors===1)
+assert(requests.every(id=>id==='t500'))
+assert.equal(report.total,1)
+console.log('Verified schedule joins, missing times, library filters, date boundaries, and partial outages.')

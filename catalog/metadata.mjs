@@ -55,3 +55,7 @@ export async function hydrate(rows,lang,active,paint){
  }
 }
 
+
+export function clearScheduleCache(){
+ for(const key of cache.keys())if(/^op=(schedule|season)&/.test(key))cache.delete(key)
+}
