@@ -113,3 +113,9 @@ for(const start of [1,53]){
 }
 assert.equal(episodeQueue([[45,'Incomplete']],2,parts,tags)[0].tag,'')
 console.log('Verified absolute and season-relative episode numbering.')
+
+const calendarAction=run("screen='Library';render()[0].find(e=>e[1].includes('Episode schedule'))")
+assert.equal(run('act('+calendarAction[8]+')'),'catalog:schedule')
+assert(run("scheduledPaths(db.films,k=>1,f=>f.im).includes('tt0409591')"))
+assert.equal(run("scheduledPaths(db.films,k=>0,f=>f.im).length"),0)
+assert(run("JSON.parse(catalogState('schedule')).paths.every(im=>/^tt[0-9]+$/.test(im))"))

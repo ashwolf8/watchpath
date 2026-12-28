@@ -313,3 +313,20 @@ function libraryEpisodePath(f,n){
  else if(f.im==='tt8433216'&&absolute>29&&absolute<=32)episode--
  return 'tv/'+(f.streamIm||f.im)+'/'+season+'/'+episode
 }
+
+// Share only the IMDb identifiers of followed series with the catalog.
+function scheduledPaths(films,read,identify){
+ const byId=new Map(films.map(f=>[f.id,f]))
+ const ids=new Set()
+ for(const g of franchises){
+  const flag=read('follow:'+g.key)
+  if(!(flag==null?g.key==='marvel':Number(flag)===1))continue
+  for(const id of g.ids){
+   const f=byId.get(id)
+   if(!f||!(f.kind==='Series'||f.type==='Series'||f.episodes))continue
+   const im=identify(f)
+   if(/^tt[0-9]{5,10}$/.test(im))ids.add(im)
+  }
+ }
+ return [...ids]
+}

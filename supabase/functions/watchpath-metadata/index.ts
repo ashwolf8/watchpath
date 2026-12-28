@@ -72,6 +72,15 @@ Deno.serve(async req=>{
  const q=new URL(req.url).searchParams,arg=(s:string)=>q.get(s)||''
  const id=arg('id'),lang=arg('lang')==='ar'?'ar-SA':'en-US',kind=arg('kind')
  try{
+  // Public series metadata only. Library membership stays in the client.
+  if(arg('op')==='schedule'&&valid.test(id)&&id[0]==='t'){
+   const show=await get(addr(id),lang,{append_to_response:'external_ids'})
+   if('t'+show.id!==id)throw 404
+   const event=(e:any)=>e?.season_number>0&&e?.episode_number>0&&e.air_date?[e.episode_number,e.name,e.air_date,e.season_number]:null
+   const seasons=show.seasons?.filter((s:any)=>s.season_number>0).map((s:any)=>[s.season_number,s.air_date,s.episode_count])||[]
+   return reply({id,title:show.name||show.original_name,poster:show.poster_path,im:show.external_ids?.imdb_id,
+    tvdb:show.external_ids?.tvdb_id,status:show.status,next:event(show.next_episode_to_air),last:event(show.last_episode_to_air),seasons},200,1200)
+  }
   if(arg('op')==='detail'&&valid.test(id))return reply(await info(id,lang,true),200,3600)
   if(arg('op')==='cards'){
    const ids=[...new Set(arg('ids').split(','))]
@@ -114,4 +123,3 @@ Deno.serve(async req=>{
   return reply({error:e===401||e===403?'upstream_auth':status===429?'busy':status===404?'missing':'unavailable'},status)
  }
 })
-

@@ -1,3 +1,4 @@
+import {packSchedule} from './schedule.mjs'
 import {mkdirSync,cpSync,writeFileSync} from 'node:fs'
 import {execFileSync} from 'node:child_process'
 import {setTimeout as delay} from 'node:timers/promises'
@@ -31,4 +32,18 @@ writeFileSync(source+'/anime-index.json',await get('https://www.afterframe.my/an
 writeFileSync(source+'/anime.jsonl',await get('https://github.com/cedya77/anime-offline-database/releases/latest/download/anime-offline-database.jsonl',b=>b.length>30000000))
 execFileSync(process.execPath,['--max-old-space-size=4608','scripts/catalog.mjs',source],{stdio:'inherit'})
 execFileSync(process.execPath,['scripts/catalog-test.mjs',dst+'/catalog/data'],{stdio:'inherit'})
-
+// Keep the catalog deployable even during a schedule outage.
+const scheduleFile=dst+'/catalog/premieres.json'
+try{
+ const raw=await get('https://api.tvmaze.com/schedule/full',b=>JSON.parse(b).length>100)
+ const feed=packSchedule(JSON.parse(raw))
+ if(feed.rows.length<100)throw Error('Incomplete premiere feed')
+ writeFileSync(scheduleFile,JSON.stringify(feed))
+ console.log('Upcoming schedule',feed.rows.length,'episodes')
+}catch(e){
+ console.warn('::warning::Schedule refresh unavailable. Retaining prior broadcast dates.')
+ try{
+  const cached=await get('https://getwatchpath.com/catalog/premieres.json',b=>JSON.parse(b).rows?.length>100)
+  writeFileSync(scheduleFile,cached)
+ }catch{writeFileSync(scheduleFile,JSON.stringify({checked:0,shows:{},rows:[]}))}
+}

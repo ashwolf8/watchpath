@@ -381,6 +381,7 @@ function libraryUI(){
   }
   head('My Library')
   line('Browse full catalog   ›',()=> 'catalog','lime')
+  line('Episode schedule   ›',()=> 'catalog:schedule','panel')
   line('Saved catalog titles   ›',()=> 'catalog-saved','link')
   if(!mine.length)para('Add a collection from Explore to get started.')
   mine.forEach(shelf)
@@ -407,7 +408,8 @@ function catalogState(kind){
  for(const [key,value] of Object.entries(state)){
   if(/^p:catalog:[mt][1-9]\d{0,9}(?:-\d{1,4}-\d{1,5})?$/.test(key)&&typeof value==='string'&&value.length<=3200&&value)saved[key.slice(10)]=value
  }
- return JSON.stringify({kind,saved,player:true,autoplay:state['p:auto']===1,animeLabels:episodeTypes.data})
+ const paths=scheduledPaths(db.films,k=>state['p:'+k],f=>f.im)
+ return JSON.stringify({kind,saved,paths,player:true,autoplay:state['p:auto']===1,animeLabels:episodeTypes.data})
 }
 function catalogWrite(id,value){
  if(/^[mt][1-9]\d{0,9}-\d{1,4}-\d{1,5}$/.test(id)){
