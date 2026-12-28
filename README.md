@@ -67,3 +67,13 @@ Potential additions include:
 ---
 
 **WatchPath**  
+
+## Release updates
+
+WatchPath 3.4 includes a local catalog for offline use. Both clients check the same [episode feed](https://raw.githubusercontent.com/ashwolf8/watchpath/catalog-live/episodes.json) on startup and periodically while open. Only season numbers, totals and air timestamps for locally approved series can affect the catalog. Existing watched episodes, ratings and resume positions keep their keys.
+
+[WatchPath release check](https://github.com/ashwolf8/watchpath/actions/workflows/releases.yml) runs daily at 16:23 UTC and can also be run manually on main. The job checks TVmaze identities and aired episode numbers, retains prior counts on incomplete responses, and publishes only JSON to the catalog-live branch. It never reads account or watch data. Review warnings in the Actions summary. The feed contains modified data from [TVmaze](https://www.tvmaze.com/api) under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).
+
+- Known movie dates roll over at midnight UTC. Undated and year-only releases require confirmation. A release date does not guarantee playback availability.
+- Each approved series has a mapping in ios/Resources/Releases.js. Automatic season creation is limited to straightforward, matching numbering with an existing collection. Review split seasons, specials, custom anime numbering and new titles before adding them. Check dates again when distributors announce delays.
+- Run `node scripts/test.mjs` from the repository root using Node 22 or newer. The live updater runs with `node scripts/releases.mjs` and writes episodes.json. A local previous.json can be supplied for continuity.

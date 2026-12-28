@@ -1,7 +1,7 @@
 'use strict';
 let db,F,G,state,pending,stamp,device,online=false,sent=null,syncLabel='Sign in',screen='Library',previous='Home',detail='',query='',goalSearch='',filters={},selected=new Set(),expanded=new Set(),confirmation='',actions=[],elements=[],y=0;
 function setup(data,saved,uuid){
- db=JSON.parse(data);db.films.push(...expansionFilms);F=Object.fromEntries(db.films.map(x=>[x.id,x]));G=Object.fromEntries(db.targets.map(x=>[x.canonical,x]));
+ db=JSON.parse(data);db.films.push(...expansionFilms);datedReleases(db.films);F=Object.fromEntries(db.films.map(x=>[x.id,x]));G=Object.fromEntries(db.targets.map(x=>[x.canonical,x]));
  const d=JSON.parse(saved||'{}');state=d.state||{};pending=d.pending||{};stamp=d.stamp||0;device=uuid;
  held=d.held||{};remembered=true;owner=d.owner||"";guest=d.guest||null;linked=!!owner;if(linked)syncLabel='Connecting…'
  return linked
@@ -69,7 +69,7 @@ function epLabel(f,i){if(f.episodeOffset!=null)return 'E'+(f.episodeOffset+i);if
 const order=()=>state['p:order']||'timeline',phase=()=>state['p:group']!==false,path=()=>state['p:path']||'recommended',type=()=>state['p:type']||'all'
 function rows(g=target(),full=false){
  const mode=order(),list=mode==='release'?g.releaseRows:g.rows
- return list.filter(r=>full||((path()==='completionist'||r.priority==='essential'||(path()==='recommended'&&r.priority==='useful'))&&(type()==='all'||F[r.id].kind===(type()==='movies'?'Movie':'Series')))).map(r=>({...F[r.id],...r})).sort((a,b)=>(phase()&&db.phases.indexOf(a.phase)-db.phases.indexOf(b.phase))||a[mode]-b[mode])
+ return list.filter(r=>!F[r.id].upcoming).filter(r=>full||((path()==='completionist'||r.priority==='essential'||(path()==='recommended'&&r.priority==='useful'))&&(type()==='all'||F[r.id].kind===(type()==='movies'?'Movie':'Series')))).map(r=>({...F[r.id],...r})).sort((a,b)=>(phase()&&db.phases.indexOf(a.phase)-db.phases.indexOf(b.phase))||a[mode]-b[mode])
 }
 function go(to){screen=to;return 'top'}
 function show(f){detail=f.id;previous=screen;expanded.clear();return go('Details')}
@@ -90,7 +90,7 @@ function add(k,t,x,yy,w,h,size,style,fn){
 const label=(s,x,yy,w,h,z=15,c='white')=>add('text',s,x,yy,w,h,z,c)
 const button=(s,x,yy,w,h,fn,c='panel',z=14)=>add('button',s,x,yy,w,h,z,c,fn)
 const image=(f,x,yy,w,h,fn)=>{
- add('image',f.id,x,yy,w,h,0,'',fn)
+ add('image',f.artKey||f.id,x,yy,w,h,0,'',fn)
  const pct=viewing(f)?.pct
  if(pct){
   add('bar','',x+7,yy+h-9,w-14,5,0,'panel')
@@ -111,7 +111,7 @@ function grid(list){
  image(f,x,yy,108,158,()=>show(f))
  if(!f.upcoming)button(watched(f)?'✓':'○',x+70,yy+4,34,34,()=>complete(f,!watched(f)),watched(f)?'lime':'panel',19)
  label(f.title,x,yy+160,108,39,13)
- label(f.upcoming?f.release:screen!=='Collection'&&skipped(f)?'Skipped':viewing(f)?.text|| (f.episodes?count(f)+' / '+f.episodes+' episodes':f.year+' · '+f.duration),x,yy+201,108,20,11,'mut')
+ label(f.upcoming?releaseLabel(f):screen!=='Collection'&&skipped(f)?'Skipped':viewing(f)?.text|| (f.episodes?count(f)+' / '+f.episodes+' episodes':f.year+' · '+f.duration),x,yy+201,108,20,11,'mut')
  })
  y+=236*Math.ceil(list.length/3)
 }
@@ -128,7 +128,7 @@ function summary(plan){
  y+=123
 }
 function playable(f){
- return !f.upcoming&&/^tt\d+$/.test(f.im)&&!['visionquest','avengers-doomsday','avengers-secret-wars','x-men-2028','ghost-rider','black-panther-3','blade','armor-wars'].includes(f.id)
+ return !f.upcoming&&/^tt\d+$/.test(f.im)&&(f.kind!=='Series'||f.episodes>0)
 }
 function position(f,i){
  const n=state['p:resume:'+f.id+':'+(f.episodes?i+1:0)]
@@ -180,6 +180,7 @@ function details(f){
  line('‹  Back',()=>go(previous),'link')
  if(f.year!=='TBD'||f.id==='avengers-doomsday'){image(f,104,y,167,247);y+=256}
  if(artById[f.id])para(f.phase);head(f.title);para([f.year,viewing(f)?.text||(f.episodes&&!f.minutes?f.episodes+' episodes':f.duration),f.kind,f.genre,f.rating].filter(Boolean).join(' · '))
+ if(f.upcoming)para('Upcoming · '+releaseLabel(f))
  playerButton(f)
  if(!f.upcoming&&(f.id!==target().id||['Collection','Library','Stats'].includes(previous))){
  line(watched(f)?'Mark unwatched':f.episodes?'Mark all episodes watched':'Mark watched',()=>toggle(f),'panel')
@@ -195,6 +196,7 @@ function details(f){
  para(f.story);if(f.director)para('Directed by '+f.director);if(f.cast)para('Starring '+f.cast)
  head('Your rating');segment(['1 ★','2 ★','3 ★','4 ★','5 ★'],[1,2,3,4,5],state['r:'+f.id],v=>set('r:'+f.id,v))
  if(state['r:'+f.id])line('Clear rating',()=>set('r:'+f.id,false),'link')
+ if(f.kind==='Series')link('Episode data by TVmaze','https://www.tvmaze.com/')
  if(f.im)link('IMDb  '+(f.score||''),'https://www.imdb.com/title/'+f.im+'/')
  if(f.rt)link('Critics '+f.critics+'  ·  Audience '+f.audience,f.rt)
  if(f.credit){head('Credit scenes');para(f.credit+' '+f.note)}
@@ -370,8 +372,20 @@ function libraryUI(){
   if(!mine.length)para('Add a collection from Explore to get started.')
   mine.forEach(shelf)
   line('Explore all collections  ›',()=>go('Explore'),'link')
+  head('Recently released')
+  for(const {f} of newestReleases(db.films))line(f.title+recentLabel(f),()=>show(f))
+  link('Episode data by TVmaze','https://www.tvmaze.com/')
+  if(feedRevision)para('Checked '+new Date(feedRevision).toISOString().slice(0,10)+' UTC')
   head('Upcoming releases')
   if(!soon.length)para('No upcoming releases in your library.')
   for(const {f,when} of soon)line(f.title+'   ·   '+when,()=>show(f))
  }
 }
+
+function updateCatalog(text){
+ const rev=feedRevision
+ const changed=applyReleases(db.films,text)
+ if(changed)F=Object.fromEntries(db.films.map(x=>[x.id,x]))
+ return changed?2:rev!==feedRevision?1:0
+}
+function refreshDates(){return datedReleases(db.films)}

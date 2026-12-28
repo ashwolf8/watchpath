@@ -1,10 +1,68 @@
-for(const f of expansionFilms){
- items.push(f)
+function registerFilm(f){
  if(f.episodes)totals[f.id]=f.episodes
  posters[f.id]=f.poster
  detailsById[f.id]={story:f.story,genre:f.phase}
  guide[f.id]={im:[f.im,''],rows:[],sources:[],status:''}
 }
+// A completed season was historically a single flag on the web. Expand that
+// flag to just the episodes visible at completion when a new episode arrives.
+const sizeKey='wp:episode-counts:1'
+function updateSizes(){
+ let prior={}
+ try{prior=JSON.parse(deviceStore.getItem(sizeKey)||'{}')||{}}catch{}
+ const sizes={...prior}
+ let migrated=false
+ for(const f of items){
+  const n=f.episodes||totals[f.id]
+  if(!n)continue
+  const old=prior[f.id]??releaseSources[f.id]?.base
+  if(watched.has(f.id)&&Number.isInteger(old)&&old>0&&old<n){
+   historyData.episodes[f.id]=Array.from({length:old},(_,i)=>i+1)
+   watched.delete(f.id);migrated=true
+  }
+  sizes[f.id]=n
+  totals[f.id]=n
+ }
+ if(migrated){deviceStore.setItem(TRACK,JSON.stringify(historyData));save()}
+ deviceStore.setItem(sizeKey,JSON.stringify(sizes))
+}
+items.push(...expansionFilms)
+for(const f of expansionFilms)registerFilm(f)
+datedReleases(items)
+function importFeed(text){
+ const prev=items.length
+ const changed=applyReleases(items,text)
+ for(const f of items.slice(prev))registerFilm(f)
+ if(changed)for(const f of items)if(f.im)detailsById[f.id].story=f.story
+ return changed
+}
+importFeed(rawStore.getItem(feedCache))
+updateSizes()
+function startReleases(){
+ let running=false,checked=0
+ async function refresh(){
+  if(running||document.hidden||Date.now()-checked<3600000)return
+  running=true
+  try{
+   const res=await fetch(feedURL,{cache:'no-store',credentials:'omit',redirect:'error',signal:AbortSignal.timeout(15000)})
+   if(!res.ok)return
+   const text=await res.text(),rev=feedRevision
+   importFeed(text)
+   if(feedRevision>rev)rawStore.setItem(feedCache,text)
+   checked=Date.now()
+  }catch{/* Keep the last validated data when offline. */}
+  finally{
+   running=false
+   datedReleases(items)
+   updateSizes()
+   if(!$('modal').open&&!$('options').open&&!document.activeElement?.matches('input,select,textarea'))draw()
+  }
+ }
+ refresh()
+ setInterval(refresh,3600000)
+ document.addEventListener('visibilitychange',refresh)
+}
+
 const destinations={home:'Discover',movies:'Movies',shows:'TV Shows',anime:'Anime',saved:'My Library',explore:'Watch paths',stats:'My Progress'}
 let collectionBack='home',collectionOrder=deviceStore.getItem('wp:collectionOrder')==='release'?'release':'timeline'
 let browseTerm='',browseCategory='All',browseLimit=15,backPosition=0,pathFilter='all'
@@ -57,8 +115,8 @@ function wpIcon(key){
 }
 const wpTitle=f=>displayTitle(f.title.replace('Marvel One-Shot: ',''))
 const wpPoster=(id,lazy=true)=>`<img alt="" loading="${lazy?'lazy':'eager'}" referrerpolicy="no-referrer" src="${posterURL(id)}" onerror="this.style.visibility='hidden'">`
-const wpAvailable=f=>!f.upcoming&&!releaseDates[f.id]?.startsWith('999')&&(!releaseDates[f.id]||releaseDates[f.id]<=new Date().toLocaleDateString('sv-SE'))
-const wpMatches=(f,mode)=>mode==='movies'?f.type==='Movie':mode==='shows'?!!totals[f.id]:true
+const wpAvailable=f=>!f.upcoming
+const wpMatches=(f,mode)=>mode==='movies'?f.type==='Movie':mode==='shows'?f.type==='Series':true
 const wpTrack=(done,count)=>`<div class="wp-track"><i style="width:${done*100/(count||1)}%"></i></div>`
 function wpPin(g,small=false){
  return `<button class="wp-pin${small?' mini':''}" aria-pressed="${g.following}" aria-label="${g.following?'Remove':'Add'} ${g.name} ${g.following?'from':'to'} library" onclick="followGroup('${g.key}',${+!g.following})">${g.following?icon('check'):wpIcon('plus')}${small?'':g.following?'In library':'Add to library'}</button>`
@@ -148,9 +206,10 @@ function showHub(){
   if(recent.length>1)html+=wpHeading('Continue Watching','saved','See all')+wpRecent(recent.slice(1,4))
   html+=wpHeading('Explore watch paths','explore','Browse all')+wpShelves(picks.length?picks:groups.slice(0,5))
   if(mine.length)html+=wpHeading('My Library','saved','View library')+wpShelves(mine.slice(0,5))
+  html+=wpHeading('Recently released')+newestReleases(items).map(({f,date})=>'<button class="line plain spread" onclick="why(\''+f.id+'\')"><b>'+wpTitle(f)+recentLabel(f)+'</b><span class="green">'+date+'</span></button>').join('')
   html+=releases
  }
- $('library').innerHTML=html
+ $('library').innerHTML=html+((section==='home'||section==='saved')?'<p class="wp-note">Episode data from '+external('https://www.tvmaze.com/','TVmaze')+(feedRevision?' · Checked '+new Date(feedRevision).toISOString().slice(0,10):'')+'</p>':'')
  if(!browse)return
  const q=$('exploreQuery'),category=section==='anime'?null:$('exploreCategory')
  q.value=browseTerm

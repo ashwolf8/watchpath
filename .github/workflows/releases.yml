@@ -1,0 +1,46 @@
+name: WatchPath release check
+on:
+  schedule:
+    - cron: '23 16 * * *'
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'ios/Resources/Releases.js'
+      - 'scripts/releases.mjs'
+      - '.github/workflows/releases.yml'
+permissions:
+  contents: write
+concurrency:
+  group: watchpath-releases
+  cancel-in-progress: false
+jobs:
+  update:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Validate catalog and retain prior episode counts
+        run: |
+          node scripts/test.mjs
+          if [ -n "$(git ls-remote origin refs/heads/catalog-live)" ]; then
+            git fetch --depth=1 origin refs/heads/catalog-live
+            git show FETCH_HEAD:episodes.json > previous.json
+            git rev-parse FETCH_HEAD > previous-commit
+          fi
+      - name: Check published episodes
+        run: node scripts/releases.mjs
+      - name: Publish only the validated JSON to the data branch
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          blob=$(git hash-object -w episodes.json)
+          tree=$(printf '100644 blob %s\tepisodes.json\n' "$blob" | git mktree)
+          parents=()
+          if [ -f previous-commit ]; then parents=(-p "$(cat previous-commit)"); fi
+          sha=$(git commit-tree "$tree" "${parents[@]}" -m "Daily verified WatchPath episodes")
+          git push origin "$sha:refs/heads/catalog-live"

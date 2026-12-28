@@ -90,7 +90,8 @@ static NSString *readFile(NSString *n,NSString *type){
  UIButton *cancel,*checkLogin;
  BOOL probing, retriedLoad, handingOff;
  BOOL ready,loading,working,syncAgain,visible,reconnect,initialPull;
- BOOL launched,failed;
+ BOOL launched,failed,checkingCatalog;
+ NSTimeInterval lastCheck;
  UILabel *message;
  UIButton *start;
  NSString *stage;
@@ -131,6 +132,8 @@ static NSString *readFile(NSString *n,NSString *type){
  js=[JSContext new];
  [js evaluateScript:readFile(@"Library",@"js")];
  if(js.exception){[self problem:@"Could not load collections"];return;}
+ [js evaluateScript:readFile(@"Releases",@"js")];
+ if(js.exception){[self problem:@"Could not load release dates"];return;}
  [js evaluateScript:script];
  if(!js||js.exception){[self problem:@"Could not start the planner"];return;}
  [self step:@"Opening saved progress"];
@@ -138,6 +141,8 @@ static NSString *readFile(NSString *n,NSString *type){
  JSValue *result=[js[@"setup"] callWithArguments:@[catalog,saved,[NSUUID UUID].UUIDString]];
  if(!result||js.exception){[self problem:@"Could not open progress. Your saved data was retained."];return;}
  reconnect=[result toBool];
+ NSString *feed=[[NSUserDefaults standardUserDefaults] stringForKey:@"watchpath.episodes.v1"];
+ if(feed)[js[@"updateCatalog"] callWithArguments:@[feed]];
  [self step:@"Preparing controls"];
  scroll=[UIScrollView new];scroll.contentInsetAdjustmentBehavior=2;[self.view addSubview:scroll];
  tabs=[UIView new];tabs.backgroundColor=rgb(0x15171e);[self.view addSubview:tabs];
@@ -146,9 +151,10 @@ static NSString *readFile(NSString *n,NSString *type){
  checkLogin=[self button:@"Check sign-in" style:@"lime" size:14 tag:-6];
  checkLogin.hidden=1;[self.view addSubview:checkLogin];
  __weak WatchPathController *weakSelf=self;
- [NSTimer scheduledTimerWithTimeInterval:15 repeats:1 block:^(NSTimer *t){[weakSelf sync];}];
+ [NSTimer scheduledTimerWithTimeInterval:15 repeats:1 block:^(NSTimer *t){[weakSelf sync];[weakSelf refreshCatalog];}];
  [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(syncOnWake:) name:UIApplicationDidBecomeActiveNotification object:nil];
  launched=1;
+ [self refreshCatalog];
  [self step:@"Drawing home screen"];
  [self layoutTracker];
  if(failed)return;
@@ -157,7 +163,34 @@ static NSString *readFile(NSString *n,NSString *type){
  if(reconnect){reconnect=0;[self connect:0];}
  } @catch(...) { [self problem:@"Unable to complete this step"]; }
 }
-- (void)syncOnWake:(NSNotification*)note {if(launched&&ready)[self sync];}
+- (void)refreshCatalog {
+ if(!launched || checkingCatalog)return;
+ NSTimeInterval now=NSDate.date.timeIntervalSince1970;
+ if(lastCheck>0 && now>=lastCheck && now-lastCheck<3600)return;
+ lastCheck=now;
+ if([[self run:@"refreshDates"] toBool])[self draw:0];
+ checkingCatalog=YES;
+ NSURL *url=[NSURL URLWithString:@"https://raw.githubusercontent.com/ashwolf8/watchpath/catalog-live/episodes.json"];
+ NSURLRequest *request=[NSURLRequest requestWithURL:url cachePolicy:NSURLRequestReloadIgnoringLocalCacheData timeoutInterval:15];
+ __weak WatchPathController *weakSelf=self;
+ [[[NSURLSession sharedSession] dataTaskWithRequest:request completionHandler:^(NSData *data,NSURLResponse *response,NSError *error){
+  NSString *json=nil;
+  if(!error && [response isKindOfClass:[NSHTTPURLResponse class]] &&
+     ((NSHTTPURLResponse *)response).statusCode==200 && data.length<=200000 && [response.URL isEqual:url])
+   json=[[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding];
+  dispatch_async(dispatch_get_main_queue(),^{
+   WatchPathController *c=weakSelf;
+   if(!c)return;
+   c->checkingCatalog=NO;
+   if(!json || !c->launched)return;
+   int result=[[c->js[@"updateCatalog"] callWithArguments:@[json]] toInt32];
+   if(result>0)[[NSUserDefaults standardUserDefaults] setObject:json forKey:@"watchpath.episodes.v1"];
+   if(result==2)[c draw:0];
+  });
+ }] resume];
+}
+
+- (void)syncOnWake:(NSNotification*)note {if(launched)[self refreshCatalog];if(launched&&ready)[self sync];}
 - (void)viewDidAppear:(BOOL)anim {
  [super viewDidAppear:anim];
  if(launched&&ready){[self draw:0];[self sync];}
@@ -461,4 +494,3 @@ static NSString *readFile(NSString *n,NSString *type){
 int main(int argc,char **argv){
  @autoreleasepool {return UIApplicationMain(argc,argv,0,@"AppDelegate");}
 }
-
