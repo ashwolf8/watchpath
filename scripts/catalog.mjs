@@ -48,7 +48,7 @@ for(const [type,prefix] of [['movie','m'],['tv_series','t']]){
   const ref=prefix==='t'?index.tv[r.id]:index.movie[r.id]
   if(ref!==undefined){
    const parts=prefix==='t'?Object.entries(ref).flatMap(([season,v])=>v.map(([offset,k,count])=>[season,offset,k,count])):[['0',0,ref,0]]
-   const details=parts.map(([, ,k])=>shows.get(k)).filter(Boolean)
+   const details=parts.slice().sort((a,b)=>Number(a[0]==='0')-Number(b[0]==='0')).map(([, ,k])=>shows.get(k)).filter(Boolean)
    const main=details.find(a=>a.poster)||details[0]
    anime[id]={original:s,title:main?.title||s,year:main?.year,poster:main?.poster,
     aliases:[...new Set(details.slice(0,4).flatMap(a=>[a.title,...a.aliases]))].slice(0,20),

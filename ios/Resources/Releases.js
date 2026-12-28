@@ -134,6 +134,7 @@ function applyReleases(films,text){
   f.title=f.title.replace(/ to E\d+$/,' to E'+((f.episodeOffset||0)+n))
   changed=true
  }
+ if(typeof episodeTypes!=='undefined')episodeTypes.update(data.anime)
  feedRevision=data.checked
  return changed
 }

@@ -45,3 +45,32 @@ article{padding:0 26px 18px;overflow-wrap:anywhere}
 @media(max-width:625px){#list{grid-template-columns:repeat(3,minmax(0,1fr));gap:18px 11px}.tools{gap:8px}.row b{font-size:14px}.row .meta{font-size:12px}article{padding:0 16px 10px}.hero{margin:0 -16px;padding-inline:16px}.intro{gap:14px}.intro .cover{width:27%}.buttons{gap:7px}.buttons button,.buttons a{padding:8px 10px;font-size:13px}.votes b{font-size:14px}.votes span{font-size:12px}.copy .hint{font-size:12px}}
 @media(max-width:480px){#list{grid-template-columns:repeat(2,minmax(0,1fr));gap:20px 14px}.tools span{display:none}h1{margin-top:12px}.bar strong{font-size:12px}.bar select{padding:8px}.buttons .swap{margin-left:0}}
 @media(prefers-reduced-motion:reduce){.art .poster{transition:none}.row:hover .poster{transform:none}}
+
+/* Episode guide and in-catalog playback */
+.key,.catalog-controls{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
+.key{margin:16px 0 6px}
+.Filler{color:#ffa354}
+.Recap{color:#c4a0ff}
+.key span,.tag{font-weight:750;font-size:13px;padding:3px 9px;border-radius:7px}
+.key .Filler,.tag.Filler{background:#ffa354;color:#221302}
+.key .Recap,.tag.Recap{background:#c4a0ff;color:#140a21}
+.ep-row{display:flex;gap:8px;align-items:flex-start;border-top:1px solid #303643;padding:9px 0}
+.ep-row details{flex:1;min-width:0;margin:0;border:0}
+.ep-row summary{flex-wrap:wrap;align-items:center;gap:5px 10px;overflow-wrap:anywhere}
+.ep-row summary span:nth-child(2){flex:1 1 120px}
+.ep-row summary:is(.Filler,.Recap) .epno{color:inherit}
+.ep-row button,.catalog-player button{min-height:42px;font-size:14px;padding:8px 12px}
+.play-ep{color:var(--accent);max-width:36%}
+.buttons .play{background:var(--accent);color:#101409;font-weight:750}
+dialog.catalog-player{width:min(98vw,1150px);max-width:100%;max-height:98dvh;padding:0;background:#101218}
+.catalog-player::backdrop{background:#030508f5}
+.catalog-player header,.catalog-controls{padding:10px 14px}
+.catalog-player strong{overflow-wrap:anywhere}
+.catalog-controls span{flex:1 1 120px;font-size:14px;color:#d7d9e0}
+.catalog-stage{position:relative;width:100%;aspect-ratio:16/9;max-height:calc(98dvh - 130px);background:black}
+.catalog-stage iframe{position:absolute;inset:0;width:100%;height:100%;border:none}
+@media(max-height:510px) and (orientation:landscape){
+ .catalog-player header,.catalog-controls{padding:3px 10px}
+ .catalog-player button{min-height:32px;padding:5px 10px}
+ .catalog-stage{max-height:calc(98dvh - 80px)}
+}

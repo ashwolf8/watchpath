@@ -236,7 +236,7 @@ function catalogEntry(mode){
 }
 function openCatalog(kind){
  const dialog=document.createElement('dialog'),frame=document.createElement('iframe')
- dialog.className='catalog-window';frame.title='WatchPath catalog'
+ dialog.className='catalog-window';frame.allow='autoplay; fullscreen; picture-in-picture; encrypted-media';frame.allowFullscreen=true;frame.title='WatchPath catalog'
  const close=document.createElement('button')
  close.textContent='×';close.setAttribute('aria-label','Close catalog')
  close.onclick=()=>dialog.close()
@@ -245,8 +245,8 @@ function openCatalog(kind){
   const {action,id,value}=e.data||{}
   if(action==='exit'){dialog.close();return}
   const saved=JSON.parse(deviceStore.getItem('wp:catalog')||'{}')
-  if(action==='ready'){close.hidden=true;frame.contentWindow.postMessage({action:'start',saved,kind},location.origin)}
-  if(action!=='save'||!/^([mt][1-9]\d{0,9})$/.test(id)||typeof value!=='string'||value.length>3200)return
+  if(action==='ready'){close.hidden=true;frame.contentWindow.postMessage({action:'start',saved,kind,player:new URLSearchParams(location.search).get('player')==='bingeapi',autoplay:deviceStore.getItem('wp:auto')==='1',animeLabels:episodeTypes.data},location.origin)}
+  if(action!=='save'||!/^([mt][1-9]\d{0,9})(?:-\d{1,4}-\d{1,5})?$/.test(id)||typeof value!=='string'||value.length>3200)return
   if(value)saved[id]=value;else delete saved[id]
   deviceStore.setItem('wp:catalog',JSON.stringify(saved))
   if(accountId){
@@ -257,8 +257,8 @@ function openCatalog(kind){
  }
  dialog.onclose=()=>{window.removeEventListener('message',receive);dialog.remove()}
  window.addEventListener('message',receive)
- frame.src='/catalog/?v=360'
+ frame.src='/catalog/?v=370'
  dialog.append(frame,close);document.body.append(dialog);dialog.showModal()
 }
 
-if(new URLSearchParams(location.search).get('catalog')==='movie')addEventListener('DOMContentLoaded',()=>{history.replaceState(null,'','/');openCatalog('movie')})
+if(new URLSearchParams(location.search).get('catalog')==='movie')addEventListener('DOMContentLoaded',()=>{const u=new URL(location.href);u.searchParams.delete('catalog');history.replaceState(null,'',u);openCatalog('movie')})

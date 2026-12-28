@@ -44,7 +44,7 @@ function restorePlayback(records){
  const favorites=JSON.parse(deviceStore.getItem('wp:catalog')||'{}')
  let updatedCatalog=false
  for(const [k,row] of Object.entries(records)){
-  if(/^p:catalog:[mt][1-9]\d{0,9}$/.test(k)&&typeof row[2]==='string'&&row[2].length<=3200){
+  if(/^p:catalog:[mt][1-9]\d{0,9}(?:-\d{1,4}-\d{1,5})?$/.test(k)&&typeof row[2]==='string'&&row[2].length<=3200){
    const id=k.slice(10)
    if(row[2])favorites[id]=row[2];else delete favorites[id]
    updatedCatalog=true

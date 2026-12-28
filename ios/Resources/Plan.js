@@ -166,7 +166,7 @@ function playback(id){
  const list=Array.from({length:f.episodes||1},(_,i)=>{
   const label=epLabel(f,i+1),pair=label.match(/^S(\d+) E(\d+)$/)
   const season=pair?.[1]||f.id.match(/-season-(\d+)$/)?.[1]||1
-  return {seconds:position(f,i),path:f.episodes&&f.id.startsWith('lib-')?libraryEpisodePath(f,i+1):f.episodes?'tv/'+f.im+'/'+season+'/'+(pair?.[2]||i+1):'movie/'+f.im,label,done:f.episodes?!!state[ep(f,i+1)]:watched(f)}
+  return {seconds:position(f,i),path:f.episodes&&f.id.startsWith('lib-')?libraryEpisodePath(f,i+1):f.episodes?'tv/'+f.im+'/'+season+'/'+(pair?.[2]||i+1):'movie/'+f.im,label:[label,episodeTypes.path(f,i+1)].filter(Boolean).join(' · '),done:f.episodes?!!state[ep(f,i+1)]:watched(f)}
  })
  return JSON.stringify({auto:state["p:auto"]===1,title:f.title,series:!!f.episodes,list,start:firstVideo(f)})
 }
@@ -188,7 +188,16 @@ function details(f){
  if(!['Collection','Library','Stats'].includes(previous)&&!watched(f))line(skipped(f)?'Restore to path':'Skip for this movie',()=>set(skipKey(f),!skipped(f)))
  if(f.episodes){
  head('Episodes · '+count(f)+' / '+f.episodes)
- for(let i=1;i<=f.episodes;i++)button(epLabel(f,i),16+87*((i-1)%4),y+45*Math.floor((i-1)/4),81,40,()=>toggleEp(f,i),state[ep(f,i)]?'lime':'panel')
+ const tags=Array.from({length:f.episodes},(_,i)=>episodeTypes.path(f,i+1))
+ if(tags.some(Boolean)){
+  label('● F · Filler',16,y,165,26,14,'Filler')
+  label('● R · Recap',190,y,165,26,14,'Recap')
+  y+=34
+ }
+ for(let i=1;i<=f.episodes;i++){
+  const tag=tags[i-1],done=state[ep(f,i)]
+  button((done?'✓ ':'')+epLabel(f,i)+(tag?' '+tag[0]:''),16+87*((i-1)%4),y+45*Math.floor((i-1)/4),81,40,()=>toggleEp(f,i),tag||(done?'lime':'panel'),12)
+ }
  y+=45*Math.ceil(f.episodes/4)
  }
  if(f.reason){line('Why watch this?',()=>reveal('why'));if(expanded.has('why'))para(f.reason+' '+f.confidence)}
@@ -396,11 +405,19 @@ function refreshDates(){return datedReleases(db.films)}
 function catalogState(kind){
  const saved={}
  for(const [key,value] of Object.entries(state)){
-  if(/^p:catalog:[mt][1-9]\d{0,9}$/.test(key)&&typeof value==='string'&&value.length<=3200&&value)saved[key.slice(10)]=value
+  if(/^p:catalog:[mt][1-9]\d{0,9}(?:-\d{1,4}-\d{1,5})?$/.test(key)&&typeof value==='string'&&value.length<=3200&&value)saved[key.slice(10)]=value
  }
- return JSON.stringify({kind,saved})
+ return JSON.stringify({kind,saved,player:true,autoplay:state['p:auto']===1,animeLabels:episodeTypes.data})
 }
 function catalogWrite(id,value){
+ if(/^[mt][1-9]\d{0,9}-\d{1,4}-\d{1,5}$/.test(id)){
+  if(typeof value!=='string'||value.length>220)return false
+  try{
+   const p=JSON.parse(value)
+   if(!(Number.isSafeInteger(p.seconds)&&p.seconds>=0&&p.seconds<86400&&typeof p.done==='boolean'&&Number.isSafeInteger(p.at)&&p.at>0))return false
+  }catch{return false}
+  set('p:catalog:'+id,value);return true
+ }
  if(!/^[mt][1-9]\d{0,9}$/.test(id)||typeof value!=='string'||value.length>3200)return false
  if(value){
   try{const r=JSON.parse(value);if(typeof r.title!=='string'||r.title.length>500||![1,2].includes(r.state))return false}catch{return false}

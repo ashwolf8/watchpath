@@ -69,9 +69,8 @@ async function main(){
  console.log(report)
  if(process.env.GITHUB_STEP_SUMMARY)fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY,report)
  const anime=await animeUpdates(previous.anime)
- const out=JSON.stringify({version:1,checked,anime,animeSource:'https://jikan.moe/',source:'https://www.tvmaze.com/',license:'https://creativecommons.org/licenses/by-sa/4.0/',rows:[...records.values()]},null,1)+'\n'
+ const out=JSON.stringify({version:1,checked,anime,animeSource:'https://jikan.lucashdo.com/',source:'https://www.tvmaze.com/',license:'https://creativecommons.org/licenses/by-sa/4.0/',rows:[...records.values()]},null,1)+'\n'
  if(!releaseRows(out))throw Error('Invalid release feed')
  fs.writeFileSync('episodes.json',out)
 }
 if(pathToFileURL(process.argv[1]).href===import.meta.url)await main()
-

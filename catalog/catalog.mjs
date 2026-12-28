@@ -1,3 +1,4 @@
+import {makePlayer,playableDate} from './playback.mjs?v=370'
 import {metadata,cardData,hydrate,rating,runtime,picture} from './metadata.mjs?v=360'
 import {normal,words,bucket,rank} from './search.mjs'
 const $=s=>document.querySelector(s),dlg=$('#detail'),q=$('#q')
@@ -48,7 +49,9 @@ function change(id,obj){
  send({action:'save',id,value})
 
 }
-function setup({saved,kind}){
+const playback=makePlayer(send)
+function setup({saved,kind,player,autoplay,animeLabels}){
+ playback.setup({saved,player,autoplay});episodeTypes.update(animeLabels)
  load(saved)
  const handoff=/^(movie|tv):(tt[0-9]{5,10})$/.exec(kind)
  if(handoff){mode=handoff[1];directOpen(handoff[1],handoff[2]);return}
@@ -120,7 +123,48 @@ function showCards(list,seq){
   if(i!=null)drawCard(rows[i],list[i],item)
  })
 }
-function guideTMDB(id,seasons){
+function tagKey(){
+ const key=el('div',null,'key')
+ key.append(el('span','F · Filler','Filler'),el('span','R · Recap','Recap'))
+ return key
+}
+function mediaAction(row,item){
+ if(!playback.enabled())return null
+ const id=row[0]
+ if(type(id)==='movie'){
+  if(!playableDate(item.date))return el('span',item.date?'Upcoming release':'Release date pending','hint')
+  const b=btn('',()=>playback.start(id,item.title,0,[{n:0,date:item.date}],0,refresh),'play primary')
+  function refresh(){b.textContent='▶ '+playback.label(id,0,0)}
+  refresh();return b
+ }
+ let last=playback.last(id)
+ const first=(item.seasons||[]).filter(([n,,count])=>n>0&&count>0).sort((a,b)=>a[0]-b[0])[0]
+ if(!first)return null
+ function refresh(){
+  last=playback.last(id)
+  b.textContent=last?'▶ Resume S'+last.s+' E'+last.n:'▶ Play first episode'
+ }
+ const b=btn('',async()=>{
+  b.disabled=true
+  const season=last?.s||first[0]
+  try{
+   const rows=await seasonQueue(id,season,item.seasons)
+   const i=last?rows.findIndex(r=>r.n===last.n):rows.findIndex(r=>playableDate(r.date))
+   if(i<0||!playableDate(rows[i].date)){b.textContent='Choose an aired episode';return}
+   if(dlg.open&&b.isConnected)playback.start(id,item.title,season,rows,i,refresh)
+  }catch{b.textContent='Retry playback'}
+  finally{b.disabled=false}
+ },'play primary')
+ b.refresh=refresh;refresh()
+ if(item.date&&!playableDate(item.date))return el('span','Upcoming release','hint')
+ return b
+}
+async function seasonQueue(id,num,seasons){
+ const {episodes}=await metadata('season',{id,season:num},lang)
+ const tagged=episodeTypes.season(id,num,seasons)
+ return episodes.map(([n,title,date,minutes,overview])=>({n,title,date,minutes,overview,tag:tagged?.(n)||''}))
+}
+function guideTMDB(id,seasons,showTitle){
  const box=el('section',null,'seasons')
  box.append(el('h3','Seasons & episodes'))
  const list=el('select')
@@ -132,28 +176,42 @@ function guideTMDB(id,seasons){
   opt.value=String(num);list.append(opt)
  }
  list.onchange=async()=>{
-  const choice=list.value
+  const choice=list.value,s=Number(choice)
   output.replaceChildren()
   if(!choice)return
   output.append(el('p','Loading episodes…','hint'))
   try{
-   const {episodes}=await metadata('season',{id,season:choice},lang)
+   const episodes=await seasonQueue(id,s,seasons)
    if(list.value!==choice||!box.isConnected)return
    output.replaceChildren()
    if(!episodes.length)output.append(el('p','No episodes listed yet.','hint'))
+   if(s===0&&playback.enabled())output.append(el('p','This player does not support season 0 specials.','hint'))
+   if(episodeTypes.season(id,s,seasons)){
+    output.append(tagKey(),el('p','Unmarked episodes have no confirmed filler or recap tag.','hint'))
+   }
    const today=new Date().toISOString().slice(0,10)
-   for(const [n,title,date,minutes,overview] of episodes){
+   const updates=[]
+   episodes.forEach(({n,title,date,minutes,overview,tag},i)=>{
+    const line=el('div',null,'ep-row')
     const ep=el('details'),toggle=el('summary')
     toggle.append(el('span','E'+n,'epno'),localText('span',title||'Episode '+n))
+    if(tag){toggle.classList.add(tag);toggle.append(el('b',tag,'tag '+tag))}
     ep.append(toggle,el('div',[date>today?'Upcoming':null,date||'Air date pending',runtime(minutes)].filter(Boolean).join(' · '),'hint'))
     if(overview)ep.append(localText('p',overview))
-    output.append(ep)
-   }
+    line.append(ep)
+    if(playback.enabled()&&s>0&&n>0&&playableDate(date)){
+     const b=btn('',()=>playback.start(id,showTitle,s,episodes,i,()=>{updates.forEach(update=>update());dlg.querySelector('.play')?.refresh?.()}),'play-ep')
+     const update=()=>{b.textContent=(playback.watched(id,s,n)?'✓ ':'▶ ')+playback.label(id,s,n);b.setAttribute('aria-label',b.textContent+' episode '+n)}
+     updates.push(update);update();line.append(b)
+    }else if(date>today)line.append(el('span','Upcoming','hint'))
+    output.append(line)
+   })
   }catch{if(choice===list.value)output.replaceChildren(btn('Retry episodes',list.onchange))}
  }
  box.append(list,output)
  return box
 }
+
 function information(box,row,item){
  const [id,title]=row,a=anime[id]
  const hero=el('div',null,'hero')
@@ -184,7 +242,7 @@ function information(box,row,item){
   const trailer=link('▶  Official trailer ↗','https://www.youtube.com/watch?v='+item.trailer)
   trailer.className='trailer';facts.append(trailer)
  }
- if(item?.seasons?.length)facts.append(guideTMDB(id,item.seasons))
+ if(item?.seasons?.length)facts.append(guideTMDB(id,item.seasons,item.title))
  return facts
 }
 let detailSeq=0,direct=false
@@ -208,9 +266,11 @@ function open(row){
  const box=el('div'),extra=el('div'),buttons=el('div',null,'buttons')
  const status=el('div','Loading TMDB details…','hint')
  const renderButtons=()=>{
+  const play=buttons.querySelector('.play')
   const entry=store[id]
   const changeTo=state=>{change(id,state?{title:title.slice(0,500),state}:null);renderButtons()}
   buttons.replaceChildren(btn(entry?'Remove from saved':'+ Save',()=>changeTo(entry?0:1),'primary'),btn(entry?.state===2?'✓ Watched':'Mark watched',()=>changeTo(entry?.state===2?1:2)))
+  if(play)buttons.prepend(play)
   buttons.append(btn(lang==='ar'?'English':'العربية',()=>{language(lang==='ar'?'en':'ar');open(row)},'swap'))
  }
  renderButtons()
@@ -225,6 +285,9 @@ function open(row){
    const item=await metadata('detail',{id},lang)
    if(seq!==detailSeq||!dlg.open)return
    extra.replaceChildren(information(box,row,item))
+   const play=mediaAction(row,item)
+   if(play)buttons.prepend(play)
+   if(play?.matches('button'))extra.prepend(el('p','Playback by BingeAPI · Availability varies by title and region.','hint'))
    status.replaceChildren()
   }catch{
    if(seq===detailSeq)status.replaceChildren(btn('TMDB unavailable · Retry',refresh))
@@ -403,4 +466,3 @@ else location.replace('/?catalog=movie')
 init()
 setInterval(()=>{if(!document.hidden&&!dlg.open)init()},3600000)
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&meta&&!dlg.open)display()})
-

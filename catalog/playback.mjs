@@ -1,0 +1,187 @@
+function nextCountdown(){
+ let timer=null
+ function stop(){
+  if(timer!==null)clearInterval(timer)
+  timer=null
+ }
+ function start(label,button,advance){
+  stop()
+  let seconds=10
+  const cancel=()=>{stop();button.hidden=true;label.textContent='Autoplay cancelled'}
+  button.hidden=false
+  button.onclick=cancel
+  const update=()=>{label.textContent='Next episode in '+seconds+'s'}
+  update()
+  timer=setInterval(()=>{
+   if(document.hidden){cancel();return}
+   if(--seconds>0){update();return}
+   stop();button.hidden=true;advance()
+  },1000)
+ }
+ return {start,stop}
+}
+// Save positions independently from watched flags. Never let the initial zero
+// from a loading iframe erase the checkpoint before the seek is acknowledged.
+function trackPosition(frame,origin,start,save,finish,status){
+ let goal=Number.isSafeInteger(start)&&start>0&&start<86400?start:0
+ let playing=false,duration=0,tries=0,last=-1,marked=false,ended=false
+ function seek(){
+  if(!goal||!playing||!duration)return
+  if(goal>=duration){goal=0;return}
+  frame.contentWindow.postMessage({source:'bingeapi_player_command',command:'seek',value:goal},origin)
+  tries++
+ }
+ return (event,value)=>{
+  if(event==='duration'&&Number.isFinite(value)&&value>0&&value<86400){
+   duration=value;if(!tries)seek()
+  }
+  if(event==='play'){playing=true;ended=false;if(!tries)seek()}
+  if(event==='pause'){playing=false;save(null,true)}
+  if(event==='ended'&&!ended&&duration&&!goal&&last>=duration*.9){
+   ended=true;playing=false;save(0,true,duration);return true
+  }
+  if(event!=='time'||!playing||!duration||!Number.isFinite(value)||value<0||value>duration+1)return
+  if(goal){
+   if(Math.abs(value-goal)>5){
+    if(tries<3)seek()
+    else status('Could not resume automatically. Seek to '+formatClock(goal)+' to continue.')
+    return
+   }
+   status("BingeAPI");goal=0
+  }
+  const sec=Math.floor(value)
+  if(sec===last||sec===0)return
+  last=sec
+  const complete=value>=duration*.9
+  const nearEnd=duration-value<=Math.min(10,duration*.02)
+  save(nearEnd?0:sec,nearEnd||(!marked&&complete),duration)
+  if(complete&&!marked){marked=true;finish()}
+ }
+}
+function formatClock(n){
+ return (n>=3600?Math.floor(n/3600)+':':'')+String(Math.floor(n/60)%60).padStart(2,'0')+':'+String(n%60).padStart(2,'0')
+}
+// Full catalog sessions keep an independent checkpoint per TMDB season and episode.
+const playerOrigin='https://bingeapi.st'
+const markPattern=/^([mt][1-9]\d{0,9})-(\d{1,4})-(\d{1,5})$/
+export function streamPath(id,s=0,n=0){
+ if(typeof id!=='string'||!/^[mt][1-9]\d{0,9}$/.test(id))return ''
+ if(id[0]==='m')return s===0&&n===0?'movie/'+id.slice(1):''
+ return Number.isInteger(s)&&s>0&&s<10000&&Number.isInteger(n)&&n>0&&n<100000?'tv/'+id.slice(1)+'/'+s+'/'+n:''
+}
+export function playableDate(date){
+ if(typeof date!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(date))return false
+ const stamp=Date.parse(date)
+ return stamp<=Date.now()&&new Date(stamp).toISOString().slice(0,10)===date
+}
+export function makePlayer(send){
+ const marks=new Map()
+ let enabled=false,auto=false,cleanup=()=>{}
+ const key=(id,s,n)=>id+'-'+s+'-'+n
+ const label=(id,s,n)=>{
+  const pos=marks.get(key(id,s,n))
+  return pos?.seconds?'Resume '+formatClock(pos.seconds):pos?.done?'Replay':'Play'
+ }
+ function setup({player,autoplay,saved}){
+  enabled=player===true;auto=autoplay===true
+  for(const [k,value] of Object.entries(saved||{})){
+   if(!markPattern.test(k))continue
+   try{
+    const r=JSON.parse(value)
+    if(Number.isSafeInteger(r.seconds)&&r.seconds>=0&&r.seconds<86400&&Number.isSafeInteger(r.at)&&r.at>0&&typeof r.done==='boolean')marks.set(k,r)
+   }catch{}
+  }
+ }
+ function last(id){
+  let mark
+  for(const [k,value] of marks){
+   const m=markPattern.exec(k)
+   if(m?.[1]===id&&value.seconds>0&&(!mark||value.at>mark.at))mark={...value,s:+m[2],n:+m[3]}
+  }
+  return mark
+ }
+ function button(text,fn){
+  const b=document.createElement('button');b.textContent=text;b.onclick=fn;return b
+ }
+ function start(id,title,s,items,index,after){
+  if(!enabled||!items[index])return
+  const queue=items.filter(v=>streamPath(id,s,v.n)&&playableDate(v.date))
+  if(!queue.includes(items[index]))return
+  const d=document.createElement('dialog')
+  d.className='catalog-player'
+  const head=document.createElement('header'),name=document.createElement('strong'),stage=document.createElement('div'),foot=document.createElement('div')
+  stage.className='catalog-stage';foot.className='catalog-controls'
+  head.append(name,button('Close',()=>d.close()))
+  d.append(head,stage,foot)
+  d.setAttribute('aria-label','WatchPath player')
+  document.body.append(d)
+  d.showModal()
+  function show(i){
+   cleanup()
+   const v=queue[i],k=key(id,s,v.n),prior=marks.get(k)
+   name.textContent=title+(s?' · S'+s+' E'+v.n+(v.tag?' · '+v.tag:''):'')
+   const iframe=document.createElement('iframe'),status=document.createElement('span')
+   const countdown=nextCountdown(),cancel=button('Cancel',()=>{}),retry=button('Retry',()=>show(i))
+   const next=queue[i+1]
+   status.setAttribute('role','status')
+   retry.hidden=cancel.hidden=true
+   status.textContent='Connecting to BingeAPI…'
+   foot.replaceChildren(status,retry,cancel)
+   if(next)foot.append(button('Next · E'+next.n+(next.tag?' · '+next.tag:''),()=>show(i+1)))
+   let stamp=0,dirty=false
+   function flush(){
+    if(!dirty)return
+    send({action:'save',id:k,value:JSON.stringify(marks.get(k))})
+    stamp=Date.now();dirty=false
+   }
+   function save(sec,force,duration){
+    if(sec!==null){
+     marks.set(k,{seconds:sec,done:!!marks.get(k)?.done,at:Date.now(),duration:Math.floor(duration||0)})
+     dirty=true
+    }
+    if(force||Date.now()-stamp>10000)flush()
+   }
+   function finish(){
+    const p=marks.get(k)
+    if(p){p.done=true;dirty=true;flush()}
+    status.textContent='Watched'
+   }
+   const track=trackPosition(iframe,playerOrigin,prior?.seconds||0,save,finish,msg=>status.textContent=msg)
+   const fail=()=>{
+    countdown.stop();cancel.hidden=true
+    status.textContent='Playback unavailable or delayed. Try another server or retry.'
+    retry.hidden=false
+   }
+   const timer=setTimeout(fail,25000)
+   function receive(e){
+    if(e.origin!==playerOrigin||!iframe.contentWindow||e.source!==iframe.contentWindow||e.data?.source!=='bingeapi_player')return
+    const {event,info}=e.data
+    if(event==='error'){clearTimeout(timer);fail();return}
+    if(event==='play'){
+     clearTimeout(timer);retry.hidden=true;countdown.stop();cancel.hidden=true;status.textContent='BingeAPI'
+    }
+    if(track(event,info)&&auto&&next)countdown.start(status,cancel,()=>{if(d.open)show(i+1)})
+   }
+   window.addEventListener('message',receive)
+   window.addEventListener('pagehide',flush)
+   document.addEventListener('visibilitychange',flush)
+   cleanup=()=>{
+    flush();clearTimeout(timer);countdown.stop()
+    window.removeEventListener('pagehide',flush)
+    document.removeEventListener('visibilitychange',flush)
+    window.removeEventListener('message',receive)
+    iframe.remove()
+   }
+   iframe.title=name.textContent
+   iframe.allow='autoplay; fullscreen; picture-in-picture; encrypted-media'
+   iframe.allowFullscreen=true
+   iframe.referrerPolicy='strict-origin'
+   iframe.setAttribute('sandbox','allow-scripts allow-same-origin allow-presentation')
+   iframe.src=playerOrigin+'/embed/'+streamPath(id,s,v.n)+'?color=c1fa65&autoplay=1&resume=0&episodes=0&next=0&autonext=0'
+   stage.replaceChildren(iframe)
+  }
+  d.onclose=()=>{cleanup();cleanup=()=>{};d.remove();after?.()}
+  show(queue.indexOf(items[index]))
+ }
+ return {setup,start,label,last,enabled:()=>enabled,watched:(id,s,n)=>!!marks.get(key(id,s,n))?.done}
+}

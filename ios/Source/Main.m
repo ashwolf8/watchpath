@@ -79,7 +79,7 @@ static NSString *readFile(NSString *n,NSString *type){
 }
 @end
 
-// Shared online catalog. Only a typed bookmark event can reach the native state.
+// Shared online catalog. Only a validated bookmark or playback checkpoint can reach the native state.
 @interface WPCatalog : UIViewController <WKScriptMessageHandler,WKNavigationDelegate>
 @property(nonatomic,strong) WKWebView *web;
 @property(nonatomic,copy) NSString *initial;
@@ -93,6 +93,9 @@ static NSString *readFile(NSString *n,NSString *type){
  self.navigationItem.leftBarButtonItem=[[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemDone target:self action:@selector(closeCatalog)];
  self.navigationItem.rightBarButtonItem=[[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemRefresh target:self action:@selector(loadCatalog)];
  WKWebViewConfiguration *cfg=[WKWebViewConfiguration new];
+ cfg.allowsInlineMediaPlayback=YES;
+ cfg.allowsPictureInPictureMediaPlayback=YES;
+ cfg.mediaTypesRequiringUserActionForPlayback=WKAudiovisualMediaTypeNone;
  cfg.websiteDataStore=WKWebsiteDataStore.nonPersistentDataStore;
  [cfg.userContentController addScriptMessageHandler:self name:@"catalog"];
  self.web=[[WKWebView alloc] initWithFrame:self.view.bounds configuration:cfg];
@@ -103,7 +106,7 @@ static NSString *readFile(NSString *n,NSString *type){
  [self loadCatalog];
 }
 - (void)loadCatalog {
- [self.web loadRequest:[NSURLRequest requestWithURL:[NSURL URLWithString:@"https://getwatchpath.com/catalog/?v=360"] cachePolicy:NSURLRequestReloadIgnoringLocalCacheData timeoutInterval:25]];
+ [self.web loadRequest:[NSURLRequest requestWithURL:[NSURL URLWithString:@"https://getwatchpath.com/catalog/?v=370"] cachePolicy:NSURLRequestReloadIgnoringLocalCacheData timeoutInterval:25]];
 }
 - (void)closeCatalog {
  [self.web.configuration.userContentController removeScriptMessageHandlerForName:@"catalog"];
@@ -116,8 +119,12 @@ static NSString *readFile(NSString *n,NSString *type){
  NSURL *u=a.request.URL;
  BOOL https=[u.scheme isEqualToString:@"https"];
  BOOL local=https&&[u.host isEqualToString:@"getwatchpath.com"]&&!u.port&&[u.path hasPrefix:@"/catalog"];
+ if(a.targetFrame&&!a.targetFrame.mainFrame){
+  BOOL allowed=https||[u.scheme isEqualToString:@"about"]||[u.scheme isEqualToString:@"blob"];
+  answer(allowed?WKNavigationActionPolicyAllow:WKNavigationActionPolicyCancel);return;
+ }
  if(https&&a.navigationType==WKNavigationTypeLinkActivated&&(!local||!a.targetFrame)){
-  NSSet *domains=[NSSet setWithArray:@[@"www.youtube.com",@"www.themoviedb.org",@"www.afterframe.my",@"developer.themoviedb.org",@"www.tvmaze.com",@"myanimelist.net",@"anilist.co",@"opendatacommons.org",@"getwatchpath.com"]];
+  NSSet *domains=[NSSet setWithArray:@[@"jikan.lucashdo.com",@"www.animefillerlist.com",@"www.youtube.com",@"www.themoviedb.org",@"www.afterframe.my",@"developer.themoviedb.org",@"www.tvmaze.com",@"myanimelist.net",@"anilist.co",@"opendatacommons.org",@"getwatchpath.com"]];
   if(u.host&&[domains containsObject:u.host])[[UIApplication sharedApplication] openURL:u options:@{} completionHandler:nil];
   answer(WKNavigationActionPolicyCancel);return;
  }
@@ -188,6 +195,8 @@ static NSString *readFile(NSString *n,NSString *type){
  js=[JSContext new];
  [js evaluateScript:readFile(@"Library",@"js")];
  if(js.exception){[self problem:@"Could not load collections"];return;}
+ [js evaluateScript:readFile(@"EpisodeTypes",@"js")];
+ if(js.exception){[self problem:@"Could not load episode labels"];return;}
  [js evaluateScript:readFile(@"Releases",@"js")];
  if(js.exception){[self problem:@"Could not load release dates"];return;}
  [js evaluateScript:script];
@@ -269,8 +278,9 @@ static NSString *readFile(NSString *n,NSString *type){
 - (UIButton*)button:(NSString*)title style:(NSString*)style size:(double)size tag:(NSInteger)tag {
  UIButton *b=[UIButton buttonWithType:0];b.tag=tag;
  BOOL bright=[style isEqualToString:@"lime"],link=[style isEqualToString:@"link"];
- b.backgroundColor=rgb(bright?0xc1fa65:link?0x090b10:0x1b1e26);
- [b setTitle:title forState:0];[b setTitleColor:rgb(bright?0x0c0e12:link?0xc1fa65:0xf6f7fa) forState:0];
+ BOOL filler=[style isEqualToString:@"Filler"],recap=[style isEqualToString:@"Recap"];
+ b.backgroundColor=rgb(filler?0xffa354:recap?0xc4a0ff:bright?0xc1fa65:link?0x090b10:0x1b1e26);
+ [b setTitle:title forState:0];[b setTitleColor:rgb((bright||filler||recap)?0x0c0e12:link?0xc1fa65:0xf6f7fa) forState:0];
  b.titleLabel.font=[UIFont systemFontOfSize:size weight:0.3];b.titleLabel.numberOfLines=2;b.titleLabel.textAlignment=1;
  b.titleLabel.adjustsFontSizeToFitWidth=1;b.titleLabel.minimumScaleFactor=0.72;
  b.layer.cornerRadius=12;b.clipsToBounds=1;
@@ -295,7 +305,7 @@ static NSString *readFile(NSString *n,NSString *type){
   if([kind isEqualToString:@"text"]){
    UILabel *l=[UILabel new];l.text=s;l.numberOfLines=0;l.adjustsFontSizeToFitWidth=1;l.minimumScaleFactor=0.68;
    l.font=[UIFont systemFontOfSize:size weight:[style isEqualToString:@"mut"]?0:0.36];
-   l.textColor=rgb([style isEqualToString:@"mut"]?0xb8bdc9:[style isEqualToString:@"green"]?0xc1fa65:0xffffff);v=l;
+   l.textColor=rgb([style isEqualToString:@"Filler"]?0xffa354:[style isEqualToString:@"Recap"]?0xc4a0ff:[style isEqualToString:@"mut"]?0xb8bdc9:[style isEqualToString:@"green"]?0xc1fa65:0xffffff);v=l;
   }else if([kind isEqualToString:@"image"]){
    UIImageView *iv=[UIImageView new];iv.backgroundColor=rgb(0x1b1e26);
    NSString *p=[[NSBundle mainBundle] pathForResource:([s hasPrefix:@"lib-"]?[[s componentsSeparatedByString:@"-season-"] firstObject]:s) ofType:@"webp" inDirectory:@"Posters"];
@@ -344,7 +354,8 @@ static NSString *readFile(NSString *n,NSString *type){
    if(!c)return;
    if([[c->js[@"catalogWrite"] callWithArguments:@[key,value]] toBool]){
     weakCatalog.initial=[[c->js[@"catalogState"] callWithArguments:@[kind]] toString];
-    [c refresh:0];
+    if([key containsString:@"-"]){[c persist];if([[c run:@"dirty"] toBool])[c sync];}
+    else [c refresh:0];
    }
   };
   UINavigationController *nav=[[UINavigationController alloc] initWithRootViewController:vc];

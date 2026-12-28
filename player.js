@@ -127,7 +127,7 @@ function formatClock(n){
    dispose()
    stage.replaceChildren()
    foot.replaceChildren()
-   d.querySelector('.wp-kind').textContent=s.kind+(s.episode?' · '+epName(x,s.episode):'')
+   d.querySelector('.wp-kind').textContent=s.kind+(s.episode?' · '+([epName(x,s.episode),episodeTypes.path(x,s.episode)].filter(Boolean).join(' · ')):'')
    if(s.type==='youtube'){
     const frame=document.createElement('iframe')
     frame.title=title+' '+s.kind
@@ -145,7 +145,7 @@ function formatClock(n){
    const select=document.createElement('select')
    if(s.episode){
     select.setAttribute('aria-label','Choose episode')
-    for(const item of sources)select.add(new Option(epName(x,item.episode),item.episode,false,item===s))
+    for(const item of sources)select.add(new Option(([epName(x,item.episode),episodeTypes.path(x,item.episode)].filter(Boolean).join(' · ')),item.episode,false,item===s))
     select.onchange=()=>{show(sources[select.selectedIndex]);foot.querySelector('select').focus()}
     foot.append(select)
     const next=sources.find(item=>item.episode===s.episode+1)
@@ -201,7 +201,7 @@ function formatClock(n){
       if(next)countdown.start(status,cancel,()=>{if(d.open)show(next)})
      }
     }
-    frame.title=title+' · '+(s.episode?epName(x,s.episode):'Movie')
+    frame.title=title+' · '+(s.episode?([epName(x,s.episode),episodeTypes.path(x,s.episode)].filter(Boolean).join(' · ')):'Movie')
     frame.allow='autoplay; fullscreen; picture-in-picture; encrypted-media'
     frame.allowFullscreen=true
     frame.referrerPolicy='strict-origin'
@@ -279,7 +279,7 @@ function formatClock(n){
    const pick=()=>full.find(s=>s.episode&&s.episode===Number(deviceStore.getItem('wp:last:'+x.id))&&Number(deviceStore.getItem('wp:resume:'+x.id+':'+s.episode))>0)||full.find(s=>!s.episode||!episodes(x).includes(s.episode))||full[0]
    const label=()=>{
     const s=pick(),t=Number(deviceStore.getItem('wp:resume:'+x.id+':'+(s.episode||0)))
-    return (t?'Resume':s.episode?'Watch':'Watch now')+(s.episode?' '+epName(x,s.episode):'')+(t?' · '+formatClock(t):'')
+    return (t?'Resume':s.episode?'Watch':'Watch now')+(s.episode?' '+([epName(x,s.episode),episodeTypes.path(x,s.episode)].filter(Boolean).join(' · ')):'')+(t?' · '+formatClock(t):'')
    }
    action(label(),pick)
    const btn=host.querySelector('button')
