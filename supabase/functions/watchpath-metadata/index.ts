@@ -39,20 +39,27 @@ function basic(d:any,kind:string){
  rating:d.vote_average,votes:d.vote_count,overview:d.overview||''}
 }
 async function info(id:string,lang:string,full=false){
- const d=await get(addr(id),lang,full?{append_to_response:'credits,videos',include_video_language:'ar,en,null'}:{})
- let meta=basic(d,type(id))
+ // Some localized TMDB responses lag the primary record. Keep numeric fields in sync.
+ const base=await get(addr(id),'en-US',lang==='ar-SA'&&!full?{append_to_response:'translations'}:full?{append_to_response:'credits,videos',include_video_language:'ar,en,null'}:{})
+ const meta=basic(base,type(id))
  if(meta.id!==id)throw 404
- if(!full)return meta
- if(!meta.overview&&lang==='ar-SA'){
-  const en=await get(addr(id),'en-US').catch(()=>null)
-  if(en?.overview)meta.overview=en.overview
+ if(!full){
+  const ar=base.translations?.translations?.find((x:any)=>x.iso_639_1==='ar')?.data
+  if(ar){meta.title=ar.title||ar.name||meta.title;meta.overview=ar.overview||meta.overview}
+  return meta
  }
+ const d=lang==='ar-SA'?await get(addr(id),lang,{append_to_response:'credits,videos',include_video_language:'ar,en,null'}).catch(()=>base):base
+ if(d.id!==base.id)throw 404
+ meta.title=d.title||d.name||meta.title
+ meta.overview=d.overview||meta.overview
+ meta.poster=d.poster_path||meta.poster
+ meta.backdrop=d.backdrop_path||meta.backdrop
  const trailers=(d.videos?.results||[]).filter((v:any)=>v.site==='YouTube'&&v.official&&v.type==='Trailer'&&/^[\w-]{11}$/.test(v.key))
- return {...meta,runtime:d.runtime||d.episode_run_time?.[0],genres:d.genres?.map((g:any)=>g.name),
+ return {...meta,runtime:base.runtime||base.episode_run_time?.[0],genres:d.genres?.map((g:any)=>g.name),
   cast:d.credits?.cast?.slice(0,8).map((p:any)=>p.name),
   directors:d.credits?.crew?.filter((p:any)=>p.job==='Director').map((p:any)=>p.name).slice(0,5),
   creators:d.created_by?.map((p:any)=>p.name),trailer:(trailers.find((v:any)=>v.iso_639_1===lang.slice(0,2))||trailers[0])?.key,
-  seasons:d.seasons?.map((s:any)=>[s.season_number,s.name,s.episode_count,s.air_date]),episodes:d.number_of_episodes}
+  seasons:base.seasons?.map((s:any)=>[s.season_number,d.seasons?.find((v:any)=>v.season_number===s.season_number)?.name||s.name,s.episode_count,s.air_date]),episodes:base.number_of_episodes}
 }
 Deno.serve(async req=>{
  const from=req.headers.get('Origin')

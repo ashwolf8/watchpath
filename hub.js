@@ -245,7 +245,7 @@ function openCatalog(kind){
   const {action,id,value}=e.data||{}
   if(action==='exit'){dialog.close();return}
   const saved=JSON.parse(deviceStore.getItem('wp:catalog')||'{}')
-  if(action==='ready')frame.contentWindow.postMessage({action:'start',saved,kind},location.origin)
+  if(action==='ready'){close.hidden=true;frame.contentWindow.postMessage({action:'start',saved,kind},location.origin)}
   if(action!=='save'||!/^([mt][1-9]\d{0,9})$/.test(id)||typeof value!=='string'||value.length>3200)return
   if(value)saved[id]=value;else delete saved[id]
   deviceStore.setItem('wp:catalog',JSON.stringify(saved))

@@ -1,6 +1,12 @@
 name: WatchPath IPA
 on:
   workflow_dispatch:
+    inputs:
+      runner:
+        description: GitHub Mac runner
+        type: choice
+        options: [macos-26, macos-15-intel, macos-15]
+        default: macos-26
   push:
     branches: [main]
     paths: ['ios/**', 'index.html', '.github/workflows/ios.yml']
@@ -8,7 +14,7 @@ permissions:
   contents: read
 jobs:
   build:
-    runs-on: macos-15-intel
+    runs-on: ${{ inputs.runner || 'macos-26' }}
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@v5

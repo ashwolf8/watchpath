@@ -96,7 +96,8 @@ function drawCard(b,row,item){
  const art=el('span',null,'art '+type(id))
  const src=picture(item?.poster)||a?.poster
  const displayName=item?.title||name(row)
- art.append(localText('span',displayName,'fallback'))
+ const fallback=localText('span',displayName,'fallback')
+ fallback.setAttribute('aria-hidden','true');art.append(fallback)
  if(src)art.append(mediaImage(src,'poster'))
  const note=[a?'Anime':null,label(id),item?.date?.slice(0,4)||a?.year].filter(Boolean)
  if(note.length===1)note.push('#'+id.slice(1))
@@ -175,7 +176,7 @@ function information(box,row,item){
  if(item?.genres?.length)box.append(localText('div',item.genres.join('  ·  '),'genres'))
  if(item?.overview)box.append(localText('p',item.overview,'synopsis'))
  const facts=el('div',null,'facts')
- for(const [key,value] of [['Released',item?.date],['Director',item?.directors?.join(', ')],['Created by',item?.creators?.join(', ')],['Cast',item?.cast?.join(', ')]]){
+ for(const [key,value] of [[item?.date>new Date().toISOString().slice(0,10)?'Scheduled':type(id)==='tv'?'Premiere':'Released',item?.date],['Director',item?.directors?.join(', ')],['Created by',item?.creators?.join(', ')],['Cast',item?.cast?.join(', ')]]){
   if(!value)continue
   const line=el('div');line.append(el('strong',key),localText('span',value));facts.append(line)
  }
