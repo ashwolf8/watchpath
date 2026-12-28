@@ -72,7 +72,7 @@ assert.equal(runtime(135),'2h 15m')
 assert(!read('catalog/metadata.mjs').includes('TMDB_READ_TOKEN'))
 console.log('Verified native catalog entry, poster URLs, votes and runtime.')
 
-const {streamPath,playableDate,makePlayer}=await import('../catalog/playback.mjs')
+const {streamPath,playableDate,makePlayer,episodeQueue}=await import('../catalog/playback.mjs')
 assert.equal(streamPath('m5801'),'movie/5801')
 assert.equal(streamPath('t46260',2,45),'tv/46260/2/45')
 for(const args of [['t46260',0,2],['m1',1,2],['t01',1,2],['t3/2',1,1],['t7',1,-1]])assert.equal(streamPath(...args),'')
@@ -101,3 +101,15 @@ appendPage([{number:1,filler:true,recap:true},{number:2,filler:true,recap:false}
 assert.deepEqual(flags,{n:2,filler:[2],recap:[1]})
 assert.throws(()=>appendPage([{number:4,filler:false,recap:false}],flags))
 console.log('Verified opt-in, movie and episode routing, native resume, and anime episode labels.')
+
+const parts=[[0,'Extras',3],[1,'S1',52],[2,'S2',52]]
+const tags=run("episodeTypes.season('t46260',2,"+JSON.stringify(parts)+")")
+for(const start of [1,53]){
+ const rows=Array.from({length:52},(_,i)=>[i+start,'Episode'])
+ const queue=episodeQueue(rows,2,parts,tags)
+ assert.equal(queue[44].tag,'Filler')
+ assert.equal(queue[44].n,start+44)
+ assert.equal(queue[0].tag,'')
+}
+assert.equal(episodeQueue([[45,'Incomplete']],2,parts,tags)[0].tag,'')
+console.log('Verified absolute and season-relative episode numbering.')

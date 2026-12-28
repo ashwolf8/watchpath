@@ -74,6 +74,16 @@ export function playableDate(date){
  const stamp=Date.parse(date)
  return stamp<=Date.now()&&new Date(stamp).toISOString().slice(0,10)===date
 }
+// TMDB sometimes continues numbering across seasons. Preserve each TMDB number
+// for the player and progress keys. Convert only the guide's label lookup.
+export function episodeQueue(episodes,season,seasons,tagged){
+ const first=episodes[0]?.[0]
+ const before=seasons.filter(([s])=>s>0&&s<season).reduce((sum,r)=>sum+r[2],0)
+ const offset=first===1?0:first===before+1?before:null
+ return episodes.map(([n,title,date,minutes,overview])=>({
+  n,title,date,minutes,overview,tag:offset===null?'':tagged?.(n-offset)||''
+ }))
+}
 export function makePlayer(send){
  const marks=new Map()
  let enabled=false,auto=false,cleanup=()=>{}

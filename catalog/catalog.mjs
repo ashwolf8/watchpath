@@ -1,4 +1,4 @@
-import {makePlayer,playableDate} from './playback.mjs?v=370'
+import {makePlayer,playableDate,episodeQueue} from './playback.mjs?v=371'
 import {metadata,cardData,hydrate,rating,runtime,picture} from './metadata.mjs?v=360'
 import {normal,words,bucket,rank} from './search.mjs'
 const $=s=>document.querySelector(s),dlg=$('#detail'),q=$('#q')
@@ -162,7 +162,7 @@ function mediaAction(row,item){
 async function seasonQueue(id,num,seasons){
  const {episodes}=await metadata('season',{id,season:num},lang)
  const tagged=episodeTypes.season(id,num,seasons)
- return episodes.map(([n,title,date,minutes,overview])=>({n,title,date,minutes,overview,tag:tagged?.(n)||''}))
+ return episodeQueue(episodes,num,seasons,tagged)
 }
 function guideTMDB(id,seasons,showTitle){
  const box=el('section',null,'seasons')
