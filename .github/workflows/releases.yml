@@ -8,6 +8,7 @@ on:
     paths:
       - 'ios/Resources/Releases.js'
       - 'scripts/releases.mjs'
+      - 'scripts/anime.mjs'
       - '.github/workflows/releases.yml'
 permissions:
   contents: write
@@ -44,3 +45,4 @@ jobs:
           if [ -f previous-commit ]; then parents=(-p "$(cat previous-commit)"); fi
           sha=$(git commit-tree "$tree" "${parents[@]}" -m "Daily verified WatchPath episodes")
           git push origin "$sha:refs/heads/catalog-live"
+

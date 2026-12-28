@@ -1,3 +1,4 @@
+import {animeUpdates} from './anime.mjs'
 // Adapted episode counts and timestamps from TVmaze, CC BY-SA 4.0.
 // Only publish consecutive numbered episodes whose timestamp has passed.
 // Unmapped titles, specials, renamed shows and numbering changes need review.
@@ -67,8 +68,10 @@ async function main(){
  const report=['# WatchPath release check',success+' verified series',...log].join('\n\n')+'\n'
  console.log(report)
  if(process.env.GITHUB_STEP_SUMMARY)fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY,report)
- const out=JSON.stringify({version:1,checked,source:'https://www.tvmaze.com/',license:'https://creativecommons.org/licenses/by-sa/4.0/',rows:[...records.values()]},null,1)+'\n'
+ const anime=await animeUpdates(previous.anime)
+ const out=JSON.stringify({version:1,checked,anime,animeSource:'https://jikan.moe/',source:'https://www.tvmaze.com/',license:'https://creativecommons.org/licenses/by-sa/4.0/',rows:[...records.values()]},null,1)+'\n'
  if(!releaseRows(out))throw Error('Invalid release feed')
  fs.writeFileSync('episodes.json',out)
 }
 if(pathToFileURL(process.argv[1]).href===import.meta.url)await main()
+
