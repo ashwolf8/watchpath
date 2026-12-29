@@ -207,5 +207,41 @@ const discovery=(()=>{
   }
   return trending.filter(x=>!overlaps(x.title)&&!overlaps(x.original)).slice(0,6)
  }
- return {update,resume,catalog,missing,picks}
+ // Bookmarks use a bare TMDB ID. Episode checkpoints have a suffix and never create saves.
+ let animeIds=new Set()
+ function indexAnime(json){
+  try{
+   const ids=JSON.parse(json)
+   if(!Array.isArray(ids)||!ids.length||!ids.every(id=>typeof id==='string'&&valid(id)))return false
+   animeIds=new Set(ids)
+   return true
+  }catch{return false}
+ }
+ function bookmarks(saved,filter='all',query=''){
+  const out=[],term=query.trim().toLowerCase()
+  for(const [id,value] of Object.entries(saved).reverse()){
+   if(!valid(id)||!value)continue
+   try{
+    const b=JSON.parse(value)
+    if(![1,2].includes(b.state)||typeof b.title!=='string'||b.title.length>500)continue
+    const kind=animeIds.has(id)||b.anime===true?'anime':id[0]==='t'?'tv':'movie'
+    if(filter!=='all'&&filter!==kind)continue
+    const item=cards.get(id)
+    const title=item?.title||b.title
+    if(term&&![title,b.title,item?.original].some(s=>s?.toLowerCase().includes(term))&&!id.slice(1).startsWith(term))continue
+    const poster=item?.poster||(typeof b.poster==='string'&&/^\/[\w-]+\.(jpg|png|webp)$/.test(b.poster)?b.poster:'')
+    out.push({id,title,original:item?.original||b.title,kind,poster,watched:b.state===2,
+     sub:({tv:'TV Show',movie:'Movie',anime:'Anime'})[kind]+(b.state===2?' · Watched':'')})
+   }catch{}
+  }
+  return out
+ }
+ const libraryRequests=new Map()
+ function needed(rows){
+  const now=Date.now()
+  const ids=rows.filter(r=>!cards.has(r.id)&&now-(libraryRequests.get(r.id)||0)>60000).slice(0,6).map(r=>r.id)
+  for(const id of ids)libraryRequests.set(id,now)
+  return ids
+ }
+ return {update,resume,catalog,missing,picks,indexAnime,bookmarks,needed}
 })()

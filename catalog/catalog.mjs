@@ -409,7 +409,11 @@ function open(row,event){
  const renderButtons=()=>{
   const play=buttons.querySelector('.play')
   const entry=store[id]
-  const changeTo=state=>{change(id,state?{title:title.slice(0,500),state}:null);renderButtons()}
+  const changeTo=state=>{
+   const card=cardData(id,lang)
+   change(id,state?{title:title.slice(0,500),state,anime:!!anime[id]||entry?.anime===true||(selection?.row[0]===id&&selection.anime===true),poster:card?.poster||entry?.poster||''}:null)
+   renderButtons()
+  }
   buttons.replaceChildren(btn(entry?'Remove from saved':'+ Save',()=>changeTo(entry?0:1),'primary'),btn(entry?.state===2?'✓ Watched':'Mark watched',()=>changeTo(entry?.state===2?1:2)))
   if(entry&&type(id)==='tv')buttons.append(btn('View schedule',()=>{
    document.body.classList.remove('title-only')
@@ -457,7 +461,7 @@ function open(row,event){
    if(seq===detailSeq)status.replaceChildren(btn('TMDB unavailable · Retry',refresh))
   }
  }
- if(a){
+ function appendAnimeGuide(a){
   const segments=a.parts.filter(p=>p[2])
   const map=el('details')
   map.append(el('summary','Anime guide · '+segments.length+' entries'))
@@ -466,7 +470,14 @@ function open(row,event){
    l.append(link((type(id)==='movie'?'Film':season==='a'?'Series':season==='0'?'Specials':'Season '+season)+(n?' · '+n+' episodes':'')+' ↗',url))
    map.append(l)
   }
-  if(segments.length)article.append(map)
+  if(segments.length)related.after(map)
+ }
+ if(a)appendAnimeGuide(a)
+ else if(selection?.anime&&selection.row[0]===id){
+  json('data/anime.json').then(index=>{
+   if(!related.isConnected||!index[id])return
+   anime[id]=index[id];appendAnimeGuide(index[id])
+  }).catch(()=>{})
  }
  if(type(id)==='tv'){
   const guide=el('section',null,'guide')

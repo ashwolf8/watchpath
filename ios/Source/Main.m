@@ -109,7 +109,7 @@ static NSString *readFile(NSString *n,NSString *type){
  [self loadCatalog];
 }
 - (void)loadCatalog {
- [self.web loadRequest:[NSURLRequest requestWithURL:[NSURL URLWithString:@"https://getwatchpath.com/catalog/?v=3200"] cachePolicy:NSURLRequestReloadIgnoringLocalCacheData timeoutInterval:25]];
+ [self.web loadRequest:[NSURLRequest requestWithURL:[NSURL URLWithString:@"https://getwatchpath.com/catalog/?v=3210"] cachePolicy:NSURLRequestReloadIgnoringLocalCacheData timeoutInterval:25]];
 }
 - (void)closeCatalog {
  [self.web.configuration.userContentController removeScriptMessageHandlerForName:@"catalog"];
@@ -244,7 +244,8 @@ static NSString *readFile(NSString *n,NSString *type){
  BOOL probing, retriedLoad, handingOff;
  BOOL ready,loading,working,syncAgain,visible,reconnect,initialPull;
  BOOL launched,failed,checkingCatalog;
- NSTimeInterval lastCheck,lastAlertCheck;
+ NSTimeInterval lastCheck,lastAlertCheck,animeChecked;
+ BOOL loadingCards;
  NSString *alertOwner,*alertSnapshot;
  NSInteger alertEpoch,inboxEpoch;
  NSCache *posterCache;
@@ -306,6 +307,8 @@ static NSString *readFile(NSString *n,NSString *type){
  posterCache=[NSCache new];posterCache.countLimit=28;
  NSString *snapshot=[NSUserDefaults.standardUserDefaults stringForKey:@"wp.trending.v1"];
  if(snapshot)[js[@"discoverUpdate"] callWithArguments:@[snapshot,@YES]];
+ NSString *animeIDs=[NSUserDefaults.standardUserDefaults stringForKey:@"wp.animeIDs.v1"];
+ if(animeIDs)[js[@"libraryAnime"] callWithArguments:@[animeIDs]];
  NSString *feed=[[NSUserDefaults standardUserDefaults] stringForKey:@"watchpath.episodes.v1"];
  if(feed)[js[@"updateCatalog"] callWithArguments:@[feed]];
  [self step:@"Preparing controls"];
@@ -331,12 +334,33 @@ static NSString *readFile(NSString *n,NSString *type){
  if(reconnect){reconnect=0;[self connect:0];}
  } @catch(...) { [self problem:@"Unable to complete this step"]; }
 }
+- (void)loadAnimeIndex {
+ NSTimeInterval now=NSDate.date.timeIntervalSince1970;
+ if(now-animeChecked<3600)return;
+ animeChecked=now;
+ NSURL *url=[NSURL URLWithString:@"https://getwatchpath.com/catalog/data/anime-ids.json"];
+ __weak WatchPathController *weakSelf=self;
+ [[[NSURLSession sharedSession] dataTaskWithURL:url completionHandler:^(NSData *data,NSURLResponse *response,NSError *error){
+  NSString *json=nil;
+  if(!error&&[response.URL isEqual:url]&&data.length<=450000)
+   json=[[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding];
+  dispatch_async(dispatch_get_main_queue(),^{
+   WatchPathController *c=weakSelf;
+   if(!c||!c->launched)return;
+   if(json&&[[c->js[@"libraryAnime"] callWithArguments:@[json]] toBool]){
+    [NSUserDefaults.standardUserDefaults setObject:json forKey:@"wp.animeIDs.v1"];
+    if(c->discoverVisible)[c draw:0];
+   }else c->animeChecked-=3540;
+  });
+ }] resume];
+}
 - (void)loadDiscover:(BOOL)feed {
  NSString *address=@"https://getwatchpath.com/catalog/trending.json";
  if(!feed){
+  if(loadingCards)return;
   NSString *ids=[[self run:@"discoverMissing"] toString];
   if(!ids.length||[ids isEqualToString:requestedCards])return;
-  requestedCards=ids;
+  loadingCards=YES;requestedCards=ids;
   address=[@"https://apyhjqyeltqkddwlwyfg.supabase.co/functions/v1/watchpath-metadata?op=cards&lang=en&ids=" stringByAppendingString:ids];
  }
  NSURL *url=[NSURL URLWithString:address];
@@ -344,15 +368,18 @@ static NSString *readFile(NSString *n,NSString *type){
  if(!feed)[request setValue:@"sb_publishable_S2f52nRIijmElyHEtIivNg_rPWYcDXR" forHTTPHeaderField:@"apikey"];
  __weak WatchPathController *weakSelf=self;
  [[[NSURLSession sharedSession] dataTaskWithRequest:request completionHandler:^(NSData *data,NSURLResponse *response,NSError *error){
-  if(error||![response.URL isEqual:url]||![response isKindOfClass:NSHTTPURLResponse.class]||((NSHTTPURLResponse *)response).statusCode!=200||data.length>150000)return;
-  NSString *json=[[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding];
-  if(!json)return;
-  dispatch_async(dispatch_get_main_queue(),^{
+  NSString *json=nil;
+  if(!error&&[response.URL isEqual:url]&&[response isKindOfClass:NSHTTPURLResponse.class]&&((NSHTTPURLResponse *)response).statusCode==200&&data.length<=150000)
+   json=[[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding];
+  dispatch_after(dispatch_time(DISPATCH_TIME_NOW,feed?0:350*NSEC_PER_MSEC),dispatch_get_main_queue(),^{
    WatchPathController *c=weakSelf;
    if(!c||!c->launched)return;
-   if([[c->js[@"discoverUpdate"] callWithArguments:@[json,@(feed)]] toBool]){
-    if(feed)[NSUserDefaults.standardUserDefaults setObject:json forKey:@"wp.trending.v1"];
-    if(c->discoverVisible)[c draw:0];
+   if(!feed)c->loadingCards=NO;
+   BOOL changed=json&&[[c->js[@"discoverUpdate"] callWithArguments:@[json,@(feed)]] toBool];
+   if(changed&&feed)[NSUserDefaults.standardUserDefaults setObject:json forKey:@"wp.trending.v1"];
+   if(c->discoverVisible){
+    if(changed)[c draw:0];
+    else if(!feed)[c loadDiscover:NO];
    }
   });
  }] resume];
@@ -496,6 +523,7 @@ static NSString *readFile(NSString *n,NSString *type){
  if(js.exception||model.count<4){[self problem:@"Planner returned an invalid screen"];return;}
  if(![model[2] isEqualToString:@"Inbox"])[self clearNoticeUndo];
  discoverVisible=[model[2] isEqualToString:@"Discover"]||[model[2] isEqualToString:@"Library"];
+ if([model[2] isEqualToString:@"Library"])[self loadAnimeIndex];
  if(discoverVisible)[self loadDiscover:NO];
  NSArray *items=model[0];
  double scale=lastWidth/375.0,height=[model[1] doubleValue]*scale+(noticeUndo?56:0);
@@ -562,6 +590,11 @@ static NSString *readFile(NSString *n,NSString *type){
   }
   if(tag&&[kind isEqualToString:@"image"]){
    UIButton *hit=[UIButton buttonWithType:0];hit.tag=tag;hit.frame=frame;
+   if(r.count>9)hit.accessibilityLabel=r[9];
+   if([style isEqualToString:@"remote"]&&!s.length){
+    [hit setImage:[UIImage systemImageNamed:@"film"] forState:UIControlStateNormal];
+    hit.tintColor=rgb(0xb3bece);
+   }
    [hit addTarget:self action:@selector(press:) forControlEvents:64];[content addSubview:hit];
   }
  }
@@ -838,7 +871,8 @@ static NSString *readFile(NSString *n,NSString *type){
  if(t<=-20&&t>=-24){
   NSInteger i=-20-t;
   if(i>0&&i<4){[self openCatalogKind:@[@"movie",@"tv",@"anime"][i-1]];return;}
-  [js[@"go"] callWithArguments:@[i==0?@"Discover":@"Library"]];[self draw:1];return;
+  if(i==0)[js[@"go"] callWithArguments:@[@"Discover"]];else [self run:@"openLibrary"];
+  [self draw:1];return;
  }
  if(t==-5){[self launchTracker];return;}
  if(t==-6){[self checkConnection];return;}

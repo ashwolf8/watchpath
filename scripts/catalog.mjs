@@ -80,7 +80,6 @@ assert(meta.counts.movie>1000000 && meta.counts.tv>150000 && meta.counts.anime>4
 assert(Object.values(anime).filter(a=>a.poster).length>3000)
 assert(seen.has('m5801')&&seen.has('t1399')&&anime.t37854)
 write('anime',anime)
+write('anime-ids',Object.keys(anime))
 write('manifest',meta)
 console.log('Verified public catalog',stamp,meta.counts,'anime credits',index.credit,'max shard',Math.max(...Object.values(meta.shards)))
-
-

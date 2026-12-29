@@ -124,6 +124,8 @@ addEventListener('message',e=>{
 })
 section='home'
 function hub(to){
+ if(to==='resume'){to='saved';libraryTab='resume'}
+ else if(to==='saved'&&section!=='stats'){libraryTab='titles';libraryKind='all';libraryTerm='';libraryLimit=24}
  if(Object.hasOwn(titleKinds,to)){
   showPaths=false
   if(section!==to)titleState={}
@@ -206,7 +208,7 @@ async function fetchDiscover(key,feed=false){
   const data=feed?await fetch('/catalog/trending.json',{cache:'no-cache',signal:AbortSignal.timeout(15000)}).then(r=>r.json()):
    await import('./catalog/metadata.mjs?v=380').then(m=>m.metadata('cards',{ids:key},'en'))
   if(!discovery.update(JSON.stringify(data),feed))throw Error()
-  if(section==='home'||section==='saved')showHub()
+  if(section==='home'||(section==='saved'&&libraryTab==='resume'))showHub()
  }catch{
   homeRequests.set(key,Date.now()-(feed?3540000:540000))
   if(feed&&section==='home')paintTrending()
@@ -216,7 +218,7 @@ function discoverPick(id){
  const item=homeCards.get(id)
  if(!item)return
  const row=[id,item.original||item.title]
- openCatalog(id[0]==='t'?'tv':'movie',{row,candidates:titlePaths(row,item.title)})
+ openCatalog(id[0]==='t'?'tv':'movie',{row,anime:item.kind==='anime',candidates:titlePaths(row,item.title)})
 }
 function paintTrending(){
  const box=$('wp-trends')
@@ -245,7 +247,7 @@ function continueCards(rows){
 }
 function discoverHome(recent,groups){
  const entries=continueRows(recent)
- let html=entries.length?wpHeading('Continue Watching',entries.length>3?'saved':null,'See all')+continueCards(entries.slice(0,3)):''
+ let html=entries.length?wpHeading('Continue Watching',entries.length>3?'resume':null,'See all')+continueCards(entries.slice(0,3)):''
  html+='<section id="wp-trends"></section>'
  const latest=newestReleases(items)
  if(latest.length)html+=wpHeading('New Releases')+wpRail(latest.map(({f,date})=>wpTile(wpPoster(f.id),wpTitle(f)+recentLabel(f),new Date(date+'T12:00:00').toLocaleDateString(undefined,{month:'short',day:'numeric',year:'numeric'}),"why('"+f.id+"')")))
@@ -279,6 +281,87 @@ function wpRecentCard(f){
 function wpHeading(name,to,label){
  return `<div class="wp-heading"><h2>${name}</h2>${to?`<button class="plain" onclick="hub('${to}')">${label} ${wpIcon('arrow')}</button>`:''}</div>`
 }
+let libraryTab='titles',libraryKind='all',libraryTerm='',libraryLimit=24
+let animeRequest=0,artLoading=false
+function setLibraryTab(tab){
+ libraryTab=tab
+ showHub()
+ document.querySelector('.wp-library-tabs [aria-pressed=true]')?.focus({preventScroll:true})
+}
+function filterLibrary(kind){
+ libraryKind=kind;libraryLimit=24
+ showHub()
+ document.querySelector('.wp-filters [aria-pressed=true]')?.focus({preventScroll:true})
+}
+async function libraryAnime(){
+ if(Date.now()-animeRequest<3600000)return
+ animeRequest=Date.now()
+ const key='wp:anime-ids'
+ try{
+  const cached=rawStore.getItem(key)
+  if(cached)discovery.indexAnime(cached)
+  const r=await fetch('/catalog/data/anime-ids.json',{cache:'no-cache',signal:AbortSignal.timeout(15000)})
+  if(!r.ok)throw Error()
+  const json=await r.text()
+  if(!discovery.indexAnime(json))throw Error()
+  if($('wp-saved-grid'))paintSaved()
+  rawStore.setItem(key,json)
+ }catch{animeRequest=Date.now()-3540000}
+}
+async function libraryArt(rows){
+ if(artLoading)return
+ const ids=discovery.needed(rows)
+ if(!ids.length)return
+ artLoading=true
+ try{
+  const {metadata}=await import('./catalog/metadata.mjs?v=380')
+  discovery.update(JSON.stringify(await metadata('cards',{ids:ids.join(',')},'en')))
+ }catch{}finally{
+  setTimeout(()=>{artLoading=false;if($('wp-saved-grid'))paintSaved()},350)
+ }
+}
+function paintSaved(){
+ const box=$('wp-saved-grid')
+ if(!box)return
+ const all=discovery.bookmarks(discoverData(),libraryKind,libraryTerm)
+ const rows=all.slice(0,libraryLimit)
+ $('wp-saved-count').textContent=all.length+(all.length===1?' title':' titles')
+ const focused=box.contains(document.activeElement)?document.activeElement.dataset.savedId:null
+ box.replaceChildren()
+ for(const r of rows){
+  homeCards.set(r.id,r)
+  const b=document.createElement('button')
+  b.className='wp-open';b.dataset.savedId=r.id
+  b.onclick=()=>discoverPick(r.id)
+  b.innerHTML='<span class="wp-cover">'+wpArt(r)+'</span><b dir="auto">'+wpSafe(r.title)+'</b><small>'+wpSafe(r.sub)+'</small>'
+  box.append(b)
+  if(r.id===focused)b.focus({preventScroll:true})
+ }
+ const empty=$('wp-saved-empty')
+ empty.hidden=!!all.length
+ if(!all.length){
+  const k=({movie:'movies',tv:'shows',anime:'anime'})[libraryKind]||'movies'
+  empty.innerHTML=libraryTerm?'No saved titles match this search.':'<p>Use + Save on a title to see it here.</p><button class="primary" onclick="hub(\''+k+'\')">Browse '+destinations[k]+'</button>'
+ }
+ $('wp-more-saved').hidden=rows.length>=all.length
+ libraryArt(rows)
+}
+function savedLibrary(mine,recent,releases){
+ const tabs=[['titles','Saved titles'],['resume','In progress'],['paths','Watch paths']]
+ let html='<div class="wp-heading wp-library-heading"><h2>My Library</h2><div><button class="plain" onclick="openCatalog(\'schedule\')">'+wpIcon('calendar')+' Schedule</button><button class="plain" onclick="hub(\'stats\')">My Progress '+wpIcon('arrow')+'</button></div></div>'
+ html+='<div class="wp-switch wp-library-tabs" role="group" aria-label="Library views">'+tabs.map(([k,t])=>'<button aria-pressed="'+(libraryTab===k)+'" onclick="setLibraryTab(\''+k+'\')">'+t+'</button>').join('')+'</div>'
+ if(libraryTab==='paths'){
+  return html+wpHeading('Saved paths','explore','Browse all')+(mine.length?wpShelves(mine):'<p class="mut">Use + on a watch path to save it here.</p>')+releases
+ }
+ if(libraryTab==='resume'){
+  const entries=continueRows(recent)
+  return html+(entries.length?continueCards(entries):'<p class="mut">Movies and episodes you start will appear here.</p>')
+ }
+ const filters=[['all','All'],['movie','Movies'],['tv','TV Shows'],['anime','Anime']]
+ html+='<div class="wp-library-tools"><div class="wp-filters" role="group" aria-label="Filter saved titles">'+filters.map(([k,t])=>'<button aria-pressed="'+(libraryKind===k)+'" onclick="filterLibrary(\''+k+'\')">'+t+'</button>').join('')+'</div>'
+ html+='<div class="wp-search"><label>'+wpIcon('search')+'<input type="search" id="wp-saved-search" maxlength="120" placeholder="Search saved titles" aria-label="Search saved titles"></label></div></div>'
+ return html+'<p class="wp-count" role="status" id="wp-saved-count"></p><div id="wp-saved-grid"></div><div hidden id="wp-saved-empty"></div><button hidden id="wp-more-saved">Show more titles</button>'
+}
 function showHub(){
  const active=section!=='planner',nav=document.querySelector('nav')
  $('planner').hidden=active;$('library').hidden=!active
@@ -299,7 +382,7 @@ function showHub(){
  if(categoryView&&!showPaths){
   const kind=titleKinds[section]
   if($('wp-title-grid')?.dataset.kind===kind){updateBrowseSaved();return}
-  $('library').innerHTML=browseHeader()+'<iframe id="wp-title-grid" data-kind="'+kind+'" title="Browse '+destinations[section]+'" src="/catalog/?v=3200&amp;browse='+kind+'"></iframe>'
+  $('library').innerHTML=browseHeader()+'<iframe id="wp-title-grid" data-kind="'+kind+'" title="Browse '+destinations[section]+'" src="/catalog/?v=3210&amp;browse='+kind+'"></iframe>'
   return
  }
  let html=''
@@ -307,8 +390,8 @@ function showHub(){
  else if(section==='stats'){
   html='<button class="plain wp-back" onclick="hub(\'saved\')">← My Library</button>'+wpHeading('My Progress')+`<div class="wp-stats">${[[finished,'Titles watched'],[recent.length,'In progress'],[mine.length,'Saved paths']].map(([n,l])=>'<div><b>'+n+'</b>'+l+'</div>').join('')}</div>`+wpHeading('Watch history')+recentPlays()+(mine.length?wpHeading('By collection')+wpShelves(mine):'')
  }else if(section==='saved'){
-  const entries=continueRows(recent)
-  html=wpHeading('My Library','stats','My Progress')+catalogEntry('schedule')+catalogEntry('saved')+(entries.length?wpHeading('Continue Watching')+continueCards(entries):'')+wpHeading('Saved paths','explore','Browse all')+(mine.length?wpShelves(mine):'<p class="mut">Use + on a watch path to save it here.</p>')+releases
+  homeSaved=deviceStore.getItem('wp:catalog')||'{}'
+  html=savedLibrary(mine,recent,releases)
  }else if(browse){
   html=(categoryView?browseHeader():wpHeading('Watch paths','saved','My Library'))+`<div class="wp-search"><label>${wpIcon('search')}<input id="exploreQuery" type="search" placeholder="Search paths and titles" aria-label="Search paths and titles"></label>${section==='anime'?'':`<select id="exploreCategory" aria-label="Category">${browseCategories.map(k=>'<option value="'+k+'">'+(k==='All'?'All categories':k)+'</option>').join('')}</select>`}</div><div id="exploreResults"></div>`
  }else{
@@ -316,6 +399,13 @@ function showHub(){
  }
  $('library').innerHTML=html+((section==='home'||section==='saved')?'<p class="wp-note">TMDB · This product uses the TMDB API but is not endorsed or certified by TMDB. Episode data from '+external('https://www.tvmaze.com/','TVmaze')+(feedRevision?' · Checked '+new Date(feedRevision).toISOString().slice(0,10):'')+'</p>':'')
  if(section==='home'){paintTrending();fetchDiscover('trending',true)}
+ if(section==='saved'&&libraryTab==='titles'){
+  const search=$('wp-saved-search')
+  search.value=libraryTerm
+  search.oninput=()=>{libraryTerm=search.value;libraryLimit=24;paintSaved()}
+  $('wp-more-saved').onclick=()=>{libraryLimit+=24;paintSaved()}
+  libraryAnime();paintSaved()
+ }
  if(!browse)return
  const q=$('exploreQuery'),category=section==='anime'?null:$('exploreCategory')
  q.value=browseTerm
@@ -335,10 +425,6 @@ function showHub(){
  q.oninput=()=>refresh(true)
  if(category)category.onchange=q.oninput
  refresh(false)
-}
-function catalogEntry(mode){
- const label=mode==='schedule'?'Episode schedule':mode==='saved'?'Saved catalog titles':mode==='tv'?'Search all TV shows':mode==='anime'?'Search all anime':mode==='movie'&&section==='movies'?'Search all movies':'Browse full catalog'
- return '<button class="wp-catalog" onclick="openCatalog(\''+mode+'\')">'+wpIcon(mode==='schedule'?'calendar':'search')+'<span>'+label+'</span>'+wpIcon('arrow')+'</button>'
 }
 function openCatalog(kind,selected=null){
  const dialog=document.createElement('dialog'),frame=document.createElement('iframe')
@@ -368,7 +454,7 @@ function openCatalog(kind,selected=null){
  }
  dialog.onclose=()=>{window.removeEventListener('message',receive);dialog.remove();updateBrowseSaved();refreshDiscover()}
  window.addEventListener('message',receive)
- frame.src='/catalog/?v=3200'+(selected?'&detail=1':'')
+ frame.src='/catalog/?v=3210'+(selected?'&detail=1':'')
  dialog.append(frame,close);document.body.append(dialog);dialog.showModal()
 }
 
@@ -378,7 +464,7 @@ function refreshDiscover(){
 addEventListener('storage',refreshDiscover)
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&section==='home')fetchDiscover('trending',true)})
 const initialBrowse=new URLSearchParams(location.search).get('browse')
-if(Object.hasOwn(titleKinds,initialBrowse))addEventListener('DOMContentLoaded',()=>{
+if(initialBrowse==='saved'||Object.hasOwn(titleKinds,initialBrowse))addEventListener('DOMContentLoaded',()=>{
  const u=new URL(location.href);u.searchParams.delete('browse');history.replaceState(null,'',u)
  hub(initialBrowse)
 })

@@ -4,6 +4,7 @@ import assert from 'node:assert/strict'
 import {words,rank,bucket,normal} from '../catalog/search.mjs'
 const read=n=>JSON.parse(readFileSync(join(process.argv[2],n+'.json'),'utf8'))
 const m=read('manifest'),a=read('anime')
+assert.deepEqual(read('anime-ids'),Object.keys(a))
 for(const [kind,total] of Object.entries(m.counts)){
  const first=read(kind+'-0'),last=read(kind+'-'+Math.floor((total-1)/m.size))
  assert.equal(first.length,m.size)
@@ -21,4 +22,3 @@ assert.equal(a.t37854.title,'One Piece')
 assert.equal(rank('Spider-Man','spider man'),0)
 assert.equal(rank('Eşref Tek','esref'),1)
 console.log('Passed catalog searches, ID matches, pagination, aliases and anime guides.')
-

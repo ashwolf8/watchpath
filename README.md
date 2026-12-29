@@ -133,3 +133,7 @@ Movies, TV Shows and Anime open with individual titles. The Watch paths switch s
 ## Discover in WatchPath 3.11
 
 The website and iPhone app open on Discover. Continue Watching combines unfinished catalog playback and watch-path progress, with up to three recent titles on the homepage. My Library holds the longer list, saved paths, schedule and progress. Trending combines weekly TMDB movie and TV lists refreshed by the daily website build. New Releases uses the latest air and release dates in the tracked collection. Watch paths are available below those sections and from the category switch. On iPhone, open Movies, TV Shows or Anime in the bottom bar to browse individual titles. Verified matches offer Watch in order from their details.
+
+## My Library in 3.12
+
+My Library opens directly to Saved titles on the website and iPhone. Filter by Movies, TV Shows or Anime, or search by title. Anime films and series appear together in Anime and in All. The daily catalog build supplies an anime ID index for prior saves. In progress shows unfinished playback, including titles that have not been saved. Watch paths holds followed collections and their upcoming releases. Schedule and My Progress remain available in the library header.
