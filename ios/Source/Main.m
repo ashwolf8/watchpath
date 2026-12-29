@@ -427,6 +427,11 @@ static NSString *readFile(NSString *n,NSString *type){
  [b setTitle:title forState:0];[b setTitleColor:rgb((bright||filler||recap)?0x0c0e12:link?0xc1fa65:0xf6f7fa) forState:0];
  b.titleLabel.font=[UIFont systemFontOfSize:size weight:0.3];b.titleLabel.numberOfLines=2;b.titleLabel.textAlignment=1;
  b.titleLabel.adjustsFontSizeToFitWidth=1;b.titleLabel.minimumScaleFactor=0.72;
+ if([style isEqualToString:@"clearAll"]){
+  b.backgroundColor=rgb(0x302027);
+  [b setTitleColor:rgb(0xffa6ac) forState:UIControlStateNormal];
+  b.accessibilityHint=@"Deletes all read and unread notifications. Undo is available for eight seconds.";
+ }
  b.layer.cornerRadius=12;b.clipsToBounds=1;
  [b addTarget:self action:@selector(press:) forControlEvents:64];return b;
 }
@@ -716,15 +721,19 @@ static NSString *readFile(NSString *n,NSString *type){
  noticeUndo=nil;
 }
 - (void)deleteNotice:(NSString *)key {
+ if([[js[@"deleteNotice"] callWithArguments:@[key]] toBool])[self showNoticeUndo:@[key]];
+}
+- (void)showNoticeUndo:(NSArray<NSString *> *)keys {
+ if(!keys.count)return;
  NSString *account=[[self run:@"accountOwner"] toString];
- if(![[js[@"deleteNotice"] callWithArguments:@[key]] toBool])return;
+ NSString *undoTitle=keys.count==1?@"Notification deleted":[NSString stringWithFormat:@"%lu notifications cleared",(unsigned long)keys.count];
  [self clearNoticeUndo];
  __weak WatchPathController *weakSelf=self;
- UIAction *undo=[UIAction actionWithTitle:@"Notification deleted    •    Undo" image:[UIImage systemImageNamed:@"arrow.uturn.backward"] identifier:nil handler:^(UIAction *action){
+ UIAction *undo=[UIAction actionWithTitle:[undoTitle stringByAppendingString:@"    •    Undo"] image:[UIImage systemImageNamed:@"arrow.uturn.backward"] identifier:nil handler:^(UIAction *action){
   WatchPathController *c=weakSelf;
   if(!c)return;
   [c clearNoticeUndo];
-  [c->js[@"undoNoticeDeletion"] callWithArguments:@[key,account]];
+  [c->js[@"undoNoticeDeletion"] callWithArguments:@[keys,account]];
   [c refresh:0];
  }];
  noticeUndo=[UIButton buttonWithType:UIButtonTypeSystem primaryAction:undo];
@@ -733,9 +742,11 @@ static NSString *readFile(NSString *n,NSString *type){
  noticeUndo.backgroundColor=rgb(0x303947);
  noticeUndo.tintColor=rgb(0xc1fa65);
  noticeUndo.titleLabel.font=[UIFont boldSystemFontOfSize:15];
+ noticeUndo.titleLabel.adjustsFontSizeToFitWidth=YES;
+ noticeUndo.titleLabel.minimumScaleFactor=0.75;
  [self.view addSubview:noticeUndo];
  [self refresh:0];
- UIAccessibilityPostNotification(UIAccessibilityAnnouncementNotification,@"Notification deleted. Undo available.");
+ UIAccessibilityPostNotification(UIAccessibilityAnnouncementNotification,[undoTitle stringByAppendingString:@". Undo available."]);
  __weak UIButton *button=noticeUndo;
  dispatch_after(dispatch_time(DISPATCH_TIME_NOW,8*NSEC_PER_SEC),dispatch_get_main_queue(),^{
   WatchPathController *c=weakSelf;
@@ -752,6 +763,7 @@ static NSString *readFile(NSString *n,NSString *type){
  if(t==-4){[self stopAuth];return;}
  if(t<0){[js[@"tab"] callWithArguments:@[@(-1-t)]];[self draw:1];return;}
  NSString *a=[[js[@"act"] callWithArguments:@[@(t)]] toString];
+ if([a isEqualToString:@"clearNotices"]){[self showNoticeUndo:[[self run:@"clearNotices"] toArray]];return;}
  if([a isEqualToString:@"inbox"]||[a isEqualToString:@"inboxRefresh"]){[self fetchInbox:[a isEqualToString:@"inboxRefresh"]];[self draw:1];return;}
  if([a hasPrefix:@"episode:"]){[self refresh:0];[self openCatalogKind:a];return;}
  if([a isEqualToString:@"alerts"]){[self showEpisodeSettings];return;}

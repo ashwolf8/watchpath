@@ -466,10 +466,21 @@ function deleteNotice(key){
  set('p:dismiss:'+key,true)
  return true
 }
-function undoNoticeDeletion(key,account){
- if(owner!==account||screen!=='Inbox'||state['p:dismiss:'+key]!==true)return false
- set('p:dismiss:'+key,false)
- return true
+function clearNotices(){
+ if(screen!=='Inbox')return []
+ const keys=inboxEpisodes().map(v=>v.key)
+ for(const key of keys)set('p:dismiss:'+key,true)
+ return keys
+}
+function undoNoticeDeletion(keys,account){
+ if(owner!==account||screen!=='Inbox')return false
+ let changed=false
+ for(const key of Array.isArray(keys)?keys:[keys]){
+  if(state['p:dismiss:'+key]!==true)continue
+  set('p:dismiss:'+key,false)
+  changed=true
+ }
+ return changed
 }
 function markNotice(key,read){
  if(typeof read==='boolean'&&inboxEpisodes().some(v=>v.key===key))set('p:notice:'+key,read)
@@ -479,8 +490,10 @@ function inboxUI(){
  button('Alert settings',114,y,139,42,()=> 'alerts','link')
  button('Refresh',265,y,94,42,()=> 'inboxRefresh','panel')
  y+=52
- head('New episodes')
- const unread=unreadEpisodes(),visible=inboxUnread?unread:inboxEpisodes()
+ const all=inboxEpisodes(),unread=unreadEpisodes(),visible=inboxUnread?unread:all
+ label('New episodes',16,y,222,44,21)
+ if(all.length)button('Clear all',247,y,112,44,()=> 'clearNotices','clearAll',14)
+ y+=44
  label(unread.length+' unread  ·  Last 30 days',16,y,343,24,14,'mut')
  y+=33
  button('All',16,y,65,44,()=>{inboxUnread=false},inboxUnread?'panel':'lime',14)
@@ -488,7 +501,7 @@ function inboxUI(){
  if(unread.length)button('Mark all as read',207,y,152,44,()=>{for(const v of unreadEpisodes())set('p:notice:'+v.key,true)},'link',14)
  y+=54
  if(inboxMessage)para(inboxMessage)
- if(!visible.length&&!inboxMessage)para(inboxUnread?'You’re all caught up. Choose All to see episodes you’ve read.':'New episodes from saved shows, anime and followed paths will appear here.')
+ if(!visible.length&&!inboxMessage)para(inboxUnread&&all.length?'You’re all caught up. Choose All to see episodes you’ve read.':'New episodes from saved shows, anime and followed paths will appear here.')
  let previous=''
  for(const v of visible){
   const when=v.time?new Date(v.time):new Date(v.day+'T12:00:00')

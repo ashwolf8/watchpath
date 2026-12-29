@@ -295,7 +295,10 @@ const episodeInbox=(()=>{
   badge.hidden=!count;badge.textContent=count>99?'99+':String(count)
   if(!box)return
   const list=box.querySelector('.wp-notices'),previous=list.scrollTop
-  const visible=filter==='all'?active():unread()
+  const all=active(),visible=filter==='all'?all:unread()
+  const clear=box.querySelector('.wp-clear-all')
+  clear.hidden=!all.length
+  clear.title='Delete all notifications, including read and unread'
   box.querySelector('.wp-notice-info').textContent=count+' unread · Last 30 days'
   box.querySelector('.wp-read-all').disabled=!count
   box.querySelector('.wp-reload').disabled=loading
@@ -311,8 +314,9 @@ const episodeInbox=(()=>{
   if(message||loading)add(list,'div',loading?'Checking for new episodes…':message,'wp-notice-message')
   if(!visible.length&&!loading&&!message){
    const empty=add(list,'div','','wp-notice-empty')
-   add(empty,'strong',filter==='unread'?'You’re all caught up':'No recent episodes')
-   add(empty,'p',filter==='unread'?'Choose All to see episodes you’ve read.':'New releases from your saved shows, anime and followed watch paths will appear here.')
+   const caughtUp=filter==='unread'&&all.length
+   add(empty,'strong',caughtUp?'You’re all caught up':'No recent episodes')
+   add(empty,'p',caughtUp?'Choose All to see episodes you’ve read.':'New releases from your saved shows, anime and followed watch paths will appear here.')
   }
   let date=''
   for(const v of visible){
@@ -405,11 +409,13 @@ const episodeInbox=(()=>{
   if(changed.size)paint()
   refresh()
  }
- function deleteNotice(v){
-  if(!box||!active().some(row=>row.key===v.key))return
+ function deleteNotice(v){deleteNotices(active().filter(row=>row.key===v.key),false)}
+ function deleteNotices(entries,bulk){
+  if(!box||!entries.length)return
   const panel=box,bar=panel.querySelector('.wp-deleted'),undo=bar.querySelector('button')
-  const index=(filter==='all'?active():unread()).findIndex(row=>row.key===v.key)
-  updateFlags('dismiss',[v],true)
+  const index=bulk?-1:(filter==='all'?active():unread()).findIndex(row=>row.key===entries[0].key)
+  updateFlags('dismiss',entries,true)
+  bar.querySelector('span').textContent=entries.length===1?'Notification deleted':entries.length+' notifications cleared'
   clearTimeout(undoTimer)
   bar.hidden=false
   const finish=restore=>{
@@ -418,11 +424,13 @@ const episodeInbox=(()=>{
    const focused=document.activeElement===undo
    bar.hidden=true
    undo.onclick=null
-   if(restore)updateFlags('dismiss',[v],false)
+   if(restore)updateFlags('dismiss',entries,false)
    if(focused){
     const buttons=panel.querySelectorAll('.wp-notice-delete')
-    const next=buttons[Math.min(index,buttons.length-1)]||panel.querySelector('[data-view="all"]')
-    next.focus({preventScroll:true})
+    const next=bulk&&restore?panel.querySelector('.wp-clear-all'):buttons[Math.min(index,buttons.length-1)]
+    const fallback=panel.querySelector('[data-view="'+filter+'"]')
+    const target=next&&!next.hidden?next:fallback
+    target.focus({preventScroll:true})
    }
   }
   undo.onclick=()=>finish(true)
@@ -455,12 +463,13 @@ const episodeInbox=(()=>{
   filter='all'
   const d=box=document.createElement('dialog')
   d.id='wp-inbox';d.setAttribute('aria-labelledby','wp-inbox-title')
-  d.innerHTML='<div class="wp-inbox-top"><div><h2 id="wp-inbox-title">New episodes</h2><small class="wp-notice-info" role="status"></small></div><button type="button" class="plain wp-bell-close" aria-label="Close notifications">×</button></div>'+
+  d.innerHTML='<div class="wp-inbox-top"><div><h2 id="wp-inbox-title">New episodes</h2><small class="wp-notice-info" role="status"></small></div><button type="button" class="plain wp-clear-all" hidden>Clear all</button><button type="button" class="plain wp-bell-close" aria-label="Close notifications">×</button></div>'+
    '<div class="wp-inbox-controls"><button data-view="all">All</button><button data-view="unread">Unread</button><button class="plain wp-read-all">Mark all as read</button></div>'+
    '<div class="wp-notices"></div><div class="wp-deleted" hidden><span role="status">Notification deleted</span><button type="button" class="plain">Undo</button></div><div class="wp-inbox-bottom"><button class="plain wp-manage">Alert settings</button><button class="plain wp-reload">Refresh</button></div>'
   d.querySelector('.wp-bell-close').onclick=()=>d.close()
   d.querySelector('.wp-manage').onclick=episodeAlerts.open
   d.querySelector('.wp-read-all').onclick=()=>mark(unread())
+  d.querySelector('.wp-clear-all').onclick=()=>deleteNotices(active(),true)
   d.querySelector('.wp-reload').onclick=()=>refresh(true)
   d.querySelectorAll('[data-view]').forEach(b=>b.onclick=()=>{filter=b.dataset.view;paint();d.querySelector('.wp-notices').scrollTop=0})
   d.onclose=()=>{clearTimeout(undoTimer);d.remove();box=null;bell.focus()}

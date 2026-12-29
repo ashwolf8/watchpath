@@ -123,3 +123,5 @@ In 3.10.1, both clients have All and Unread filters. Choose the checkmark to mar
 On iPhone in 3.10.2, swipe left across a notification to toggle its read status. Drag back before releasing to cancel. In Unread, marking a notification as read removes it from the list. To undo, switch to All and swipe it left again.
 
 In 3.10.3, swipe right until Delete lights up on iPhone, or press and hold and choose Delete notification. On the website, use the trash button or right-click a notification. Undo is available for eight seconds after the most recent deletion. Deleting hides the notification in All and Unread and syncs across signed-in devices. It preserves the original read status for Undo and leaves the library, playback, and future alerts unchanged.
+
+In 3.10.4, Clear all beside New episodes clears all current read and unread notifications, including those hidden by the Unread filter. Use Undo within eight seconds to restore that batch. Earlier deletions stay hidden and new notifications still arrive.

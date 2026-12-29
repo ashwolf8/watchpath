@@ -213,6 +213,10 @@ dialog.catalog-window{position:fixed;inset:0;background:#0c0e12;border:0;padding
 @media(min-width:800px){#wp-inbox{margin:84px max(5.5vw,(100vw - 1230px)/2) auto auto;max-height:min(760px,calc(100dvh - 108px))}}
 .wp-inbox-top,.wp-inbox-controls,.wp-inbox-bottom{display:flex;align-items:center;justify-content:space-between;gap:8px;flex:none}
 .wp-inbox-top{padding:21px 20px 12px}
+#wp-inbox .wp-clear-all{margin-left:auto;flex:none;min-height:44px;padding:0 12px;border-radius:12px;color:#ffa6ac;background:#302027;font-size:14px;font-weight:600}
+#wp-inbox .wp-clear-all[hidden]{display:none}
+#wp-inbox .wp-clear-all:is(:hover,:focus-visible){background:#492a31;color:#ffb6b6}
+@media(max-width:390px){#wp-inbox .wp-inbox-top{padding-inline:12px;gap:4px}#wp-inbox .wp-inbox-top h2{font-size:19px}#wp-inbox .wp-clear-all{padding-inline:9px}#wp-inbox .wp-bell-close{flex:none}}
 #wp-inbox h2{font-size:23px;letter-spacing:-.55px;margin:0}
 .wp-notice-info,.wp-notice-copy>span,.wp-notice-message{color:#abb6c6;font-size:13px;font-weight:450}
 .wp-inbox-controls{padding:2px 20px 14px;justify-content:flex-start;border-bottom:1px solid #ffffff16}
