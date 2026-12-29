@@ -1,0 +1,1 @@
+Episode corrections adapted from TMDB and [TVmaze](https://www.tvmaze.com/api) under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). TVmaze entries are matched by external ID and original broadcast order. No user data is collected.
