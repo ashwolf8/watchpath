@@ -1,0 +1,46 @@
+name: WatchPath anime episode labels
+on:
+  schedule:
+    - cron: '42 * * * *'
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['scripts/anime-refresh.mjs', 'scripts/anime.mjs', 'scripts/anime-test.mjs', '.github/workflows/anime.yml']
+permissions:
+  contents: write
+concurrency:
+  group: watchpath-anime-labels
+  cancel-in-progress: false
+jobs:
+  refresh:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 14
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - name: Check mappings and restore the last successful scan
+        run: |
+          node scripts/anime-test.mjs
+          ref=$(git ls-remote origin refs/heads/anime-live)
+          if [ -n "$ref" ]; then
+            git fetch --depth=1 origin refs/heads/anime-live
+            git show FETCH_HEAD:cache.json > cache.json
+            git rev-parse FETCH_HEAD > previous-commit
+          fi
+      - name: Refresh due sources in a bounded batch
+        run: node scripts/anime-refresh.mjs
+      - name: Publish only the labels and scan state
+        run: |
+          if [ ! -f labels.json ]; then exit 0; fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          tree=$(for f in cache.json labels.json; do
+            printf '100644 blob %s\t%s\n' "$(git hash-object -w "$f")" "$f"
+          done | git mktree)
+          parents=()
+          if [ -f previous-commit ]; then parents=(-p "$(cat previous-commit)"); fi
+          sha=$(git commit-tree "$tree" "${parents[@]}" -m "Refresh mapped anime episode flags")
+          git push origin "$sha:refs/heads/anime-live"
