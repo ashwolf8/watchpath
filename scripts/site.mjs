@@ -49,3 +49,30 @@ try{
  }catch{writeFileSync(scheduleFile,JSON.stringify({checked:0,shows:{},rows:[]}))}
 }
 execFileSync(process.execPath,['scripts/recent.mjs'],{stdio:'inherit'})
+
+// Both clients use the same daily snapshot of this week's TMDB trends.
+async function publishTrending(){
+ const output=dst+'/catalog/trending.json'
+ const {metadata}=await import('../catalog/metadata.mjs')
+ const lists=await Promise.all(['movie','tv'].map(async kind=>{
+  try{
+   const data=await metadata('trending',{kind,page:1},'en')
+   return data.items.filter(x=>x.poster&&x.title&&x.date&&x.date<=now.toISOString().slice(0,10))
+  }catch{return []}
+ }))
+ const mixed=[]
+ for(let i=0;i<20;i++)for(const list of lists){
+  const x=list[i]
+  if(x)mixed.push({id:x.id,title:x.title,original:x.original,date:x.date,poster:x.poster})
+ }
+ if(mixed.length){
+  writeFileSync(output,JSON.stringify({updated:Date.now(),items:mixed}))
+  console.log('Trending titles',mixed.length)
+  return
+ }
+ try{
+  const previous=await get('https://getwatchpath.com/catalog/trending.json',b=>JSON.parse(b).items?.length>0)
+  writeFileSync(output,previous)
+ }catch{console.warn('Trending is unavailable. Discover will still show releases.')}
+}
+await publishTrending()

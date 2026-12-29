@@ -308,7 +308,7 @@ const browserShell=hubScript.slice(hubScript.indexOf('const destinations='),hubS
 run(`
 let section='home'
 const nodes={},$=id=>nodes[id]??=(id==='wp-title-grid'?null:{})
-const document={querySelector:s=>s==='nav'?$('nav'):null}
+const document={addEventListener(){},querySelector:s=>s==='nav'?$('nav'):null}
 function draw(){showHub()}
 function scrollTo(){}
 function addEventListener(){}
@@ -331,3 +331,31 @@ assert(run("titlePaths(['m1726','Iron Man']).some(c=>c.imdb==='tt0371746'&&c.gro
 assert(run("titlePaths(['t84958','Loki']).some(c=>c.groups.some(g=>g.key==='marvel'))",web))
 assert.equal(run("titlePaths(['m123','No such watch path 12345678']).length",web),0)
 console.log('Verified title-first category navigation, opt-in path lists and candidate matching.')
+
+// Use a clean app instance so a previous account cannot populate Continue Watching.
+const homeCtx=vm.createContext({catalog})
+const appHome=code=>run(code,homeCtx)
+appHome(lib+'\n'+read('ios/Resources/Plan.js')+'\nsetup(catalog,"","test")')
+assert.equal(appHome("render()[2]"),'Discover')
+assert(!appHome("render()[0].some(r=>r[1]==='Continue Watching')"))
+assert(appHome("render()[0].some(r=>r[1]==='New Releases')"))
+assert.equal(appHome("discoverUpdate('invalid',true)"),false)
+homeCtx.feed=JSON.stringify({items:[{id:'m1726',title:'Iron Man',date:'2008-05-02',poster:'/movie.jpg'},{id:'invalid',title:'Bad'}]})
+assert(appHome('discoverUpdate(feed,true)'))
+assert.equal(appHome("act(render()[0].find(r=>r[7]==='remote')[8])"),'catalog:pick:m1726')
+const pick=JSON.parse(appHome("catalogState('pick:m1726')"))
+assert.equal(pick.selected.row[0],'m1726')
+assert.equal(pick.kind,'movie')
+assert(pick.directory.groups.some(g=>g.key==='marvel'))
+assert.equal(appHome("openPath('nonexistent')"),false)
+assert(appHome("openPath('marvel')"))
+assert.equal(appHome("render()[2]"),'Collection')
+appHome("tab(0);catalogWrite('t101-1-1',JSON.stringify({seconds:135,at:25,done:false,title:'A'}));catalogWrite('t101-1-2',JSON.stringify({seconds:75,at:30,done:false,title:'A'}))")
+assert.equal(appHome("discovery.catalog(catalogSaves()).length"),1)
+assert.equal(appHome("discovery.catalog(catalogSaves())[0].sub"),'S1 E2 · 1:15')
+assert(appHome("render()[0].some(r=>r[1]==='Continue Watching')"))
+appHome("catalogWrite('t101-1-2',JSON.stringify({seconds:70,at:40,done:true}))")
+assert.equal(appHome("discovery.catalog(catalogSaves()).length"),0)
+assert.equal(appHome("tab(2);render()[2]"),'Library')
+assert(appHome("render()[0].some(r=>r[1].includes('My Progress'))"))
+console.log('Verified Discover, deduplicated catalog progress, trending picks and optional watch paths.')

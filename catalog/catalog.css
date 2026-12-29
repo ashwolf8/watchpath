@@ -121,3 +121,11 @@ nav{flex-wrap:wrap}
 .related-paths summary{font-weight:650;min-height:36px;line-height:36px}
 .related-paths button{display:block;width:100%;text-align:left;margin-top:6px}
 @media(max-width:440px){.inline-grid .bar{margin:12px 0;gap:6px}.inline-grid .bar #status{flex:1}.inline-grid select{font-size:13px;max-width:40%}}
+.app-browse #summary,.app-browse #back,.app-browse #updated,.app-browse #browseChoice[hidden],.app-browse.path-view .pager{display:none}
+.app-browse main>header{float:right;margin:0 0 4px 6px}.app-browse .tools{margin:0}
+.app-browse main>h1{margin:4px 0 18px;font-size:28px;line-height:42px}
+.app-browse main>nav{clear:both;margin:0 0 14px}
+#browseChoice{display:flex;gap:4px;background:#1b202a;border-radius:14px;padding:4px}
+#browseChoice button{flex:1;font-size:14px;border:none}
+.app-browse.path-view #list{display:grid;grid-template-columns:1fr;gap:9px}
+.app-path{min-height:54px;text-align:left;padding:12px 16px}

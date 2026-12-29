@@ -85,6 +85,7 @@ static NSString *readFile(NSString *n,NSString *type){
 @interface WPCatalog : UIViewController <WKScriptMessageHandler,WKNavigationDelegate>
 @property(nonatomic,strong) WKWebView *web;
 @property(nonatomic,copy) NSString *initial;
+@property(nonatomic,copy) void (^openPath)(NSString *);
 @property(nonatomic,copy) void (^store)(NSString *,NSString *);
 @end
 @implementation WPCatalog
@@ -108,7 +109,7 @@ static NSString *readFile(NSString *n,NSString *type){
  [self loadCatalog];
 }
 - (void)loadCatalog {
- [self.web loadRequest:[NSURLRequest requestWithURL:[NSURL URLWithString:@"https://getwatchpath.com/catalog/?v=3100"] cachePolicy:NSURLRequestReloadIgnoringLocalCacheData timeoutInterval:25]];
+ [self.web loadRequest:[NSURLRequest requestWithURL:[NSURL URLWithString:@"https://getwatchpath.com/catalog/?v=3200"] cachePolicy:NSURLRequestReloadIgnoringLocalCacheData timeoutInterval:25]];
 }
 - (void)closeCatalog {
  [self.web.configuration.userContentController removeScriptMessageHandlerForName:@"catalog"];
@@ -137,7 +138,9 @@ static NSString *readFile(NSString *n,NSString *type){
  NSDictionary *msg=[NSJSONSerialization JSONObjectWithData:[m.body dataUsingEncoding:NSUTF8StringEncoding] options:0 error:nil];
  if(![msg isKindOfClass:NSDictionary.class]||![msg[@"action"] isKindOfClass:NSString.class])return;
  if([msg[@"action"] isEqualToString:@"exit"])[self closeCatalog];
- else if([msg[@"action"] isEqualToString:@"ready"]){
+ else if([msg[@"action"] isEqualToString:@"watchPath"]&&[msg[@"id"] isKindOfClass:NSString.class]&&self.openPath){
+  self.openPath(msg[@"id"]);[self closeCatalog];
+ }else if([msg[@"action"] isEqualToString:@"ready"]){
   self.navigationItem.title=@"WatchPath";
   [self.web callAsyncJavaScript:@"window.receiveCatalog(JSON.parse(initial))" arguments:@{@"initial":self.initial} inFrame:nil inContentWorld:WKContentWorld.pageWorld completionHandler:nil];
  }else if([msg[@"action"] isEqualToString:@"save"]&&[msg[@"id"] isKindOfClass:NSString.class]&&[msg[@"value"] isKindOfClass:NSString.class]&&self.store)self.store(msg[@"id"],msg[@"value"]);
@@ -244,6 +247,9 @@ static NSString *readFile(NSString *n,NSString *type){
  NSTimeInterval lastCheck,lastAlertCheck;
  NSString *alertOwner,*alertSnapshot;
  NSInteger alertEpoch,inboxEpoch;
+ NSCache *posterCache;
+ NSString *requestedCards;
+ BOOL discoverVisible;
  NSString *inboxLibrary;
  NSTimeInterval lastInbox;
  UILabel *message;
@@ -297,6 +303,9 @@ static NSString *readFile(NSString *n,NSString *type){
  JSValue *result=[js[@"setup"] callWithArguments:@[catalog,saved,[NSUUID UUID].UUIDString]];
  if(!result||js.exception){[self problem:@"Could not open progress. Your saved data was retained."];return;}
  reconnect=[result toBool];
+ posterCache=[NSCache new];posterCache.countLimit=28;
+ NSString *snapshot=[NSUserDefaults.standardUserDefaults stringForKey:@"wp.trending.v1"];
+ if(snapshot)[js[@"discoverUpdate"] callWithArguments:@[snapshot,@YES]];
  NSString *feed=[[NSUserDefaults standardUserDefaults] stringForKey:@"watchpath.episodes.v1"];
  if(feed)[js[@"updateCatalog"] callWithArguments:@[feed]];
  [self step:@"Preparing controls"];
@@ -322,6 +331,47 @@ static NSString *readFile(NSString *n,NSString *type){
  if(reconnect){reconnect=0;[self connect:0];}
  } @catch(...) { [self problem:@"Unable to complete this step"]; }
 }
+- (void)loadDiscover:(BOOL)feed {
+ NSString *address=@"https://getwatchpath.com/catalog/trending.json";
+ if(!feed){
+  NSString *ids=[[self run:@"discoverMissing"] toString];
+  if(!ids.length||[ids isEqualToString:requestedCards])return;
+  requestedCards=ids;
+  address=[@"https://apyhjqyeltqkddwlwyfg.supabase.co/functions/v1/watchpath-metadata?op=cards&lang=en&ids=" stringByAppendingString:ids];
+ }
+ NSURL *url=[NSURL URLWithString:address];
+ NSMutableURLRequest *request=[NSMutableURLRequest requestWithURL:url cachePolicy:NSURLRequestReloadIgnoringLocalCacheData timeoutInterval:16];
+ if(!feed)[request setValue:@"sb_publishable_S2f52nRIijmElyHEtIivNg_rPWYcDXR" forHTTPHeaderField:@"apikey"];
+ __weak WatchPathController *weakSelf=self;
+ [[[NSURLSession sharedSession] dataTaskWithRequest:request completionHandler:^(NSData *data,NSURLResponse *response,NSError *error){
+  if(error||![response.URL isEqual:url]||![response isKindOfClass:NSHTTPURLResponse.class]||((NSHTTPURLResponse *)response).statusCode!=200||data.length>150000)return;
+  NSString *json=[[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding];
+  if(!json)return;
+  dispatch_async(dispatch_get_main_queue(),^{
+   WatchPathController *c=weakSelf;
+   if(!c||!c->launched)return;
+   if([[c->js[@"discoverUpdate"] callWithArguments:@[json,@(feed)]] toBool]){
+    if(feed)[NSUserDefaults.standardUserDefaults setObject:json forKey:@"wp.trending.v1"];
+    if(c->discoverVisible)[c draw:0];
+   }
+  });
+ }] resume];
+}
+- (void)loadPoster:(NSString *)path into:(UIImageView *)image {
+ if(![path hasPrefix:@"/"]||path.length<5)return;
+ UIImage *cached=[posterCache objectForKey:path];
+ if(cached){image.image=cached;return;}
+ NSURL *url=[NSURL URLWithString:[@"https://image.tmdb.org/t/p/w342" stringByAppendingString:path]];
+ __weak UIImageView *view=image;
+ NSCache *cache=posterCache;
+ [[[NSURLSession sharedSession] dataTaskWithURL:url completionHandler:^(NSData *data,NSURLResponse *response,NSError *error){
+  if(error||!data.length||data.length>2500000)return;
+  UIImage *poster=[UIImage imageWithData:data];
+  if(!poster)return;
+  [cache setObject:poster forKey:path];
+  dispatch_async(dispatch_get_main_queue(),^{view.image=poster;});
+ }] resume];
+}
 - (void)refreshCatalog {
  if(!launched || checkingCatalog)return;
  if(NSDate.date.timeIntervalSince1970-lastInbox>=300)[self fetchInbox:NO];
@@ -329,6 +379,8 @@ static NSString *readFile(NSString *n,NSString *type){
  NSTimeInterval now=NSDate.date.timeIntervalSince1970;
  if(lastCheck>0 && now>=lastCheck && now-lastCheck<3600)return;
  lastCheck=now;
+ requestedCards=nil;
+ [self loadDiscover:YES];
  [self updateEpisodeAlerts];
  if([[self run:@"refreshDates"] toBool])[self draw:0];
  checkingCatalog=YES;
@@ -443,6 +495,8 @@ static NSString *readFile(NSString *n,NSString *type){
  NSArray *model=[[self run:@"render"] toArray];
  if(js.exception||model.count<4){[self problem:@"Planner returned an invalid screen"];return;}
  if(![model[2] isEqualToString:@"Inbox"])[self clearNoticeUndo];
+ discoverVisible=[model[2] isEqualToString:@"Discover"]||[model[2] isEqualToString:@"Library"];
+ if(discoverVisible)[self loadDiscover:NO];
  NSArray *items=model[0];
  double scale=lastWidth/375.0,height=[model[1] doubleValue]*scale+(noticeUndo?56:0);
  CGPoint offset=scroll.contentOffset;
@@ -460,7 +514,8 @@ static NSString *readFile(NSString *n,NSString *type){
   }else if([kind isEqualToString:@"image"]){
    UIImageView *iv=[UIImageView new];iv.backgroundColor=rgb(0x1b1e26);
    NSString *p=[[NSBundle mainBundle] pathForResource:([s hasPrefix:@"lib-"]?[[s componentsSeparatedByString:@"-season-"] firstObject]:s) ofType:@"webp" inDirectory:@"Posters"];
-   if(p)iv.image=[UIImage imageWithContentsOfFile:p];
+   if([style isEqualToString:@"remote"])[self loadPoster:s into:iv];
+   else if(p)iv.image=[UIImage imageWithContentsOfFile:p];
    iv.contentMode=2;iv.clipsToBounds=1;iv.layer.cornerRadius=13;v=iv;
   }else if([kind isEqualToString:@"bar"]){
    v=[UIView new];v.backgroundColor=rgb([style isEqualToString:@"lime"]?0xc1fa65:0x2b2e36);v.layer.cornerRadius=3;
@@ -515,11 +570,29 @@ static NSString *readFile(NSString *n,NSString *type){
  scroll.contentOffset=(CGPoint){0,top||maxY<0?0:offset.y>maxY?maxY:offset.y};
  CGRect tf=tabs.frame;[tabs removeFromSuperview];tabs=[[UIView alloc] initWithFrame:tf];tabs.backgroundColor=rgb(0x090b10);
  BOOL library=[model[3] boolValue];
- NSArray *names=library?@[@"Home",@"Explore",@"Progress"]:@[@"Home",@"Watchlist",@"Progress"];
- NSArray *keys=library?@[@"Library",@"Explore",@"Stats"]:names;
- for(NSInteger i=0;i<3;i++){
-  UIButton *b=[self button:names[i] style:[model[2] isEqualToString:keys[i]]?@"link":@"panel" size:14 tag:-1-i];
-  b.frame=box(lastWidth*i/3+3,5,lastWidth/3-6,46);[tabs addSubview:b];
+ if(library){
+  NSArray *names=@[@"Discover",@"Movies",@"TV Shows",@"Anime",@"Library"];
+  NSArray *symbols=@[@"house",@"film",@"tv",@"sparkles",@"bookmark"];
+  for(NSInteger i=0;i<5;i++){
+   BOOL active=i==0?[model[2] isEqualToString:@"Discover"]:i==4&&([model[2] isEqualToString:@"Library"]||[model[2] isEqualToString:@"Stats"]);
+   UIButtonConfiguration *cfg=[UIButtonConfiguration plainButtonConfiguration];
+   cfg.image=[UIImage systemImageNamed:symbols[i] withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:17]];
+   cfg.imagePlacement=NSDirectionalRectEdgeTop;cfg.imagePadding=4;
+   cfg.contentInsets=NSDirectionalEdgeInsetsMake(2,0,2,0);
+   cfg.baseForegroundColor=rgb(active?0xc1fa65:0xb3bece);
+   cfg.attributedTitle=[[NSAttributedString alloc] initWithString:names[i] attributes:@{NSFontAttributeName:[UIFont systemFontOfSize:11 weight:UIFontWeightMedium]}];
+   UIButton *b=[UIButton buttonWithConfiguration:cfg primaryAction:nil];
+   b.tag=-20-i;b.frame=box(lastWidth*i/5,3,lastWidth/5,51);
+   if(active)b.accessibilityTraits|=UIAccessibilityTraitSelected;
+   [b addTarget:self action:@selector(press:) forControlEvents:UIControlEventTouchUpInside];
+   [tabs addSubview:b];
+  }
+ }else{
+  NSArray *names=@[@"Home",@"Watchlist",@"Progress"];
+  for(NSInteger i=0;i<3;i++){
+   UIButton *b=[self button:names[i] style:[model[2] isEqualToString:names[i]]?@"link":@"panel" size:14 tag:-1-i];
+   b.frame=box(lastWidth*i/3+3,5,lastWidth/3-6,46);[tabs addSubview:b];
+  }
  }
  if(!visible)[self.view addSubview:tabs];
 }
@@ -529,12 +602,16 @@ static NSString *readFile(NSString *n,NSString *type){
   vc.initial=[[js[@"catalogState"] callWithArguments:@[kind]] toString];
   __weak WatchPathController *weakSelf=self;
   __weak WPCatalog *weakCatalog=vc;
+  vc.openPath=^(NSString *path){
+   WatchPathController *c=weakSelf;
+   if(c&&[[c->js[@"openPath"] callWithArguments:@[path]] toBool])[c draw:1];
+  };
   vc.store=^(NSString *key,NSString *value){
    WatchPathController *c=weakSelf;
    if(!c)return;
    if([[c->js[@"catalogWrite"] callWithArguments:@[key,value]] toBool]){
     weakCatalog.initial=[[c->js[@"catalogState"] callWithArguments:@[kind]] toString];
-    if([key containsString:@"-"]){[c persist];if([[c run:@"dirty"] toBool])[c sync];}
+    if([key containsString:@"-"]){[c persist];if(c->discoverVisible)[c draw:0];if([[c run:@"dirty"] toBool])[c sync];}
     else [c refresh:0];
    }
   };
@@ -758,6 +835,11 @@ static NSString *readFile(NSString *n,NSString *type){
 }
 - (void)press:(UIButton*)b {
  NSInteger t=b.tag;
+ if(t<=-20&&t>=-24){
+  NSInteger i=-20-t;
+  if(i>0&&i<4){[self openCatalogKind:@[@"movie",@"tv",@"anime"][i-1]];return;}
+  [js[@"go"] callWithArguments:@[i==0?@"Discover":@"Library"]];[self draw:1];return;
+ }
  if(t==-5){[self launchTracker];return;}
  if(t==-6){[self checkConnection];return;}
  if(t==-4){[self stopAuth];return;}

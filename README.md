@@ -129,3 +129,7 @@ In 3.10.4, Clear all beside New episodes clears all current read and unread noti
 ## Browsing the website
 
 Movies, TV Shows and Anime open with individual titles. The Watch paths switch shows curated collections for that section. Selecting Titles returns to the catalog search. On a title with a confirmed match, expand Watch in order to open a related collection. A title match alone cannot establish membership, so the website checks the TMDB ID against each candidate’s IMDb ID. The section links are /?browse=movies, /?browse=shows and /?browse=anime.
+
+## Discover in WatchPath 3.11
+
+The website and iPhone app open on Discover. Continue Watching combines unfinished catalog playback and watch-path progress, with up to three recent titles on the homepage. My Library holds the longer list, saved paths, schedule and progress. Trending combines weekly TMDB movie and TV lists refreshed by the daily website build. New Releases uses the latest air and release dates in the tracked collection. Watch paths are available below those sections and from the category switch. On iPhone, open Movies, TV Shows or Anime in the bottom bar to browse individual titles. Verified matches offer Watch in order from their details.

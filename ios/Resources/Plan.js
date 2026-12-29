@@ -1,5 +1,5 @@
 'use strict';
-let db,F,G,state,pending,stamp,device,online=false,sent=null,syncLabel='Sign in',screen='Library',previous='Home',detail='',query='',goalSearch='',filters={},selected=new Set(),expanded=new Set(),confirmation='',actions=[],elements=[],y=0;
+let db,F,G,state,pending,stamp,device,online=false,sent=null,syncLabel='Sign in',screen='Discover',previous='Home',detail='',query='',goalSearch='',filters={},selected=new Set(),expanded=new Set(),confirmation='',actions=[],elements=[],y=0;
 function setup(data,saved,uuid){
  db=JSON.parse(data);db.films.push(...expansionFilms);datedReleases(db.films);F=Object.fromEntries(db.films.map(x=>[x.id,x]));G=Object.fromEntries(db.targets.map(x=>[x.canonical,x]));
  const d=JSON.parse(saved||'{}');state=d.state||{};pending=d.pending||{};stamp=d.stamp||0;device=uuid;
@@ -183,9 +183,9 @@ function details(f){
  if(f.upcoming)para('Upcoming · '+releaseLabel(f))
  playerButton(f)
  if(/^tt[0-9]{5,10}$/.test(f.im))line('TMDB  ·  Details & ratings   ›',()=> 'catalog:'+(f.kind==='Series'?'tv':'movie')+':'+f.im,'link')
- if(!f.upcoming&&(f.id!==target().id||['Collection','Library','Stats'].includes(previous))){
+ if(!f.upcoming&&(f.id!==target().id||['Discover','Collection','Library','Stats'].includes(previous))){
  line(watched(f)?'Mark unwatched':f.episodes?'Mark all episodes watched':'Mark watched',()=>toggle(f),'panel')
- if(!['Collection','Library','Stats'].includes(previous)&&!watched(f))line(skipped(f)?'Restore to path':'Skip for this movie',()=>set(skipKey(f),!skipped(f)))
+ if(!['Discover','Collection','Library','Stats'].includes(previous)&&!watched(f))line(skipped(f)?'Restore to path':'Skip for this movie',()=>set(skipKey(f),!skipped(f)))
  if(f.episodes){
  head('Episodes · '+count(f)+' / '+f.episodes)
  const tags=Array.from({length:f.episodes},(_,i)=>episodeTypes.path(f,i+1))
@@ -215,6 +215,7 @@ function details(f){
 }
 function toggle(f){complete(f,!watched(f))}
 function reveal(k){if(expanded.has(k))expanded.delete(k);else expanded.add(k)}
+function mainTabs(){return screen==='Inbox'||['Discover','Library','Explore','Stats','Collection'].includes(screen)||screen==='Details'&&['Discover','Library','Explore','Stats','Collection'].includes(previous)||screen==='Settings'&&['Discover','Library','Explore','Stats','Collection'].includes(settingsFrom)}
 function render(){
  y=10;actions=[null];elements=[]
  const g=target(),plan=rows(),left=plan.filter(f=>!watched(f)&&!skipped(f))
@@ -230,7 +231,7 @@ function render(){
  button('Info',305,y,54,54,()=>show(F[g.id]));y+=63
  segment(['Essentials','Recommended','Completionist'],['minimum','recommended','completionist'],path(),v=>{set('p:path',v);delete filters.priority})
  }
- if(screen==='Inbox'){inboxUI()}else if(['Library','Explore','Stats','Collection'].includes(screen)){libraryUI()}else if(screen==='Home'){
+ if(screen==='Inbox'){inboxUI()}else if(['Discover','Library','Explore','Stats','Collection'].includes(screen)){libraryUI()}else if(screen==='Home'){
  const f=left[0]
  if(f){
  image(f,16,y,343,185,()=>show(f));y+=194
@@ -293,10 +294,10 @@ function render(){
  line('Reset all progress',()=>{confirmation=()=>{for(const k of Object.keys(state))if(/^[wes]:/.test(k)&&state[k])set(k,false)};return 'confirm'})
  }
  }
- return [elements,y+24,screen,screen==='Inbox'||['Library','Explore','Stats','Collection'].includes(screen)||screen==='Details'&&['Library','Explore','Stats','Collection'].includes(previous)||screen==='Settings'&&['Library','Explore','Stats','Collection'].includes(settingsFrom)]
+ return [elements,y+24,screen,mainTabs()]
 }
 function confirmAction(){if(confirmation)confirmation();confirmation=null}
-function tab(i){if(screen==='Inbox'||['Library','Explore','Stats','Collection'].includes(screen)||screen==='Details'&&['Library','Explore','Stats','Collection'].includes(previous)||screen==='Settings'&&['Library','Explore','Stats','Collection'].includes(settingsFrom))return go(['Library','Explore','Stats'][i]);if(filters.status==='skipped'&&i!==1)delete filters.status;return go(['Home','Watchlist','Progress'][i])}
+function tab(i){if(mainTabs())return go(['Discover','Explore','Library'][i]);if(filters.status==='skipped'&&i!==1)delete filters.status;return go(['Home','Watchlist','Progress'][i])}
 
 function playbackInfo(sec,length,minutes,count){
  if(!(sec>0&&sec<86400))return null
@@ -329,6 +330,59 @@ function recentPlays(){
 }
 
 let groupKey='marvel',groupFrom='Library',byTimeline=false,settingsFrom='Library'
+function catalogSaves(){
+ const out={}
+ for(const [key,value] of Object.entries(state)){
+  if(/^p:catalog:[mt][1-9]\d{0,9}(?:-\d{1,4}-\d{1,5})?$/.test(key)&&typeof value==='string'&&value.length<=3200&&value)out[key.slice(10)]=value
+ }
+ return out
+}
+function discoverUpdate(text,feed){return discovery.update(text,feed)}
+function discoverMissing(){return discovery.missing(catalogSaves()).join(',')}
+function discoverChoice(id){
+ return discovery.picks(newestReleases(db.films)).concat(discovery.catalog(catalogSaves())).find(x=>x.id===id)
+}
+function discoverResume(entries){
+ head('Continue Watching')
+ for(const r of entries){
+  const f=r.f,open=()=>f?show(f):'catalog:pick:'+r.id
+  if(f)image(f,16,y,56,82,open)
+  else add('image',r.poster||'',16,y,56,82,0,'remote',open)
+  label(f?f.title:r.title,84,y,275,36,15)
+  button('▶  '+(f?viewing(f)?.text||'Resume':'Resume · '+r.sub),84,y+38,275,44,()=>f&&playable(f)?'play:'+f.id:open(),'panel',14)
+  y+=94
+ }
+}
+function discoverGrid(list){
+ list.forEach((r,i)=>{
+  const x=16+117*(i%3),yy=y+Math.floor(i/3)*218
+  const open=()=>r.f?show(r.f):'catalog:pick:'+r.id
+  if(r.f)image(r.f,x,yy,108,148,open)
+  else add('image',r.poster,x,yy,108,148,0,'remote',open)
+  label(r.f?r.f.title+recentLabel(r.f):r.title,x,yy+151,108,38,13)
+  label(r.f?r.date:(r.id[0]==='t'?'TV show':'Movie')+' · '+r.date.slice(0,4),x,yy+190,108,18,12,'mut')
+ })
+ y+=218*Math.ceil(list.length/3)
+}
+function openPath(key){
+ if(!franchises.some(g=>g.key===key))return false
+ groupKey=key;groupFrom=screen==='Collection'?groupFrom:screen
+ go('Collection')
+ return true
+}
+let cachedPaths
+function pathDirectory(){
+ if(cachedPaths)return cachedPaths
+ const groups=franchises.map(g=>({key:g.key,name:g.name,anime:g.category==='Anime'||g.key==='pokemon'}))
+ const titles=[]
+ for(const f of db.films){
+  if(!/^tt\d{5,10}$/.test(f.im))continue
+  const keys=franchises.filter(g=>g.ids.includes(f.id)).map(g=>g.key)
+  if(keys.length)titles.push([f.im,f.kind==='Series'?'tv':'movie',f.title,keys])
+ }
+ cachedPaths={groups,titles}
+ return cachedPaths
+}
 function libraryUI(){
  const {groups,mine,recent,soon,finished}=libraryModel(db.films,k=>state['p:'+k],watched,f=>f.episodes)
  const pathButton=()=>line('Open Marvel watch path  ›',()=>go('Home'),'lime')
@@ -352,7 +406,7 @@ function libraryUI(){
   segment(['Release','Timeline'],[false,true],byTimeline,v=>{byTimeline=v})
   grid(byTimeline?collectionTimeline(g):g.list)
  }else if(screen==='Explore'){
-  head('Explore collections')
+  head('Watch paths')
   line('Full catalog   ·   Movies, TV & anime   ›',()=> 'catalog','lime')
   line(browseTerm||'Search collections and titles',()=> 'search')
   if(browseTerm)line('Clear search',()=>input(''),'link')
@@ -367,29 +421,30 @@ function libraryUI(){
   head('My Progress')
   para(finished+' titles watched  ·  '+recent.length+' resumable  ·  '+mine.length+' collections')
   recentPlays();head('By collection');mine.forEach(shelf)
+ }else if(screen==='Discover'){
+  const entries=discovery.resume(recent,k=>state['p:'+k],catalogSaves())
+  if(entries.length)discoverResume(entries.slice(0,3))
+  if(entries.length>3)line('See all in My Library   ›',()=>go('Library'),'link')
+  const releases=newestReleases(db.films),trending=discovery.picks(releases)
+  if(trending.length){head('Trending');discoverGrid(trending)}
+  if(releases.length){head('New Releases');discoverGrid(releases)}
+  head('Watch paths')
+  line('Browse all watch paths   ›',()=>go('Explore'),'panel')
+  link('Title data by TMDB','https://www.themoviedb.org/')
+  label('This product uses the TMDB API but is not endorsed or certified by TMDB.',16,y,343,45,12,'mut');y+=48
+  link('Episode data by TVmaze','https://www.tvmaze.com/')
  }else{
-  if(recent.length){
-   head('Continue Watching')
-   for(const f of recent.slice(0,6)){
-    image(f,16,y,64,92,()=>show(f))
-    label(f.title,92,y,267,42,15)
-    button('▶  '+(viewing(f)?.text||'Resume'),92,y+45,267,46,()=>playable(f)?'play:'+f.id:show(f),'lime')
-    y+=104
-   }
-  }
-  if(mine.some(g=>g.key==='marvel')){
-   label('MARVEL   ·   YOUR WATCH PATH',16,y,343,24,12,'green');y+=26
-   label(F[target().id].title,16,y,343,55,21);y+=58;pathButton()
-  }
   head('My Library')
-  line('Browse full catalog   ›',()=> 'catalog','lime')
+  line('My Progress   ›',()=>go('Stats'),'link')
   line('Episode schedule   ›',()=> 'catalog:schedule','panel')
-  line('Saved catalog titles   ›',()=> 'catalog-saved','link')
-  if(!mine.length)para('Add a collection from Explore to get started.')
+  line('Saved catalog titles   ›',()=> 'catalog-saved','panel')
+  const entries=discovery.resume(recent,k=>state['p:'+k],catalogSaves())
+  if(entries.length)discoverResume(entries)
+  head('Saved paths')
+  if(mine.some(g=>g.key==='marvel'))pathButton()
+  if(!mine.length)para('Save a watch path to find it here.')
   mine.forEach(shelf)
-  line('Explore all collections  ›',()=>go('Explore'),'link')
-  head('Recently released')
-  for(const {f} of newestReleases(db.films))line(f.title+recentLabel(f),()=>show(f))
+  line('Browse all watch paths  ›',()=>go('Explore'),'link')
   link('Episode data by TVmaze','https://www.tvmaze.com/')
   if(feedRevision)para('Checked '+new Date(feedRevision).toISOString().slice(0,10)+' UTC')
   head('Upcoming releases')
@@ -406,16 +461,20 @@ function updateCatalog(text){
 }
 function refreshDates(){return datedReleases(db.films)}
 function catalogState(kind){
- const saved={}
- for(const [key,value] of Object.entries(state)){
-  if(/^p:catalog:[mt][1-9]\d{0,9}(?:-\d{1,4}-\d{1,5})?$/.test(key)&&typeof value==='string'&&value.length<=3200&&value)saved[key.slice(10)]=value
+ const saved=catalogSaves()
+ let selected=null
+ if(kind.startsWith('pick:')){
+  const id=kind.slice(5),item=discoverChoice(id)
+  if(item)selected={row:[id,item.original||item.title],title:item.title}
+  kind=id.startsWith('t')?'tv':'movie'
  }
+ const directory=pathDirectory()
  const paths=scheduledPaths(db.films,k=>state['p:'+k],f=>f.im)
- return JSON.stringify({kind,saved,paths,player:true,autoplay:state['p:auto']===1,animeLabels:episodeTypes.data})
+ return JSON.stringify({kind,saved,paths,directory,selected,player:true,autoplay:state['p:auto']===1,animeLabels:episodeTypes.data})
 }
 function catalogWrite(id,value){
  if(/^[mt][1-9]\d{0,9}-\d{1,4}-\d{1,5}$/.test(id)){
-  if(typeof value!=='string'||value.length>220)return false
+  if(typeof value!=='string'||value.length>1200)return false
   try{
    const p=JSON.parse(value)
    if(!(Number.isSafeInteger(p.seconds)&&p.seconds>=0&&p.seconds<86400&&typeof p.done==='boolean'&&Number.isSafeInteger(p.at)&&p.at>0))return false

@@ -58,7 +58,10 @@ function restorePlayback(records){
    changed=true
   }
  }
- if(updatedCatalog)deviceStore.setItem('wp:catalog',JSON.stringify(favorites))
+ if(updatedCatalog){
+  deviceStore.setItem('wp:catalog',JSON.stringify(favorites))
+  if(typeof refreshDiscover==='function')refreshDiscover()
+ }
  if(typeof episodeInbox!=='undefined')episodeInbox.restore(records)
  if((updatedCatalog||changed)&&typeof episodeAlerts!=='undefined')episodeAlerts.sync()
  if(changed){

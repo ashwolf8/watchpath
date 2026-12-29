@@ -153,3 +153,59 @@ function releaseLabel(f){
  const day=releaseDates[f.id]
  return !day||day.startsWith('999')?'TBD':day.includes('-99-')?day.slice(0,4):day
 }
+
+// Shared Discover data. The public feed contains titles only, never account activity.
+const discovery=(()=>{
+ let trending=[]
+ const cards=new Map()
+ const valid=id=>/^[mt][1-9]\d{0,8}$/.test(id)
+ function update(json,feed=false){
+  try{
+   const raw=JSON.parse(json)
+   if(!Array.isArray(raw.items))return false
+   const list=raw.items.filter(x=>valid(x?.id)&&typeof x.title==='string'&&x.title.trim()).map(x=>({
+    id:x.id,title:x.title.slice(0,300),original:typeof x.original==='string'?x.original.slice(0,300):'',
+    poster:/^\/[\w-]+\.(jpg|png|webp)$/.test(x.poster)?x.poster:'',
+    date:/^\d{4}-\d\d-\d\d$/.test(x.date)?x.date:''
+   }))
+   for(const item of list)cards.set(item.id,item)
+   if(feed&&list.length)trending=list
+   return list.length>0
+  }catch{return false}
+ }
+ function catalog(saved){
+  const latest=new Map()
+  for(const [key,v] of Object.entries(saved)){
+   const m=/^([mt][1-9]\d{0,8})-(\d{1,4})-(\d{1,5})$/.exec(key)
+   if(!m)continue
+   try{
+    const r=JSON.parse(v),id=m[1]
+    if(!Number.isSafeInteger(r.at)||r.at<1||!Number.isSafeInteger(r.seconds)||r.seconds<0||r.seconds>=86400||typeof r.done!=='boolean'||latest.get(id)?.at>=r.at)continue
+    const item=cards.get(id)
+    let bookmark
+    try{bookmark=JSON.parse(saved[id]||'null')}catch{}
+    const title=item?.title||bookmark?.title||r.title
+    const pct=r.duration>r.seconds?Math.round(100*r.seconds/r.duration):0
+    latest.set(id,{id,at:r.at,done:r.done||!r.seconds||bookmark?.state===2,
+     title:typeof title==='string'&&title?title:(id[0]==='t'?'TV show':'Movie')+' #'+id.slice(1),
+     poster:item?.poster,original:item?.original,pct,sub:(+m[3]?'S'+Number(m[2])+' E'+Number(m[3])+' · ':'')+Math.floor(r.seconds/60)+':'+String(r.seconds%60).padStart(2,'0')})
+   }catch{}
+  }
+  return [...latest.values()].filter(r=>!r.done).sort((a,b)=>b.at-a.at)
+ }
+ function resume(paths,read,saved){
+  const rows=paths.map(f=>({f,at:Number(read('played:'+f.id+':'+(read('last:'+f.id)||0)))||0}))
+  return rows.concat(catalog(saved)).sort((a,b)=>b.at-a.at)
+ }
+ function missing(saved){return catalog(saved).slice(0,6).filter(r=>!cards.has(r.id)).map(r=>r.id)}
+ function picks(releases){
+  const clean=s=>s.toLowerCase().replace(/\s+[·—–-]\s*(?:season\s*\d+|e\d+).*/,'').replace(/[^\p{L}\p{N}]/gu,'')
+  const used=new Set(releases.map(({f})=>clean(f.title)))
+  const overlaps=title=>{
+   const name=clean(title)
+   return used.has(name)||[...used].some(s=>Math.min(name.length,s.length)>=10&&(s.startsWith(name)||name.endsWith(s)))
+  }
+  return trending.filter(x=>!overlaps(x.title)&&!overlaps(x.original)).slice(0,6)
+ }
+ return {update,resume,catalog,missing,picks}
+})()

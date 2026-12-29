@@ -146,7 +146,7 @@ export function makePlayer(send){
    }
    function save(sec,force,duration){
     if(sec!==null){
-     marks.set(k,{seconds:sec,done:!!marks.get(k)?.done,at:Date.now(),duration:Math.floor(duration||0)})
+     marks.set(k,{title:String(title).slice(0,80),seconds:sec,done:!!marks.get(k)?.done,at:Date.now(),duration:Math.floor(duration||0)})
      dirty=true
     }
     if(force||Date.now()-stamp>10000)flush()

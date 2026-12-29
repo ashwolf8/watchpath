@@ -1,5 +1,5 @@
 import {scheduleView} from './schedule.mjs?v=380'
-import {makePlayer,playableDate,episodeQueue} from './playback.mjs?v=371'
+import {makePlayer,playableDate,episodeQueue} from './playback.mjs?v=3200'
 import {metadata,clearScheduleCache,cardData,hydrate,rating,runtime,picture} from './metadata.mjs?v=380'
 import {normal,words,bucket,rank} from './search.mjs'
 const $=s=>document.querySelector(s),dlg=$('#detail'),q=$('#q')
@@ -76,7 +76,67 @@ function showSchedule(seq){
   range:calendarRange,setRange:n=>calendarRange=n})
 }
 const playback=makePlayer(send)
-function setup({saved,kind,player,autoplay,animeLabels,paths,browse,selected}){
+let directory=null,pathView=false,lastTitles=null
+function setupDirectory(data){
+ if(!app||!Array.isArray(data?.groups)||!Array.isArray(data?.titles))return
+ directory=data
+ document.body.classList.add('app-browse')
+ if($('#browseChoice'))return
+ const choice=el('div')
+ choice.id='browseChoice';choice.setAttribute('role','group');choice.setAttribute('aria-label','Browse mode')
+ function toggle(value){
+  if(pathView===value)return
+  if(value){
+   lastTitles={term:q.value,page,sort}
+   q.value='';page=0
+  }else{
+   q.value=lastTitles.term;page=lastTitles.page;sort=lastTitles.sort
+  }
+  pathView=value
+  display()
+ }
+ choice.append(btn('Titles',()=>toggle(false)),btn('Watch paths',()=>toggle(true)))
+ $('nav').after(choice)
+}
+function appBrowseControls(){
+ const choice=$('#browseChoice')
+ if(!choice)return
+ const titles=['movie','tv','anime'].includes(mode)
+ choice.hidden=!titles
+ if(!titles)pathView=false
+ choice.firstChild.setAttribute('aria-pressed',String(!pathView))
+ choice.lastChild.setAttribute('aria-pressed',String(pathView))
+ q.placeholder=pathView?'Search paths and titles':'Search '+modes[mode]
+ document.body.classList.toggle('path-view',pathView)
+ if(titles)$('h1').textContent=({movie:'Movies',tv:'TV Shows',anime:'Anime'})[mode]
+}
+function appPathList(term){
+ const entries=directory.titles.filter(([,kind])=>mode==='anime'||kind===mode)
+ const found=directory.groups.filter(g=>{
+  if(mode==='anime'&&!g.anime)return false
+  const titles=entries.filter(r=>r[3].includes(g.key))
+  return titles.length&&(!term||normal(g.name).includes(term)||titles.some(r=>normal(r[2]).includes(term)))
+ })
+ $('#sort').hidden=true
+ $('#status').textContent=found.length?found.length+' watch paths':'No matching paths'
+ for(const group of found){
+  $('#list').append(btn(group.name+'  ›',()=>send({action:'watchPath',id:group.key}),'app-path'))
+ }
+}
+function appCandidates(row){
+ const names=[row[1],selection?.title,cardData(row[0],lang)?.title,anime[row[0]]?.title].filter(Boolean).map(normal)
+ const candidates=new Map()
+ for(const [imdb,kind,title,keys] of directory.titles){
+  if(kind!==type(row[0]))continue
+  if(!names.includes(normal(title.replace(/\s+[·—–-]\s*(?:Season\s*\d+|E\d+).*$/i,''))))continue
+  const entry=candidates.get(imdb)||{imdb,groups:[]}
+  entry.groups.push(...directory.groups.filter(g=>keys.includes(g.key)))
+  candidates.set(imdb,entry)
+ }
+ return [...candidates.values()].slice(0,4)
+}
+function setup({saved,kind,player,autoplay,animeLabels,paths,browse,selected,directory:pathsData}){
+ setupDirectory(pathsData)
  if(inline){
   mode=params.get('browse')
   load(saved)
@@ -88,7 +148,7 @@ function setup({saved,kind,player,autoplay,animeLabels,paths,browse,selected}){
  pathSeries=Array.isArray(paths)?paths:[]
  playback.setup({saved,player,autoplay});episodeTypes.update(animeLabels)
  load(saved)
- if(titleOnly&&selected&&valid(selected.row?.[0])){
+ if((titleOnly||app)&&selected&&valid(selected.row?.[0])){
   selection=selected;mode=kind;direct=true
   if(selected.alias)anime[selected.row[0]]=selected.alias
   open(selected.row)
@@ -103,7 +163,7 @@ function setup({saved,kind,player,autoplay,animeLabels,paths,browse,selected}){
  const handoff=/^(movie|tv):(tt[0-9]{5,10})$/.exec(kind)
  if(handoff){mode=handoff[1];directOpen(handoff[1],handoff[2]);return}
  if(Object.hasOwn(modes,kind))mode=kind
- if(meta||mode==='saved'||mode==='schedule')display()
+ if(meta||directory||mode==='saved'||mode==='schedule')display()
 }
 window.receiveCatalog=setup
 window.addEventListener('message',e=>{
@@ -321,10 +381,11 @@ async function directOpen(kind,imdb){
  }
 }
 // A similar title is only a candidate. Confirm its TMDB ID before offering an order.
-async function relatedPaths(id,box){
- if(selection?.row[0]!==id)return
+async function relatedPaths(row,box){
+ const id=row[0]
+ const candidates=directory?appCandidates(row):selection?.row[0]===id?selection.candidates:[]
  const matches=new Map()
- for(const {imdb,groups} of selection.candidates){
+ for(const {imdb,groups} of candidates){
   try{
    const item=await metadata('find',{imdb,kind:type(id)},'en')
    if(!box.isConnected)return
@@ -363,7 +424,7 @@ function open(row,event){
  links.append(link('TMDB details ↗','https://www.themoviedb.org/'+addr),link('Open on Afterframe ↗','https://www.afterframe.my/title/'+addr))
  const related=el('div')
  article.append(box,buttons,status,related,extra)
- if(selection)relatedPaths(id,related)
+ if(selection||directory)relatedPaths(row,related)
  information(box,row,cardData(id,lang))
  const refresh=async()=>{
   const seq=++detailSeq
@@ -453,10 +514,12 @@ async function display(){
  document.querySelector('main').classList.toggle('calendar-open',schedule)
  $('#calendar').hidden=!schedule
  $('h1').textContent=schedule?'Episode schedule':'Full catalog'
+ appBrowseControls()
  if(schedule)return showSchedule(seq)
  $('#summary').textContent=meta?Object.entries(meta.counts).map(([k,n])=>n.toLocaleString()+' '+modes[k]).join(' · '):'Checking the latest library…'
  $('#retry').hidden=true;$('#prev').disabled=$('#next').disabled=true
  $('#list').replaceChildren();$('#page').textContent=''
+ if(directory&&pathView)return appPathList(term)
  $('#status').textContent='Loading…'
  const discover=mode==='tv'||mode==='movie'
  $('#sort').hidden=!discover
@@ -574,7 +637,10 @@ $('#prev').onclick=()=>paginate(-1)
 $('#next').onclick=()=>paginate(1)
 $('#retry').onclick=init
 q.oninput=()=>{page=0;generation++;clearTimeout(delay);delay=setTimeout(display,260)}
-document.querySelectorAll('[data-k]').forEach(b=>b.onclick=()=>{mode=b.dataset.k;page=0;display()})
+document.querySelectorAll('[data-k]').forEach(b=>b.onclick=()=>{
+ if(directory){if(mode!==b.dataset.k||pathView)q.value='';pathView=false}
+ mode=b.dataset.k;page=0;display()
+})
 if(inline){
  mode=params.get('browse')
  document.body.classList.add('inline-grid')
