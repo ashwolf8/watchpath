@@ -39,6 +39,10 @@ function basic(d:any,kind:string){
  date:d.release_date||d.first_air_date,poster:d.poster_path,backdrop:d.backdrop_path,
  rating:d.vote_average,votes:d.vote_count,overview:d.overview||''}
 }
+function compact(row:any,kind:string){
+ const {id,title,original,date,poster,rating,votes,genreIds}=basic(row,kind)
+ return {id,title,original,date,poster,rating,votes,genreIds}
+}
 async function info(id:string,lang:string,full=false){
  // Some localized TMDB responses lag the primary record. Keep numeric fields in sync.
  const base=await get(addr(id),'en-US',lang==='ar-SA'&&!full?{append_to_response:'translations'}:full?{append_to_response:'credits,videos',include_video_language:'ar,en,null'}:{})
@@ -57,6 +61,9 @@ async function info(id:string,lang:string,full=false){
  meta.backdrop=d.backdrop_path||meta.backdrop
  const trailers=(d.videos?.results||[]).filter((v:any)=>v.site==='YouTube'&&v.official&&v.type==='Trailer'&&/^[\w-]{11}$/.test(v.key))
  return {...meta,runtime:base.runtime||base.episode_run_time?.[0],genres:d.genres?.map((g:any)=>g.name),
+  collection:base.belongs_to_collection?.id,
+  people:(d.credits?.cast||base.credits?.cast||[]).filter((p:any)=>!p.adult&&p.id&&p.name).slice(0,16)
+   .map((p:any)=>({id:p.id,name:p.name,role:p.character?.slice(0,120),photo:p.profile_path})),
   cast:d.credits?.cast?.slice(0,8).map((p:any)=>p.name),
   directors:d.credits?.crew?.filter((p:any)=>p.job==='Director').map((p:any)=>p.name).slice(0,5),
   creators:d.created_by?.map((p:any)=>p.name),trailer:(trailers.find((v:any)=>v.iso_639_1===lang.slice(0,2))||trailers[0])?.key,
@@ -73,6 +80,35 @@ Deno.serve(async req=>{
  const q=new URL(req.url).searchParams,arg=(s:string)=>q.get(s)||''
  const id=arg('id'),lang=arg('lang')==='ar'?'ar-SA':'en-US',kind=arg('kind')
  try{
+  // Public credits and film collections. Keep the response bounded even for
+  // actors with hundreds of credits. Never infer a franchise from a title.
+  if(arg('op')==='person'&&/^[1-9]\d{0,8}$/.test(id)){
+   const person=await get('person/'+id,lang,{append_to_response:'combined_credits'})
+   if(String(person.id)!==id)throw 404
+   const seen=new Set<string>(),items=[]
+   const rows=(person.combined_credits?.cast||[]).filter((x:any)=>!x.adult&&x.id&&['movie','tv'].includes(x.media_type)&&x.poster_path)
+   rows.sort((a:any,b:any)=>(b.vote_count||0)-(a.vote_count||0))
+   for(const x of rows){
+    const card=compact(x,x.media_type)
+    if(seen.has(card.id))continue
+    seen.add(card.id)
+    items.push({...card,role:x.character?.slice(0,120)})
+    if(items.length===36)break
+   }
+   return reply({name:person.name,photo:person.profile_path,bio:person.biography?.slice(0,1600),born:person.place_of_birth,items},200,86400)
+  }
+  if(arg('op')==='collection'&&/^[1-9]\d{0,8}$/.test(id)){
+   const collection=await get('collection/'+id,lang)
+   if(String(collection.id)!==id)throw 404
+   const items=(collection.parts||[]).filter((x:any)=>!x.adult&&x.id).map((x:any)=>compact(x,'movie'))
+   items.sort((a:any,b:any)=>(a.date||'9999').localeCompare(b.date||'9999'))
+   return reply({name:collection.name,items:items.slice(0,150)},200,86400)
+  }
+  if(arg('op')==='similar'&&valid.test(id)){
+   const data=await get(addr(id)+'/similar',lang)
+   return reply({items:data.results.filter((r:any)=>!r.adult&&r.poster_path).map((r:any)=>compact(r,type(id)))},200,3600)
+  }
+
   if(arg('op')==='related'){
    const seed=arg('seed')
    let key=seed

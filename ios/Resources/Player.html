@@ -38,6 +38,7 @@ function nextCountdown(){
 // from a loading iframe erase the checkpoint before the seek is acknowledged.
 function trackPosition(frame,origin,start,save,finish,status){
  let goal=Number.isSafeInteger(start)&&start>0&&start<86400?start:0
+ let sample=0,carry=0
  let playing=false,duration=0,tries=0,last=-1,marked=false,ended=false
  function seek(){
   if(!goal||!playing||!duration)return
@@ -50,7 +51,7 @@ function trackPosition(frame,origin,start,save,finish,status){
    duration=value;if(!tries)seek()
   }
   if(event==='play'){playing=true;ended=false;if(!tries)seek()}
-  if(event==='pause'){playing=false;save(null,true)}
+  if(event==='pause'){playing=false;sample=0;save(null,true)}
   if(event==='ended'&&!ended&&duration&&!goal&&last>=duration*.9){
    ended=true;playing=false;save(0,true,duration);return true
   }
@@ -65,10 +66,15 @@ function trackPosition(frame,origin,start,save,finish,status){
   }
   const sec=Math.floor(value)
   if(sec===last||sec===0)return
+  // Credit elapsed playback, excluding pauses, large seeks and long gaps.
+  const tick=Date.now(),wall=(tick-sample)/1000,step=sec-last
+  if(sample&&wall>0&&wall<=30&&step>0&&step<=wall*2.25+1)carry+=Math.min(wall,step*2)
+  const elapsed=Math.floor(carry)
+  carry-=elapsed;sample=tick
   last=sec
   const complete=value>=duration*.9
   const nearEnd=duration-value<=Math.min(10,duration*.02)
-  save(nearEnd?0:sec,nearEnd||(!marked&&complete),duration)
+  save(nearEnd?0:sec,nearEnd||(!marked&&complete),duration,elapsed)
   if(complete&&!marked){marked=true;finish()}
  }
 }
@@ -104,13 +110,13 @@ function play(i){
  frame.src=originURL+'/embed/'+s.path+'?color=c1fa65&autoplay=1&resume=0&episodes=0&next=0&autonext=0'
  el('stage').replaceChildren(frame)
  let sentAt=0
- track=trackPosition(frame,originURL,s.done?0:s.seconds,(seconds,force,length)=>{
+ track=trackPosition(frame,originURL,s.done?0:s.seconds,(seconds,force,length,elapsed=0)=>{
   if(seconds===null){flush();return}
-  if(seconds===s.seconds)return
+  if(seconds===s.seconds&&!elapsed)return
   s.seconds=seconds
   const send=force||Date.now()-sentAt>=5000
   if(send)sentAt=Date.now()
-  window.webkit.messageHandlers.finished.postMessage({index:i,seconds,length,flush:send})
+  window.webkit.messageHandlers.finished.postMessage({index:i,seconds,length,elapsed,flush:send})
  },()=>{
   if(s.done)return
   s.done=true

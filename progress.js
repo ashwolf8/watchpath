@@ -15,7 +15,20 @@ function snapshot(){
 // Playback keys live outside the watchlist snapshot so filters and rating
 // edits cannot accidentally delete positions received from the other device.
 let lastPositionPush=0
-function savePlayback(id,episode,seconds,flush,length){
+function recordViewing(id,n){
+ if(!Number.isInteger(n)||n<1||n>120)return
+ const log=JSON.parse(deviceStore.getItem('wp:watchtime')||'{}')
+ const k=watchStats.key(id)
+ log[k]=Math.min(86400,(log[k]||0)+n)
+ deviceStore.setItem('wp:watchtime',JSON.stringify(log))
+ if(accountId){
+  clock=Math.max(clock+1,Date.now())
+  outbox['p:'+k]=[clock,crypto.randomUUID(),log[k]]
+  deviceStore.setItem(pendingKey,JSON.stringify(outbox))
+ }
+}
+function savePlayback(id,episode,seconds,flush,length,elapsed){
+ if(elapsed)recordViewing('path-'+id,elapsed)
  if(seconds!==null){
   const entries=[['resume:'+id+':'+episode,seconds]]
   const key=id+':'+episode
@@ -50,8 +63,13 @@ function saveActivity(key,value=Date.now()){
 function restorePlayback(records){
  let changed=false
  const favorites=JSON.parse(deviceStore.getItem('wp:catalog')||'{}')
- let updatedCatalog=false
+ const times=JSON.parse(deviceStore.getItem('wp:watchtime')||'{}')
+ let updatedCatalog=false,timeChanged=false
  for(const [k,row] of Object.entries(records)){
+  if(k.startsWith('p:time:')&&watchStats.valid.test(k.slice(2))&&Number.isInteger(row[2])&&row[2]>=0&&row[2]<=86400){
+   if(times[k.slice(2)]!==row[2]){times[k.slice(2)]=row[2];timeChanged=true}
+   continue
+  }
   if(/^p:catalog:[mt][1-9]\d{0,9}(?:-\d{1,4}-\d{1,5})?$/.test(k)&&typeof row[2]==='string'&&row[2].length<=3200){
    const id=k.slice(10)
    if(row[2])favorites[id]=row[2];else delete favorites[id]
@@ -66,6 +84,7 @@ function restorePlayback(records){
    changed=true
   }
  }
+ if(timeChanged){deviceStore.setItem('wp:watchtime',JSON.stringify(times));if(section==='stats')changed=true}
  if(updatedCatalog){
   deviceStore.setItem('wp:catalog',JSON.stringify(favorites))
   if(typeof refreshDiscover==='function')refreshDiscover()
@@ -202,15 +221,15 @@ function posterMeter(x){
  return info?.pct?'<i class="wp-meter" aria-label="'+info.pct+'% played"><i style="width:'+info.pct+'%"></i></i>':''
 }
 function recentPlays(){
- const rows=[]
+ const rows=watchStats.history(JSON.parse(deviceStore.getItem('wp:catalog')||'{}'))
  for(const x of items){
   for(let n=totals[x.id]||0;n>=(totals[x.id]?1:0);n--){
    const date=Number(deviceStore.getItem('wp:played:'+x.id+':'+n))
    if(date>0)rows.push({date,x,n})
   }
  }
- const html=rows.sort((a,b)=>b.date-a.date).slice(0,15).map(({x,date,n})=>
-  '<div class="line row spread"><b>'+displayTitle(x.title)+(n?' · '+epName(x,n):'')+'</b><small class="mut">'+new Date(date).toLocaleString(undefined,{day:'numeric',month:'short',year:'numeric',hour:'numeric',minute:'2-digit'})+'</small></div>').join('')
+ const html=rows.sort((a,b)=>b.date-a.date).slice(0,15).map(({x,date,n,title})=>
+  '<div class="line row spread"><b>'+(x?displayTitle(x.title):wpSafe(title))+(n?' · '+epName(x,n):'')+'</b><small class="mut">'+new Date(date).toLocaleString(undefined,{day:'numeric',month:'short',year:'numeric',hour:'numeric',minute:'2-digit'})+'</small></div>').join('')
  return (html||'<p class="mut">Movies and episodes you play will appear here.</p>')
 }
 function setAuto(on){

@@ -109,7 +109,7 @@ static NSString *readFile(NSString *n,NSString *type){
  [self loadCatalog];
 }
 - (void)loadCatalog {
- [self.web loadRequest:[NSURLRequest requestWithURL:[NSURL URLWithString:@"https://getwatchpath.com/catalog/?v=3300"] cachePolicy:NSURLRequestReloadIgnoringLocalCacheData timeoutInterval:25]];
+ [self.web loadRequest:[NSURLRequest requestWithURL:[NSURL URLWithString:@"https://getwatchpath.com/catalog/?v=3310"] cachePolicy:NSURLRequestReloadIgnoringLocalCacheData timeoutInterval:25]];
 }
 - (void)closeCatalog {
  [self.web.configuration.userContentController removeScriptMessageHandlerForName:@"catalog"];
@@ -570,7 +570,7 @@ static NSString *readFile(NSString *n,NSString *type){
  NSArray *model=[[self run:@"render"] toArray];
  if(js.exception||model.count<4){[self problem:@"Planner returned an invalid screen"];return;}
  if(![model[2] isEqualToString:@"Inbox"])[self clearNoticeUndo];
- discoverVisible=[model[2] isEqualToString:@"Discover"]||[model[2] isEqualToString:@"Library"];
+ discoverVisible=[model[2] isEqualToString:@"Stats"]||[model[2] isEqualToString:@"Discover"]||[model[2] isEqualToString:@"Library"];
  if([model[2] isEqualToString:@"Library"])[self loadAnimeIndex];
  if(discoverVisible)[self loadDiscover:NO];
  NSArray *items=model[0];
@@ -967,7 +967,7 @@ static NSString *readFile(NSString *n,NSString *type){
    if([update isKindOfClass:NSDictionary.class]){
     NSDictionary *info=update;
     if([info[@"seconds"] isKindOfClass:NSNumber.class]&&[info[@"index"] isKindOfClass:NSNumber.class]){
-     [c->js[@"savePosition"] callWithArguments:@[film,info[@"index"],info[@"seconds"],info[@"length"]?:@0]];
+     [c->js[@"savePosition"] callWithArguments:@[film,info[@"index"],info[@"seconds"],info[@"length"]?:@0,info[@"elapsed"]?:@0]];
      [c persist];
     }
     if([info[@"exit"] isEqual:@YES])[c draw:0];

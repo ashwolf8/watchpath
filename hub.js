@@ -82,7 +82,7 @@ const destinations={home:'Discover',movies:'Movies',shows:'TV Shows',anime:'Anim
 let collectionBack='home',collectionOrder=deviceStore.getItem('wp:collectionOrder')==='release'?'release':'timeline'
 let browseTerm='',browseCategory='All',browseLimit=15,backPosition=0,pathFilter='all'
 // Category tabs show individual titles until the visitor chooses a watch path.
-const catalogURL='/catalog/?v=3300'
+const catalogURL='/catalog/?v=3310'
 const titleKinds={movies:'movie',shows:'tv',anime:'anime'}
 let showPaths=false,titleState={}
 function switchBrowse(paths){
@@ -231,10 +231,10 @@ async function fetchDiscover(key,feed=false){
  homeRequests.set(key,Date.now())
  try{
   const data=feed?await fetch('/catalog/trending.json',{cache:'no-cache',signal:AbortSignal.timeout(15000)}).then(r=>r.json()):
-   await import('./catalog/metadata.mjs?v=3300').then(m=>key.startsWith('related:')?m.metadata('related',{seed:key.slice(8)},'en'):key.startsWith('scan:')?m.metadata('scan',{keys:key.slice(5)},'en'):m.metadata('cards',{ids:key},'en'))
+   await import('./catalog/metadata.mjs?v=3310').then(m=>key.startsWith('related:')?m.metadata('related',{seed:key.slice(8)},'en'):key.startsWith('scan:')?m.metadata('scan',{keys:key.slice(5)},'en'):m.metadata('cards',{ids:key},'en'))
   if(!discovery.update(JSON.stringify(data),feed))throw Error()
   if(section==='home'&&(feed||key.startsWith('related:')))paintTrending()
-  else if(section==='home'||(section==='saved'&&libraryTab==='resume'))showHub()
+  else if(section==='home'||section==='stats'||(section==='saved'&&libraryTab==='resume'))showHub()
  }catch{
   homeRequests.set(key,Date.now()-(feed?3540000:540000))
   if((feed||key.startsWith('related:'))&&section==='home')paintTrending()
@@ -377,7 +377,7 @@ async function libraryArt(rows){
  if(!ids.length)return
  artLoading=true
  try{
-  const {metadata}=await import('./catalog/metadata.mjs?v=3300')
+  const {metadata}=await import('./catalog/metadata.mjs?v=3310')
   discovery.update(JSON.stringify(await metadata('cards',{ids:ids.join(',')},'en')))
  }catch{}finally{
   setTimeout(()=>{artLoading=false;if($('wp-saved-grid'))paintSaved()},350)
@@ -426,6 +426,24 @@ function savedLibrary(mine,recent,releases){
  html+='<div class="wp-search"><label>'+wpIcon('search')+'<input type="search" id="wp-saved-search" maxlength="120" placeholder="Search saved titles" aria-label="Search saved titles"></label></div></div>'
  return html+'<p class="wp-count" role="status" id="wp-saved-count"></p><div id="wp-saved-grid"></div><div hidden id="wp-saved-empty"></div><button hidden id="wp-more-saved">Show more titles</button>'
 }
+let statsYear=0
+function watchDashboard(){
+ fetchDiscover(watchStats.missing(discoverData()))
+ const s=watchStats.report({saved:discoverData(),log:JSON.parse(deviceStore.getItem('wp:watchtime')||'{}'),
+  films:items,read:k=>deviceStore.getItem('wp:'+k),seen:episodes,done:f=>watched.has(f.id),size:f=>totals[f.id],
+  genre:f=>f.genre||(!f.scope?detailsById[f.id]?.genre:''),year:statsYear})
+ function chart(title,rows){
+  const max=Math.max(1,...rows.map(r=>r[1]))
+  return '<section class="activity-panel"><h3>'+title+'</h3><div class="activity-chart">'+rows.map(([label,n])=>
+   '<div title="'+label+' · '+watchStats.clock(n)+'"><span>'+watchStats.clock(n)+'</span><i style="height:'+Math.round(n/max*96)+'px"></i><b>'+label+'</b></div>').join('')+'</div></section>'
+ }
+ const stats='<div class="wp-stats">'+s.totals.map(([n,l])=>'<div><b>'+n+'</b>'+l+'</div>').join('')+'</div>'
+ const annual='<div class="stats-year"><h2>Year in review</h2><select aria-label="Review year" onchange="statsYear=Number(this.value);showHub()">'+s.years.map(y=>'<option '+(y===s.selected?'selected':'')+'>'+y+'</option>').join('')+'</select></div>'
+ const groups=s.groups.map(([name,rows])=>'<section class="activity-panel"><h3>'+name+'</h3>'+(rows.length?rows.map(([title,n])=>
+  '<div class="activity-row"><span dir="auto">'+wpSafe(title)+'</span><b>'+watchStats.clock(n)+'</b></div>'+wpTrack(n,rows[0][1])).join(''):'<p class="mut">No viewing data yet.</p>')+'</section>').join('')
+ return '<div class="watch-dashboard">'+stats+(s.equivalent?'<p class="wp-note">'+s.equivalent+'</p>':'')+chart('Last 7 days',s.week)+annual+'<p class="stats-summary">'+wpSafe(s.review)+'</p>'+chart('Monthly watch time · '+s.selected,s.months)+'<div class="activity-groups">'+groups+'</div><p class="wp-note">'+wpSafe(s.note)+'</p></div>'
+}
+
 function showHub(){
  const active=section!=='planner',nav=document.querySelector('nav')
  $('planner').hidden=active;$('library').hidden=!active
@@ -452,7 +470,7 @@ function showHub(){
  let html=''
  if(group)html=wpPath(group)
  else if(section==='stats'){
-  html='<button class="plain wp-back" onclick="hub(\'saved\')">← My Library</button>'+wpHeading('My Progress')+`<div class="wp-stats">${[[finished,'Titles watched'],[recent.length,'In progress'],[mine.length,'Saved paths']].map(([n,l])=>'<div><b>'+n+'</b>'+l+'</div>').join('')}</div>`+wpHeading('Watch history')+recentPlays()+(mine.length?wpHeading('By collection')+wpShelves(mine):'')
+  html='<button class="plain wp-back" onclick="hub(\'saved\')">← My Library</button>'+wpHeading('Watch statistics')+watchDashboard()+wpHeading('Watch history')+recentPlays()+(mine.length?wpHeading('By collection')+wpShelves(mine):'')
  }else if(section==='saved'){
   homeSaved=deviceStore.getItem('wp:catalog')||'{}'
   html=savedLibrary(mine,recent,releases)
@@ -506,6 +524,10 @@ function openCatalog(kind,selected=null){
   }
   const saved=JSON.parse(deviceStore.getItem('wp:catalog')||'{}')
   if(action==='ready'){close.hidden=true;frame.contentWindow.postMessage({action:'start',saved,kind,selected,paths:scheduledPaths(items,k=>deviceStore.getItem('wp:'+k),f=>f.im||guide[f.id]?.im?.[0]),player:new URLSearchParams(location.search).get('player')==='bingeapi',autoplay:deviceStore.getItem('wp:auto')==='1',animeLabels:episodeTypes.data,animeFeed:episodeTypes.feed},location.origin)}
+  if(action==='save'&&/^elapsed-[mt][1-9]\d{0,9}$/.test(id)){
+   recordViewing(id.slice(8),Number(value));if(accountId)exchange()
+   return
+  }
   if(action!=='save'||!/^([mt][1-9]\d{0,9})(?:-\d{1,4}-\d{1,5})?$/.test(id)||typeof value!=='string'||value.length>3200)return
   if(value)saved[id]=value;else delete saved[id]
   deviceStore.setItem('wp:catalog',JSON.stringify(saved))
@@ -523,6 +545,7 @@ function openCatalog(kind,selected=null){
 }
 
 function refreshDiscover(){
+ if(section==='stats'&&homeSaved!==(deviceStore.getItem('wp:catalog')||'{}')){showHub();return}
  if((section==='home'||section==='saved')&&homeSaved!==(deviceStore.getItem('wp:catalog')||'{}'))showHub()
 }
 addEventListener('storage',refreshDiscover)

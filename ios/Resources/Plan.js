@@ -147,11 +147,18 @@ function position(f,i){
  const n=state['p:resume:'+f.id+':'+(f.episodes?i+1:0)]
  return Number.isSafeInteger(n)&&n>0&&n<86400?n:0
 }
-function savePosition(id,i,seconds,length){
+function recordViewing(id,n){
+ if(!Number.isInteger(n)||n<=0||n>120)return false
+ const key='p:'+watchStats.key(id)
+ set(key,Math.min(86400,(Number(state[key])||0)+n))
+ return true
+}
+function savePosition(id,i,seconds,length,elapsed){
  const f=F[id]
  if(!f||!Number.isInteger(i)||i<0||i>=(f.episodes||1)||!Number.isSafeInteger(seconds)||seconds<0||seconds>=86400)return
  const n=f.episodes?i+1:0
  const k=id+':'+n
+ recordViewing('path-'+id,elapsed)
  if(Number.isFinite(length)&&length>0&&length<86400)set('p:length:'+k,Math.ceil(length))
  if(Date.now()-(state['p:played:'+k]||0)>30000||!seconds)set('p:played:'+k,Date.now())
  set('p:resume:'+id+':'+n,seconds)
@@ -191,16 +198,19 @@ function finishVideo(id,i){
 }
 function details(f){
  line('‹  Back',()=>go(previous),'link')
- if(f.year!=='TBD'||f.id==='avengers-doomsday'){image(f,104,y,167,247);y+=256}
+ if(f.year!=='TBD'||f.id==='avengers-doomsday'){image(f,87,y,201,298);y+=312}
  if(artById[f.id])para(f.phase);head(f.title);para([f.year,viewing(f)?.text||(f.episodes&&!f.minutes?f.episodes+' episodes':f.duration),f.kind,f.genre,f.rating].filter(Boolean).join(' · '))
  if(f.upcoming)para('Upcoming · '+releaseLabel(f))
  playerButton(f)
- if(/^tt[0-9]{5,10}$/.test(f.im))line('TMDB  ·  Details & ratings   ›',()=> 'catalog:'+(f.kind==='Series'?'tv':'movie')+':'+f.im,'link')
+ if(/^tt[0-9]{5,10}$/.test(f.im))line('TMDB  ·  Cast, trailers & more   ›',()=> 'catalog:'+(f.kind==='Series'?'tv':'movie')+':'+f.im,'link')
  if(!f.upcoming&&(f.id!==target().id||['Discover','Collection','Library','Stats'].includes(previous))){
  line(watched(f)?'Mark unwatched':f.episodes?'Mark all episodes watched':'Mark watched',()=>toggle(f),'panel')
  if(!['Discover','Collection','Library','Stats'].includes(previous)&&!watched(f))line(skipped(f)?'Restore to path':'Skip for this movie',()=>set(skipKey(f),!skipped(f)))
  if(f.episodes){
  head('Episodes · '+count(f)+' / '+f.episodes)
+ add('bar','',16,y,343,6,0,'panel')
+ if(count(f))add('bar','',16,y,343*count(f)/f.episodes,6,0,'lime')
+ y+=16
  line('Mark watched through episode…',()=> 'through:'+f.id,'link')
  const tags=Array.from({length:f.episodes},(_,i)=>episodeTypes.path(f,i+1))
  if(tags.some(Boolean)){
@@ -216,7 +226,7 @@ function details(f){
  }
  if(f.reason){line('Why watch this?',()=>reveal('why'));if(expanded.has('why'))para(f.reason+' '+f.confidence)}
  }
- if(f.trailer)link(f.preview?'Preview':'Trailer','https://www.youtube.com/watch?v='+f.trailer)
+ if(f.trailer)line(f.preview?'▶  Preview':'▶  Trailer',()=> 'catalog:trailer:'+f.trailer)
  para(f.story);if(f.director)para('Directed by '+f.director);if(f.cast)para('Starring '+f.cast)
  head('Your rating');segment(['1 ★','2 ★','3 ★','4 ★','5 ★'],[1,2,3,4,5],state['r:'+f.id],v=>set('r:'+f.id,v))
  if(state['r:'+f.id])line('Clear rating',()=>set('r:'+f.id,false),'link')
@@ -328,7 +338,7 @@ function viewing(f){
  return info
 }
 function recentPlays(){
- const rows=[]
+ const rows=watchStats.history(catalogSaves())
  for(const f of db.films){
   for(let n=f.episodes||0;n>=(f.episodes?1:0);n--){
    const date=state['p:played:'+f.id+':'+n]
@@ -337,8 +347,8 @@ function recentPlays(){
  }
  head('Watch history')
  if(!rows.length)para('Movies and episodes you play will appear here.')
- for(const {date,f,n} of rows.sort((a,b)=>b.date-a.date).slice(0,15)){
-  label(f.title+(n?' · '+epLabel(f,n):''),16,y,343,38,15)
+ for(const {date,f,n,title} of rows.sort((a,b)=>b.date-a.date).slice(0,15)){
+  label(title||f.title+(n?' · '+epLabel(f,n):''),16,y,343,38,15)
   label(new Date(date).toLocaleString(),16,y+38,343,21,12,'mut');y+=70
  }
 }
@@ -358,6 +368,7 @@ function homeProfile(){
  return discovery.profile(catalogSaves(),paths)
 }
 function discoverMissing(){
+ if(screen==='Stats')return watchStats.missing(catalogSaves())
  if(screen==='Library'&&libraryTab==='titles')return discovery.needed(libraryRows().slice(0,libraryLimit)).join(',')
  if(screen==='Library'&&libraryTab==='paths')return ''
  const saved=catalogSaves(),keys=discovery.scanKeys(saved)
@@ -460,6 +471,53 @@ function libraryTitles(){
  discoverGrid(rows.slice(0,libraryLimit))
  if(rows.length>libraryLimit)line('Show more titles',()=>{libraryLimit+=24})
 }
+let statsYear=0
+function watchDashboard(){
+ const log={}
+ for(const [k,v] of Object.entries(state))if(k.startsWith('p:time:'))log[k.slice(2)]=v
+ const s=watchStats.report({saved:catalogSaves(),log,films:db.films,read:k=>state['p:'+k],
+  seen:f=>Array.from({length:f.episodes||0},(_,i)=>i+1).filter(n=>state[ep(f,n)]),
+  done:watched,size:f=>f.episodes,genre:f=>f.genre,year:statsYear})
+ s.totals.forEach(([v,k],i)=>{
+  const x=16+(i%3)*117,yy=y+Math.floor(i/3)*77
+  label(v,x,yy,108,34,22,'green')
+  label(k,x,yy+33,108,31,12,'mut')
+ })
+ y+=160
+ if(s.equivalent)para(s.equivalent)
+ function chart(title,rows){
+  head(title)
+  const max=Math.max(1,...rows.map(r=>r[1])),width=343/rows.length
+  rows.forEach(([name,n],i)=>{
+   const x=16+i*width,h=80*n/max
+   add('bar','',x,y+94-h,width-7,Math.max(h,2),0,n?'lime':'panel')
+   label(name,x,y+99,width-2,22,11,'mut')
+   if(n)label(watchStats.clock(n),x,y+70-h,width-2,22,10)
+  })
+  y+=134
+ }
+ chart('Last 7 days',s.week)
+ head('Year in review')
+ const pos=s.years.indexOf(s.selected)
+ if(pos<s.years.length-1)button('‹ Earlier',16,y,100,44,()=>{statsYear=s.years[pos+1]})
+ label(s.selected,150,y,80,44,22,'green')
+ if(pos>0)button('Later ›',259,y,100,44,()=>{statsYear=s.years[pos-1]})
+ y+=51;para(s.review)
+ chart('Monthly watch time',s.months)
+ for(const [name,rows] of s.groups){
+  head(name)
+  if(!rows.length)para('No viewing data yet.')
+  for(const [title,n] of rows){
+   label(title,16,y,253,35,14)
+   label(watchStats.clock(n),277,y,82,35,14,'mut')
+   add('bar','',16,y+38,343,4,0,'panel')
+   add('bar','',16,y+38,343*n/rows[0][1],4,0,'lime')
+   y+=55
+  }
+ }
+ para(s.note)
+}
+
 function libraryUI(){
  const {groups,mine,recent,soon,finished}=libraryModel(db.films,k=>state['p:'+k],watched,f=>f.episodes,count)
  const pathButton=()=>line('Open Marvel watch path  ›',()=>go('Home'),'lime')
@@ -495,8 +553,8 @@ function libraryUI(){
   matches.slice(0,browseLimit).forEach(shelf)
   if(matches.length>browseLimit)line('Show more collections',()=>{browseLimit+=12},'link')
  }else if(screen==='Stats'){
-  head('My Progress')
-  para(finished+' titles watched  ·  '+recent.length+' resumable  ·  '+mine.length+' collections')
+  head('Watch statistics')
+  watchDashboard()
   recentPlays();head('By collection');mine.forEach(shelf)
  }else if(screen==='Discover'){
   const hide=state['p:showWatched']!==1
@@ -567,6 +625,7 @@ function catalogState(kind){
  return JSON.stringify({kind,saved,paths,directory,selected,recents:searchHistory[owner||'guest']||[],player:true,autoplay:state['p:auto']===1,animeLabels:episodeTypes.data,animeFeed:episodeTypes.feed})
 }
 function catalogWrite(id,value){
+ if(/^elapsed-[mt][1-9]\d{0,9}$/.test(id))return recordViewing(id.slice(8),Number(value))
  if(id==='recent'){
   try{
    const list=JSON.parse(value)

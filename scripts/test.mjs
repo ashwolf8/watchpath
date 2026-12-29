@@ -642,3 +642,46 @@ await import('./episode-test.mjs')
  assert(!matchesFilters(match,{year:'2018'}))
  console.log('Verified automatic library transitions, manual holds, discovery, watched visibility, local history, spelling and combined filters.')
 }
+
+{
+ const ctx=vm.createContext({catalog})
+ const app=code=>run(code,ctx)
+ app(lib+'\n'+read('ios/Resources/Plan.js')+'\nsetup(catalog,"","stats");openLibrary()')
+ app("act(render()[0].find(v=>v[1]==='My Progress')[8])")
+ assert.equal(app("render()[2]"),'Stats')
+ assert(app("render()[0].some(v=>v[1]==='Watch statistics')"))
+ assert(app("render()[0].some(v=>v[1]==='Play a title to start your yearly review.')"))
+ assert(app("catalogWrite('elapsed-t100','75')"))
+ assert(!app("catalogWrite('elapsed-t100','100000')"))
+ assert(!app("catalogWrite('elapsed-t100','-1')"))
+ assert(app("Object.keys(pending).some(k=>k.startsWith('p:time:'))"))
+ const saved={'t100-1-1':JSON.stringify({title:'Test series',at:10,done:true,duration:5400,timed:true,total:4,seconds:0,genreIds:[18],origin:['JP']}),
+  't101-1-0':JSON.stringify({manual:true,title:'Manual',at:1,done:true,seconds:0,ranges:[[1,50]],end:50,total:52}),
+  'm85-0-0':JSON.stringify({title:'Film',at:Date.parse('2024-01-01T12:00:00'),done:true,seconds:0,duration:3600})}
+ const log={'time:2025-01-02:t100':3600,'time:2025-01-01:t100':1200,'time:2024-12-31:t100':1800}
+ const report=year=>watchStats.report({year,saved,log,films:[],now:new Date(2025,0,2,15)})
+ const stats=report(2025)
+ assert.deepEqual(stats.totals.map(v=>v[0]),['2h 50m','1h 20m',1,51,'3d',4])
+ assert.equal(stats.months[0][1],4800)
+ assert.equal(stats.week.at(-1)[1],3600)
+ assert.equal(stats.groups[1][1][0][0],'Drama')
+ assert.equal(stats.groups[2][1][0][0],'Japan')
+ assert.equal(report(2024).months[11][1],1800)
+ assert.equal(watchStats.history(saved).length,2)
+ ctx.saved=saved
+ app("for(const [id,value] of Object.entries(saved))catalogWrite(id,value)")
+ assert(app("render()[0].some(v=>v[1]==='Test series · S1 E1')"))
+ assert(app("render()[0].some(v=>v[1]==='51')"))
+ // Pauses, scrubbing and starting at the resume position do not accrue time.
+ for(const file of ['player.js','ios/Resources/Player.html','catalog/playback.mjs']){
+  const code=read(file)
+  let tick=100000,elapsed=0
+  const mock={Date:{now:()=>tick},sample:(_sec,_force,_length,time)=>{elapsed+=time||0}}
+  const send=vm.runInNewContext(code.slice(code.indexOf('function trackPosition('),code.indexOf('function formatClock(' ,code.indexOf('function trackPosition(')))+'\ntrackPosition({}, "",0,sample,()=>{},()=>{})',mock)
+  send('duration',3000);send('play');send('time',2);tick+=5000;send('time',7)
+  tick+=1000;send('time',1000);send('pause');tick+=7000;send('play');send('time',1001)
+  tick+=5000;send('time',1006)
+  assert.equal(elapsed,10,file)
+ }
+ console.log('Verified yearly reviews, watch streaks, calendar boundaries, manual marks and seek-safe time tracking.')
+}

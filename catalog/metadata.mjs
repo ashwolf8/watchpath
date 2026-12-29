@@ -40,7 +40,10 @@ export async function metadata(op,args,lang){
   const data=await res.json()
   if(!data||data.error)throw Error('Unavailable')
   if(op!=='cards')remember(cache,query,data,70)
+  // Compact cast and collection credits have no synopsis or backdrop.
+  // Do not replace richer metadata cached from the full record.
   for(const item of data.items||[data]){
+   if(['collection','person','similar','related'].includes(op)&&cardData(item.id,lang))continue
    if(/^[mt][1-9]\d{0,8}$/.test(item.id))remember(cards,lang+item.id,item,240)
   }
   if(typeof window!=='undefined'&&(data.items?.length||data.poster))rememberCards()

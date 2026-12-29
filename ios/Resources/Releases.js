@@ -253,6 +253,7 @@ const discovery=(()=>{
    }
    if(!Array.isArray(raw.items))return false
    const list=raw.items.filter(x=>valid(x?.id)&&typeof x.title==='string'&&x.title.trim()).map(x=>({
+    genreIds:Array.isArray(x.genreIds)?x.genreIds:null,origin:Array.isArray(x.origin)?x.origin:null,
     rating:Number(x.rating)||0,id:x.id,title:x.title.slice(0,300),original:typeof x.original==='string'?x.original.slice(0,300):'',
     poster:/^\/[\w-]+\.(jpg|png|webp)$/.test(x.poster)?x.poster:'',
     date:/^\d{4}-\d\d-\d\d$/.test(x.date)?x.date:''
@@ -485,4 +486,121 @@ const discovery=(()=>{
   return ids
  }
  return {profile,seedRequest,personalize,card:id=>cards.get(id),update,resume,scanKeys,catalog,missing,picks,indexAnime,bookmarks,needed}
+})()
+
+// The two clients share local calendar boundaries and the same statistics.
+// Keep actual playback increments separate from completion flags and seeks.
+globalThis.watchStats=(()=>{
+ const pad=n=>String(n).padStart(2,'0')
+ const day=d=>d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate())
+ const key=id=>'time:'+day(new Date())+':'+id
+ const valid=/^time:(\d{4}-\d\d-\d\d):([a-z0-9-]{1,150})$/
+ const clock=seconds=>{
+  const n=Math.floor(seconds/60)
+  return n>=60?Math.floor(n/60)+'h '+n%60+'m':n?n+'m':seconds?'<1m':'0m'
+ }
+ const names={28:'Action',12:'Adventure',16:'Animation',35:'Comedy',80:'Crime',99:'Documentary',18:'Drama',10751:'Family',14:'Fantasy',36:'History',27:'Horror',10402:'Music',9648:'Mystery',10749:'Romance',878:'Sci-Fi',53:'Thriller',10752:'War',37:'Western',10759:'Action & Adventure',10762:'Kids',10763:'News',10764:'Reality',10765:'Sci-Fi & Fantasy',10766:'Soap',10767:'Talk',10768:'War & Politics'}
+ const months='Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec'.split(' ')
+ const days='Sun Mon Tue Wed Thu Fri Sat'.split(' ')
+ let regions
+ try{regions=new Intl.DisplayNames(['en'],{type:'region'})}catch{}
+ const ranked=map=>[...map].sort((a,b)=>b[1]-a[1]).slice(0,5)
+ function report({saved,log,films,read,seen,done,size,genre,year,now=new Date()}){
+  const today=day(now),records=new Map(),activity=new Map(),years=new Set([now.getFullYear()])
+  const dateAt=offset=>new Date(now.getFullYear(),now.getMonth(),now.getDate()+offset,12)
+  const measured=new Set(),events=[]
+  let movies=0,episodes=0,estimated=0
+  function append(id,date,seconds,old=false){
+   if(!Number.isSafeInteger(seconds)||seconds<=0||seconds>86400||date>today||!/^20\d\d-\d\d-\d\d$/.test(date))return
+   if(old)estimated+=seconds
+   else measured.add(id)
+   events.push({id,date,seconds});years.add(Number(date.slice(0,4)))
+   activity.set(date,(activity.get(date)||0)+seconds)
+  }
+  for(const [k,n] of Object.entries(log)){
+   const m=valid.exec(k)
+   if(m)append(m[2],m[1],n)
+  }
+  function historic(id,at,n){
+   if((!id.startsWith('path-')||!measured.has(id))&&Number.isSafeInteger(at)&&at>0)append(id,day(new Date(at)),Math.floor(n),true)
+  }
+  const marks=watchProgress.parse(saved),progress=watchProgress.summaries(marks)
+  for(const [k,m] of marks){
+   if(m.manual||m.timed)continue
+   const id=k.split('-')[0]
+   historic(id,m.at,m.done?m.duration||m.seconds:m.seconds)
+  }
+  for(const id of new Set([...progress.keys(),...Object.keys(saved).filter(k=>/^[mt]\d+$/.test(k))])){
+   let b
+   try{b=JSON.parse(saved[id]||'null')}catch{}
+   const r=progress.get(id),m=r?.last,card=discovery.card(id),finished=libraryStatus.of(b,r)==='completed'
+   const count=id[0]==='m'?Number(finished):r?.count||0
+   if(id[0]==='m')movies+=count
+   else episodes+=count
+   records.set(id,{title:card?.title||b?.title||m?.title||id,show:id[0]==='t',count,
+    genres:[card?.genreIds,m?.genreIds,b?.genreIds].find(Array.isArray)?.map(g=>names[g]).filter(Boolean)||[],
+    countries:card?.origin||m?.origin||b?.origin||[]})
+  }
+  for(const f of films){
+   const n=size(f)||0,id='path-'+f.id,completed=done(f)
+   const watched=n?new Set(seen(f)):null
+   if(n)episodes+=watched.size
+   else if(completed)movies++
+   records.set(id,{title:f.title,show:!!n,count:n?watched.size:Number(completed),genres:String(genre(f)||'').split(/ · |, /).filter(Boolean),countries:[]})
+   if(measured.has(id))continue
+   for(let i=n?1:0;i<=n;i++){
+    const k=f.id+':'+i,at=Number(read('played:'+k))
+    if(at)historic(id,at,Number((n?watched.has(i):completed)&&read('length:'+k)||read('resume:'+k)))
+   }
+  }
+  const annual=Array(12).fill(0),perTitle=new Map(),genres=new Map(),countries=new Map(),shows=new Map()
+  const selected=years.has(+year)?+year:now.getFullYear()
+  let total=0,month=0,yearTotal=0
+  const activeDays=new Set()
+  for(const {id,date,seconds} of events){
+   total+=seconds
+   if(date.slice(0,7)===today.slice(0,7))month+=seconds
+   if(+date.slice(0,4)!==selected)continue
+   activeDays.add(date);annual[+date.slice(5,7)-1]+=seconds;yearTotal+=seconds
+   perTitle.set(id,(perTitle.get(id)||0)+seconds)
+  }
+  const add=(map,k,n)=>map.set(k,(map.get(k)||0)+n)
+  for(const [id,n] of perTitle){
+   const r=records.get(id)
+   if(!r)continue
+   if(r.show)add(shows,r.title,n)
+   if(Array.isArray(r.genres))for(const g of r.genres)add(genres,g,n)
+   if(Array.isArray(r.countries))for(const c of r.countries)if(/^[A-Z]{2}$/.test(c))add(countries,regions?.of(c)||c,n)
+  }
+  let streak=0
+  const offset=activity.has(today)?0:-1
+  while(activity.has(day(dateAt(offset-streak))))streak++
+  const week=Array.from({length:7},(_,i)=>{
+   const d=dateAt(i-6)
+   return [days[d.getDay()],activity.get(day(d))||0]
+  })
+  const top=ranked(perTitle)[0]
+  return {totals:[[clock(total),'Watch time'],[clock(month),'This month'],[movies,'Movies finished'],[episodes,'Episodes finished'],[streak+'d','Current streak'],[activity.size,'Active days']],
+   equivalent:total>=86400?'About '+(total/86400).toFixed(1)+' days of viewing'+(total>=2592000?' · '+(total/2592000).toFixed(1)+' months at 30 days each':''):'',
+   week,months:months.map((m,i)=>[m,annual[i]]),selected,years:[...years].sort((a,b)=>b-a),
+   review:yearTotal?clock(yearTotal)+' across '+activeDays.size+(activeDays.size===1?' day':' days')+' · '+perTitle.size+(perTitle.size===1?' title':' titles')+(top&&records.get(top[0])?' · Most watched — '+records.get(top[0]).title:''):'Play a title to start your yearly review.',
+   groups:[['Most watched shows',ranked(shows)],['Favorite genres',ranked(genres)],['Top countries',ranked(countries)]],
+   note:'Local dates. Time follows playback, including replays. Manual marks count toward finishes only.'+(estimated?' Includes '+clock(estimated)+' estimated from older positions.':'')+' Catalog and watch path entries are counted separately. Genre and country totals use available credits and can overlap.'}
+ }
+ function history(saved){
+  const rows=[]
+  for(const [k,m] of watchProgress.parse(saved)){
+   if(m.manual)continue
+   const [id,s,n]=k.split('-')
+   const title=discovery.card(id)?.title||m.title
+   if(typeof title!=='string'||!title||m.at>8640000000000000)continue
+   rows.push({date:m.at,title:title+(+n?' · S'+s+' E'+n:'')})
+  }
+  return rows
+ }
+ function missing(saved){
+  const ids=[...watchProgress.summaries(watchProgress.parse(saved)).values()].filter(r=>!r.last.genreIds&&!r.last.manual)
+  return discovery.needed(ids.sort((a,b)=>b.at-a.at).slice(0,24)).join(',')
+ }
+ return {key,valid,clock,report,history,missing}
 })()

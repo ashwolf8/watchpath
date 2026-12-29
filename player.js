@@ -26,6 +26,7 @@ function nextCountdown(){
 // from a loading iframe erase the checkpoint before the seek is acknowledged.
 function trackPosition(frame,origin,start,save,finish,status){
  let goal=Number.isSafeInteger(start)&&start>0&&start<86400?start:0
+ let sample=0,carry=0
  let playing=false,duration=0,tries=0,last=-1,marked=false,ended=false
  function seek(){
   if(!goal||!playing||!duration)return
@@ -38,7 +39,7 @@ function trackPosition(frame,origin,start,save,finish,status){
    duration=value;if(!tries)seek()
   }
   if(event==='play'){playing=true;ended=false;if(!tries)seek()}
-  if(event==='pause'){playing=false;save(null,true)}
+  if(event==='pause'){playing=false;sample=0;save(null,true)}
   if(event==='ended'&&!ended&&duration&&!goal&&last>=duration*.9){
    ended=true;playing=false;save(0,true,duration);return true
   }
@@ -53,10 +54,15 @@ function trackPosition(frame,origin,start,save,finish,status){
   }
   const sec=Math.floor(value)
   if(sec===last||sec===0)return
+  // Credit elapsed playback, excluding pauses, large seeks and long gaps.
+  const tick=Date.now(),wall=(tick-sample)/1000,step=sec-last
+  if(sample&&wall>0&&wall<=30&&step>0&&step<=wall*2.25+1)carry+=Math.min(wall,step*2)
+  const elapsed=Math.floor(carry)
+  carry-=elapsed;sample=tick
   last=sec
   const complete=value>=duration*.9
   const nearEnd=duration-value<=Math.min(10,duration*.02)
-  save(nearEnd?0:sec,nearEnd||(!marked&&complete),duration)
+  save(nearEnd?0:sec,nearEnd||(!marked&&complete),duration,elapsed)
   if(complete&&!marked){marked=true;finish()}
  }
 }
@@ -169,7 +175,7 @@ function formatClock(n){
     foot.append(status,retry,cancel)
     const key='wp:resume:'+x.id+':'+(s.episode||0)
     const flush=()=>savePlayback(x.id,s.episode||0,null,true)
-    const remember=(seconds,force,length)=>savePlayback(x.id,s.episode||0,seconds,force,length)
+    const remember=(seconds,force,length,elapsed)=>savePlayback(x.id,s.episode||0,seconds,force,length,elapsed)
     function mark(){
      if(s.episode){
       if(!episodes(x).includes(s.episode))markEpisode(x.id,s.episode)
@@ -214,7 +220,7 @@ function formatClock(n){
    const v=document.createElement('video')
    v.controls=v.playsInline=v.autoplay=true
    const key='wp:resume:'+x.id+':'+(s.episode||0)
-   let finished=false,last=0
+   let finished=false,last=0,tick=0
    v.onloadedmetadata=()=>{
     const t=Number(deviceStore.getItem(key))
     if(t>0 && t<v.duration*.9)v.currentTime=t
@@ -234,7 +240,14 @@ function formatClock(n){
      trigger.textContent='Play again'
     }else savePlayback(x.id,s.episode||0,Math.floor(v.currentTime),false,v.duration)
    }
-   v.ontimeupdate=()=>{if(!v.seeking&&!v.paused&&Math.abs(v.currentTime-last)>=1){last=v.currentTime;save()}}
+   v.onseeking=v.onpause=()=>{tick=0}
+   v.ontimeupdate=()=>{
+    if(!v.seeking&&!v.paused&&Math.abs(v.currentTime-last)>=1){
+     const now=Date.now(),dt=Math.floor((now-tick)/1000)
+     if(tick&&dt>0&&dt<=30)recordViewing('path-'+x.id,dt)
+     tick=now;last=v.currentTime;save()
+    }
+   }
    v.onended=save
    v.onerror=()=>foot.prepend('Could not load this video. ')
    dispose=()=>{savePlayback(x.id,s.episode||0,null,true);v.onerror=v.ontimeupdate=v.onended=v.onloadedmetadata=null;v.pause();v.removeAttribute('src');v.load()}

@@ -226,3 +226,90 @@ nav{flex-wrap:wrap}
  background-size:5px 5px;background-repeat:no-repeat;padding-right:28px;text-overflow:ellipsis
 }
 #extra-filters select:focus-visible,.library-status select:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+
+/* A single responsive title sheet for search, saved titles and deep links. */
+#detail{--gutter:clamp(18px,4vw,44px);width:min(96vw,990px);max-height:94dvh;background:#11151c;scroll-padding-top:60px;color:#f6f7fb;border-color:#303641}
+#detail article{padding:0 var(--gutter) 28px}
+#detail .hero{margin:0 calc(-1 * var(--gutter));padding:74px var(--gutter) 0;background:linear-gradient(125deg,#283742,#11151c 85%)}
+#detail .hero:has(.backdrop){padding-top:clamp(155px,23vw,270px)}
+#detail .hero:after{background:linear-gradient(0deg,#11151c 0%,#11151ce8 19%,#11151c6b 56%,transparent 90%),linear-gradient(90deg,#11151c45,transparent)}
+#detail .intro{align-items:flex-end;gap:clamp(14px,3vw,30px)}
+#detail .cover{width:clamp(112px,23%,216px);box-shadow:0 12px 30px #02050880;border:1px solid #ffffff24;border-radius:14px}
+#detail .copy{padding-bottom:6px;text-shadow:0 1px 10px #000}
+#detail .copy h2{font-size:clamp(28px,4.7vw,52px);letter-spacing:-.04em;line-height:1.04;margin:10px 0 12px;text-wrap:balance}
+#detail .copy h2[dir=auto]:dir(rtl){letter-spacing:normal;line-height:1.35}
+#detail .genres{display:flex;flex-wrap:wrap;gap:6px;margin:16px 0 0}
+#detail .genres span{color:#e7eaf1;border-radius:30px;background:#29323dbd;border:1px solid #ffffff21;padding:5px 11px;font-size:13px;font-weight:500}
+#detail .detail-actions{margin:12px 0 8px;gap:10px}
+#detail .detail-actions button{font-size:14px;border-radius:12px;min-height:45px;padding:10px 16px}
+#detail .detail-actions .primary:not(.play):has(~.swap){background:#222a34;color:#fff;border:1px solid #404959}
+#detail .detail-actions .play{background:var(--accent);color:#121610}
+#detail .detail-actions .watch-trailer{background:#ebeff6;color:#11151c}
+#detail .library-status{flex-basis:auto;border:none;padding-top:0}
+#detail .library-status select{margin-left:2px}
+#detail .synopsis{max-width:78ch;color:#dee2eb;font-size:16px;margin:18px 0 14px}
+#detail .facts{display:flex;gap:6px 20px;flex-wrap:wrap}
+#detail .facts>div{margin:0;color:#e7eaf0;gap:7px}
+#detail .facts strong{width:auto}
+#detail .episodes,.detail-rail{padding-top:24px;margin-top:25px;border-top:1px solid #ffffff18}
+#detail .episodes h3,.rail-head h3{margin:0;font-size:23px;letter-spacing:-.025em}
+#detail .episode-progress{color:#cfd4de;margin:0 0 12px;flex-wrap:wrap}
+#detail .episode-progress progress{height:7px;min-width:70px}
+#detail .episode-preview{margin:10px 0 18px;background:#1b222d;border-color:#354150}
+#detail .episode-caption b{color:var(--accent)}
+#detail .episode-tile.seen:not(.Filler):not(.Recap):not([aria-pressed=true]){background:#1d3027;border-color:#365341;color:#ccf89c}
+.title-back,.overlay-close{position:absolute;top:12px;left:14px;z-index:4;background:#0c1019de;border:1px solid #ffffff38;border-radius:24px}
+.rail-head{display:flex;align-items:center;gap:7px;margin-bottom:14px}
+.rail-head h3{flex:1}
+.rail-head button,.overlay-close{font-size:22px;line-height:1;border-radius:50%;width:40px;min-height:40px;padding:0}
+.rail-body{display:flex;overflow-x:auto;gap:16px;scroll-snap-type:x proximity;scrollbar-width:thin;scrollbar-color:#46505c transparent;padding:3px 1px 13px}
+.detail-tile{flex:0 0 clamp(115px,17%,152px);border:0;background:none!important;padding:0;text-align:start;display:flex;flex-direction:column;gap:6px;scroll-snap-align:start;min-width:0;overflow-wrap:anywhere}
+.detail-tile b,.detail-tile small{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;width:100%;font-size:14px;line-height:1.35}
+.detail-tile small{font-size:12px;font-weight:450;color:var(--mut)}
+.tile-art{width:100%;aspect-ratio:2/3;position:relative;display:grid;place-items:center;overflow:hidden;border-radius:12px;background:#273442;color:#bccedb;font-size:28px;margin-bottom:3px}
+.tile-image{position:absolute;width:100%;height:100%;object-fit:cover;object-position:50% 28%;inset:0}
+.detail-tile.actor{flex-basis:clamp(95px,13%,116px);text-align:center}
+.actor .tile-art{aspect-ratio:1;border-radius:50%;width:89%;align-self:center}
+.detail-tile:hover .tile-art,.detail-tile:focus-visible .tile-art{outline:2px solid var(--accent)}
+.detail-tile:focus-visible{outline:none}
+.overlay-close{position:sticky;float:right;top:0;left:auto;margin:0 0 -40px 8px}
+.detail-overlay{padding:24px;width:min(94%,800px);background:#131922;color:white}
+.detail-overlay::backdrop{background:#030508dc}
+.trailer-view h3{margin:6px 50px 20px 0}
+.trailer-view iframe{display:block;aspect-ratio:16/9;width:100%;border:0;background:black;border-radius:12px;margin:10px 0 18px}
+.bio-head{display:flex;align-items:center;gap:18px;padding-right:40px}
+.bio-head h2{font-size:26px;margin:0 0 6px}
+.headshot{width:clamp(80px,22%,135px);border-radius:12px}
+.bio{line-height:1.6;color:#d5dce7;white-space:pre-line}
+.retry-rail{margin:10px 0}
+@media(max-width:620px){
+ #detail{border:0;width:100vw;max-width:100vw;max-height:100dvh;border-radius:0}
+ #detail .hero:has(.backdrop){padding-top:36vw}
+ #detail .copy h2{font-size:clamp(22px,6vw,32px);margin:6px 0}
+ #detail .intro{align-items:end;padding-bottom:6px}
+ #detail .cover{width:31%}
+ #detail .copy{padding-bottom:0}
+ #detail .genres{margin-top:8px;gap:4px}
+ #detail .genres span{font-size:11px;padding:3px 7px}
+ #detail .detail-actions{gap:7px}
+ #detail .detail-actions button{padding:9px 11px;font-size:13px}
+ #detail .library-status{flex-basis:100%}
+ #detail .synopsis{font-size:15px}
+ .rail-body{gap:12px}
+ .detail-overlay{padding:16px}
+ .detail-tile{flex-basis:33%}
+ .rail-head h3{font-size:20px}
+}
+@media(prefers-reduced-motion:no-preference){.rail-body{scroll-behavior:smooth}}
+
+.detail-jumps{display:flex;align-items:center;gap:6px 22px;flex-wrap:wrap}
+#detail .detail-jumps button{border:0;background:none;padding:4px 0;min-height:40px;font-size:14px;color:var(--accent)}
+.detail-jumps button:hover{text-decoration:underline}
+#detail .episodes:focus,.more-titles:focus,.detail-rail:focus{outline:none}
+@media(max-width:620px){
+ #detail .detail-actions button:not(.swap){flex:1 1 42%}
+ #detail .detail-actions .swap{flex:1 1 42%}
+ #detail .detail-actions .library-status{border-top:0;padding:0}
+ #detail .detail-actions .library-status select{margin-left:auto}
+ .detail-jumps{gap:4px 14px}
+}

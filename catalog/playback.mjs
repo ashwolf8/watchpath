@@ -1,4 +1,4 @@
-import '../ios/Resources/Releases.js?v=3300'
+import '../ios/Resources/Releases.js?v=3310'
 function nextCountdown(){
  let timer=null
  function stop(){
@@ -25,6 +25,7 @@ function nextCountdown(){
 // from a loading iframe erase the checkpoint before the seek is acknowledged.
 function trackPosition(frame,origin,start,save,finish,status){
  let goal=Number.isSafeInteger(start)&&start>0&&start<86400?start:0
+ let sample=0,carry=0
  let playing=false,duration=0,tries=0,last=-1,marked=false,ended=false
  function seek(){
   if(!goal||!playing||!duration)return
@@ -37,7 +38,7 @@ function trackPosition(frame,origin,start,save,finish,status){
    duration=value;if(!tries)seek()
   }
   if(event==='play'){playing=true;ended=false;if(!tries)seek()}
-  if(event==='pause'){playing=false;save(null,true)}
+  if(event==='pause'){playing=false;sample=0;save(null,true)}
   if(event==='ended'&&!ended&&duration&&!goal&&last>=duration*.9){
    ended=true;playing=false;save(0,true,duration);return true
   }
@@ -52,10 +53,15 @@ function trackPosition(frame,origin,start,save,finish,status){
   }
   const sec=Math.floor(value)
   if(sec===last||sec===0)return
+  // Credit elapsed playback, excluding pauses, large seeks and long gaps.
+  const tick=Date.now(),wall=(tick-sample)/1000,step=sec-last
+  if(sample&&wall>0&&wall<=30&&step>0&&step<=wall*2.25+1)carry+=Math.min(wall,step*2)
+  const elapsed=Math.floor(carry)
+  carry-=elapsed;sample=tick
   last=sec
   const complete=value>=duration*.9
   const nearEnd=duration-value<=Math.min(10,duration*.02)
-  save(nearEnd?0:sec,nearEnd||(!marked&&complete),duration)
+  save(nearEnd?0:sec,nearEnd||(!marked&&complete),duration,elapsed)
   if(complete&&!marked){marked=true;finish()}
  }
 }
@@ -119,6 +125,10 @@ export function makePlayer(send){
   for(const k of marks.keys())if(k.startsWith(id+'-'+s+'-'))return true
   return false
  }
+ const details=new Map()
+ function describe(item){
+  if(item?.id)details.set(item.id,{genreIds:item.genreIds?.slice(0,6),origin:item.origin?.slice(0,4)})
+ }
  const summary=id=>progress.get(id)
  const last=id=>summary(id)?.target
  const hint=row=>row?{s:row.s,n:row.n,number:row.number}:null
@@ -131,7 +141,7 @@ export function makePlayer(send){
   const row=rows.at(-1)
   if(!row||!rows.every(v=>v.s>0&&v.n>0&&playableEpisode(v)))return false
   const done=bulk||!watched(id,row.s,row.n)
-  const edits=new Map(),base={title:String(title).slice(0,80),seconds:0,manual:true,done,total,next:done?hint(next):null}
+  const edits=new Map(),base={...details.get(id),title:String(title).slice(0,80),seconds:0,manual:true,done,total,next:done?hint(next):null}
   let at=Math.max(Date.now(),(summary(id)?.at||0)+1)
   if(!bulk)edits.set(key(id,row.s,row.n),{...base,at,number:row.number})
   else{
@@ -212,15 +222,20 @@ export function makePlayer(send){
     showNext()
     if(finished){marks.get(k).next=hint(next);dirty=true;flush()}
    }
-   let stamp=0,dirty=false
+   let stamp=0,dirty=false,secondsPlayed=0
    function flush(){
     if(!dirty)return
     progress=summaries(marks);publish(k)
+    if(secondsPlayed){
+     send({action:'save',id:'elapsed-'+id,value:String(secondsPlayed)})
+     secondsPlayed=0
+    }
     stamp=Date.now();dirty=false
    }
-   function save(sec,force,duration){
+   function save(sec,force,duration,elapsed=0){
+    secondsPlayed+=elapsed
     if(sec!==null){
-     marks.set(k,{title:String(title).slice(0,80),seconds:finished?0:sec,done:finished,
+     marks.set(k,{...details.get(id),timed:true,title:String(title).slice(0,80),seconds:finished?0:sec,done:finished,
       at:Math.max(Date.now(),(summary(id)?.at||0)+1),duration:Math.floor(duration||0),
       total,number:v.number,next:finished?hint(next):null})
      dirty=true
@@ -270,5 +285,5 @@ export function makePlayer(send){
   d.onclose=()=>{cleanup();cleanup=()=>{};d.remove();after?.(current)}
   show(queue.indexOf(items[index]))
  }
- return {setup,start,label,last,summary,manual,watched,hasMarks,enabled:()=>enabled}
+ return {setup,describe,start,label,last,summary,manual,watched,hasMarks,enabled:()=>enabled}
 }

@@ -2,9 +2,9 @@ import {lookupRepair,withRepairs,mergeRows} from './repairs.mjs?v=3270'
 import {seriesId,seriesRow,seriesRows,seriesTitle,titleMatches,confirmAired} from './series.mjs?v=3260'
 import {regions,regionalPage} from './origins.mjs?v=3260'
 import {scheduleView} from './schedule.mjs?v=3250'
-import {makePlayer,playableDate,playableEpisode,episodeQueue,episodePlan} from './playback.mjs?v=3300'
-import {metadata,clearScheduleCache,cardData,hydrate,rating,runtime,picture} from './metadata.mjs?v=3300'
-import {normal,words,bucket,rank,typo,matchesFilters} from './search.mjs?v=3300'
+import {makePlayer,playableDate,playableEpisode,episodeQueue,episodePlan} from './playback.mjs?v=3310'
+import {metadata,clearScheduleCache,cardData,hydrate,rating,runtime,picture} from './metadata.mjs?v=3310'
+import {normal,words,bucket,rank,typo,matchesFilters} from './search.mjs?v=3310'
 const $=s=>document.querySelector(s),dlg=$('#detail'),q=$('#q')
 const app=window.webkit?.messageHandlers?.catalog,frame=parent!==window
 const valid=id=>/^[mt][1-9]\d{0,9}$/.test(id)
@@ -92,6 +92,7 @@ function showSchedule(seq){
 let refreshTitleButtons
 const playback=makePlayer(data=>{
  send(data)
+ if(data.id.startsWith('elapsed-'))return
  const id=data.id.split('-')[0]
  const b=store[id],mark=JSON.parse(data.value)
  if(!b)return
@@ -179,6 +180,11 @@ function setup({saved,kind,recents:recentTerms,player,autoplay,animeLabels,anime
  pathSeries=Array.isArray(paths)?paths:[]
  playback.setup({saved,player,autoplay});episodeTypes.update(animeLabels);episodeTypes.install(animeFeed)
  load(saved)
+ if(/^trailer:[\w-]{11}$/.test(kind)){
+  direct=true
+  showTrailer(kind.slice(8)).addEventListener('close',()=>send({action:'exit'}))
+  return
+ }
  if((titleOnly||app)&&selected&&valid(selected.row?.[0])){
   selection=selected;mode=kind;direct=true
   if(selected.alias)anime[selected.row[0]]=selected.alias
@@ -213,7 +219,7 @@ window.addEventListener('message',e=>{
 })
 $('#back').onclick=()=>frame||app?send({action:'exit'}):location.assign('/')
 $('.close').onclick=()=>dlg.close()
-dlg.onclose=()=>{focused='';detailSeq++;guideSeq++;if(direct)send({action:'exit'});else display()}
+dlg.onclose=()=>{trail.length=0;currentTitle=null;focused='';detailSeq++;guideSeq++;if(direct)send({action:'exit'});else display()}
 function current(){return meta?.day||''}
 async function json(url){
  const r=await fetch(url,{signal:AbortSignal.timeout(20000),credentials:'omit',cache:'no-cache'})
@@ -389,7 +395,7 @@ function guideTMDB(id,item,event){
  const status=el('div',null,'episode-progress'),bar=el('progress'),counter=el('span')
  bar.setAttribute('aria-label','Episodes watched')
  status.append(counter,bar)
- box.append(status,error,nav,tools,grid,panel)
+ box.append(status,panel,error,nav,tools,grid)
  jump.onsubmit=e=>{
   e.preventDefault()
   const raw=input.value.trim().replace(/[٠-٩]/g,d=>String(d.charCodeAt(0)-1632))
@@ -488,9 +494,11 @@ function guideTMDB(id,item,event){
 
  function paint(){
   const count=Math.min(plan.total,playback.summary(id)?.count||0)
+  const shortcut=box.closest('article')?.querySelector('.jump-episodes')
+  if(shortcut)shortcut.textContent='Episodes · '+count+' / '+plan.total+' ↓'
   status.hidden=special
   bar.max=plan.total||1;bar.value=count
-  counter.textContent=count+' of '+plan.total+' watched'
+  counter.textContent=count+' of '+plan.total+' watched · '+Math.floor(100*count/(plan.total||1))+'%'
   start=Math.floor((number-1)/size)*size+1
   const end=Math.min(start+size-1,total())
   label.textContent=special?'Specials':'Episodes'
@@ -620,14 +628,161 @@ function guideTMDB(id,item,event){
  return {box,action}
 }
 
+// All entry points share this detail view, including direct episode links.
+const trail=[]
+let currentTitle
+function visit(x){
+ if(!valid(x?.id)||!x.title||x.id===focused)return
+ if(currentTitle)trail.push({...currentTitle,scroll:dlg.scrollTop})
+ if(trail.length>24)trail.shift()
+ open([x.id,x.original||x.title])
+}
+function backTitle(){
+ const last=trail.pop()
+ if(last)open(last.row,last.event,last.scroll)
+}
+function overlay(name,cls){
+ const d=el('dialog',null,'detail-overlay '+cls)
+ d.setAttribute('aria-label',name)
+ const close=btn('×',()=>d.close(),'overlay-close')
+ close.setAttribute('aria-label','Close '+name)
+ d.append(close);document.body.append(d)
+ d.onclose=()=>d.remove()
+ d.showModal()
+ return d
+}
+function showTrailer(key){
+ if(!/^[\w-]{11}$/.test(key))return
+ const d=overlay('trailer','trailer-view'),video=el('iframe')
+ video.title='Official trailer';video.allow='autoplay; encrypted-media; fullscreen; picture-in-picture'
+ video.allowFullscreen=true;video.referrerPolicy='strict-origin-when-cross-origin'
+ video.src='https://www.youtube-nocookie.com/embed/'+key+'?autoplay=1&playsinline=1&rel=0'
+ d.append(el('h3','Official trailer'),video,link('Trouble playing? Open on YouTube ↗','https://www.youtube.com/watch?v='+key))
+ return d
+}
+function rail(title,tiles){
+ const section=el('section',null,'detail-rail'),header=el('div',null,'rail-head'),list=el('div',null,'rail-body')
+ const h=localText('h3',title)
+ header.append(h)
+ for(const dir of [-1,1]){
+  const move=btn(dir<0?'‹':'›',()=>list.scrollBy({left:dir*list.clientWidth*.85}))
+  move.setAttribute('aria-label',(dir<0?'Previous ':'More ')+title)
+  header.append(move)
+ }
+ list.append(...tiles);section.append(header,list)
+ const update=()=>{
+  const [prev,next]=header.querySelectorAll('button')
+  prev.hidden=next.hidden=list.scrollWidth<=list.clientWidth+1
+  prev.disabled=list.scrollLeft<=1
+  next.disabled=list.scrollLeft+list.clientWidth>=list.scrollWidth-1
+ }
+ list.onscroll=update
+ if(typeof ResizeObserver==='function')new ResizeObserver(update).observe(list)
+ else requestAnimationFrame(update)
+ return section
+}
+function tile(title,src,sub,action,cls=''){
+ const b=btn('',action,'detail-tile '+cls)
+ const art=el('span',null,'tile-art')
+ art.append(el('span',title.slice(0,1)))
+ if(src)art.append(mediaImage(src,'tile-image'))
+ b.append(art,localText('b',title))
+ if(sub)b.append(localText('small',sub))
+ return b
+}
+function titleTile(x,openTitle=visit,subtitle=''){
+ return tile(x.title,picture(x.poster),subtitle||[x.date?.slice(0,4),type(x.id)==='tv'?'TV':'Film',rating(x)].filter(Boolean).join(' · '),()=>openTitle(x))
+}
+async function personProfile(p){
+ const d=overlay(p.name,'person-view')
+ const head=el('div',null,'bio-head'),body=el('div')
+ const src=picture(p.photo,'w185')
+ if(src)head.append(mediaImage(src,'headshot'))
+ const copy=el('div')
+ copy.append(localText('h2',p.name),localText('div',p.role||'','hint'))
+ head.append(copy)
+ d.append(head,body)
+ async function load(){
+  body.replaceChildren(el('p','Loading credits…','hint'))
+  try{
+   const data=await metadata('person',{id:p.id},lang)
+   if(!d.open)return
+   body.replaceChildren()
+   if(data.born)copy.append(localText('div',data.born,'hint'))
+   if(data.bio)body.append(localText('p',data.bio,'bio'))
+   const other=data.items.filter(x=>x.id!==focused&&valid(x.id)&&x.title)
+   if(other.length)body.append(rail('Also in',other.map(x=>titleTile(x,item=>{d.close();visit(item)}))))
+   else body.append(el('p','No other credits available.','hint'))
+  }catch{if(d.open)body.replaceChildren(btn('Retry loading credits',load))}
+ }
+ load()
+}
+function creditsAndPicks(item,host){
+ const id=item.id
+ const people=(item.people||[]).filter(p=>p.name&&Number.isInteger(p.id))
+ if(people.length)host.append(rail('Cast',people.map(p=>tile(p.name,picture(p.photo,'w185'),p.role,()=>personProfile(p),'actor'))))
+ const boxes=['collection','related','similar'].map(()=>el('div'))
+ host.append(...boxes)
+ const jobs=[]
+ if(item.collection)jobs.push([0,'collection',{id:item.collection},'In this collection'])
+ jobs.push([1,'related',{seed:id},'Recommended for you'],[2,'similar',{id},'Similar titles'])
+ const result=new Map()
+ function draw(){
+  if(!host.isConnected)return
+  const used=new Set([id])
+  for(const [i,op,args,heading] of jobs){
+   const data=result.get(i)
+   if(!data)continue
+   const box=boxes[i]
+   if(data.error){
+    box.replaceChildren(btn('Retry · '+heading,()=>load(i,op,args),'retry-rail'))
+    continue
+   }
+   const rows=[]
+   for(const x of data.items){
+    if(!valid(x.id)||!x.title||used.has(x.id))continue
+    if(i&&libraryStatus.of(store[x.id],playback.summary(x.id))==='completed')continue
+    used.add(x.id);rows.push(x)
+    if(i&&rows.length===12)break
+   }
+   box.replaceChildren()
+   if(!rows.length)continue
+   const tiles=rows.map(x=>{
+    let note=''
+    if(!i&&x.date&&item.date){
+     note=[x.date.slice(0,4),x.date<item.date?'Earlier film':x.date>item.date?'Later film':''].filter(Boolean).join(' · ')
+    }
+    return titleTile(x,visit,note)
+   })
+   box.append(rail(i?heading:data.name||heading,tiles))
+  }
+ }
+ async function load(i,op,args){
+  try{result.set(i,await metadata(op,args,lang))}
+  catch{result.set(i,{error:true,items:[]})}
+  draw()
+ }
+ const observe=typeof IntersectionObserver==='function'?new IntersectionObserver(entries=>{
+  if(!entries.some(e=>e.isIntersecting))return
+  observe.disconnect();for(const job of jobs)load(...job)
+ },{root:dlg,rootMargin:'650px'}):null
+ if(observe)observe.observe(host)
+ else for(const job of jobs)load(...job)
+}
+
+
 function information(box,row,item){
  const [id,title]=row,a=anime[id]
  const hero=el('div',null,'hero')
- const backdrop=picture(item?.backdrop,'w780')
+ const backdrop=picture(item?.backdrop,innerWidth>=760?'w1280':'w780')
  if(backdrop)hero.append(mediaImage(backdrop,'backdrop'))
  const intro=el('div',null,'intro'),copy=el('div',null,'copy')
  const poster=picture(item?.poster)||a?.poster
- if(poster)intro.append(mediaImage(poster,'cover'))
+ if(poster){
+  const art=mediaImage(poster,'cover')
+  art.loading='eager'
+  intro.append(art)
+ }
  const heading=seriesTitle(id,item?.title||name(row),lang)
  const listed=item?.seasons?episodePlan(item.seasons).total:item?.episodes
  copy.append(el('div',[a?'Anime':null,label(id),item?.date?.slice(0,4)||a?.year,runtime(item?.runtime),listed?listed+' episode'+(listed===1?'':'s'):null].filter(Boolean).join(' · '),'hint'),localText('h2',heading))
@@ -641,16 +796,15 @@ function information(box,row,item){
  }else if(item?.votes===0)copy.append(el('div','No TMDB ratings yet','hint'))
  intro.append(copy);hero.append(intro)
  box.replaceChildren(hero)
- if(item?.genres?.length)box.append(localText('div',item.genres.join('  ·  '),'genres'))
- if(item?.overview)box.append(localText('p',item.overview,'synopsis'))
+ if(item?.genres?.length){
+  const genres=el('div',null,'genres')
+  for(const name of item.genres)genres.append(localText('span',name))
+  copy.append(genres)
+ }
  const facts=el('div',null,'facts')
- for(const [key,value] of [[item?.date>new Date().toISOString().slice(0,10)?'Scheduled':type(id)==='tv'?'Premiere':'Released',item?.date],['Director',item?.directors?.join(', ')],['Created by',item?.creators?.join(', ')],['Cast',item?.cast?.join(', ')]]){
+ for(const [key,value] of [[item?.date>new Date().toISOString().slice(0,10)?'Scheduled':type(id)==='tv'?'Premiere':'Released',item?.date],['Director',item?.directors?.join(', ')],['Created by',item?.creators?.join(', ')],['Cast',item?.people?.length?null:item?.cast?.join(', ')]]){
   if(!value)continue
   const line=el('div');line.append(el('strong',key),localText('span',value));facts.append(line)
- }
- if(item?.trailer&&/^[\w-]{11}$/.test(item.trailer)){
-  const trailer=link('▶  Official trailer ↗','https://www.youtube.com/watch?v='+item.trailer)
-  trailer.className='trailer';facts.append(trailer)
  }
  return facts
 }
@@ -704,26 +858,30 @@ async function otherListings(item,facts,seq){
    const detail=await metadata('detail',{id:seriesId(r.id)},lang).catch(()=>null)
    const total=episodePlan(detail?.seasons||[]).total
    if(total<=1)continue
-   box.append(btn([detail.title,detail.date?.slice(0,4),total+' episodes'].filter(Boolean).join(' · '),()=>open([detail.id,detail.original||detail.title])))
+   box.append(btn([detail.title,detail.date?.slice(0,4),total+' episodes'].filter(Boolean).join(' · '),()=>visit(detail)))
   }
   if(current()&&box.childElementCount)facts.append(el('h3','Other listings with this title'),box)
  }catch{}
 }
-function open(row,event){
+function open(row,event,scroll=0){
  if(seriesId(row[0])!==row[0])event=undefined
  row=seriesRow(row)
  const [id,title]=row,a=anime[id],article=$('article')
  const addr=type(id)+'/'+id.slice(1)
+ currentTitle={row,event}
  focused=id;guideSeq++;article.replaceChildren()
+ dlg.setAttribute('aria-label',title)
+ if(trail.length)article.append(btn('‹ Back',backTitle,'title-back'))
  const box=el('div'),extra=el('div'),buttons=el('div',null,'buttons')
  const status=el('div','Loading TMDB details…','hint')
+ let full
  const renderButtons=refreshTitleButtons=()=>{
   const play=buttons.querySelector('.play')
   const entry=store[id]
   const current=libraryStatus.of(entry,playback.summary(id))
   const changeTo=(state,list)=>{
    const card=cardData(id,lang)
-   change(id,state?{title:seriesTitle(id,card?.title||entry?.title||title,lang).slice(0,500),state,list,listAt:list?Date.now():undefined,watchedAt:state===2?Date.now():undefined,anime:!!anime[id]||entry?.anime===true||(selection?.row[0]===id&&selection.anime===true),poster:card?.poster||entry?.poster||''}:null)
+   change(id,state?{genreIds:full?.genreIds?.slice(0,6),origin:full?.origin?.slice(0,4),title:seriesTitle(id,card?.title||entry?.title||title,lang).slice(0,500),state,list,listAt:list?Date.now():undefined,watchedAt:state===2?Date.now():undefined,anime:!!anime[id]||entry?.anime===true||(selection?.row[0]===id&&selection.anime===true),poster:card?.poster||entry?.poster||''}:null)
    renderButtons()
   }
   buttons.replaceChildren(btn(entry?'Remove from saved':'+ Save',()=>changeTo(entry?0:1),'primary'),btn(current==='completed'?'✓ Watched':'Mark watched',()=>current==='completed'?changeTo(1,'planned'):changeTo(2,'completed')))
@@ -740,14 +898,16 @@ function open(row,event){
    direct=false;mode='schedule';calendarRange=0;page=0;dlg.close();scrollTo(0,0)
    if(titleOnly&&!meta)init()
   },'calendar-link'))
+  if(full?.trailer&&/^[\w-]{11}$/.test(full.trailer))buttons.prepend(btn('▶ Trailer',()=>showTrailer(full.trailer),'watch-trailer'))
   if(play)buttons.prepend(play)
-  buttons.append(btn(lang==='ar'?'English':'العربية',()=>{language(lang==='ar'?'en':'ar');open(row)},'swap'))
+  buttons.append(btn(lang==='ar'?'English':'العربية',()=>{language(lang==='ar'?'en':'ar');open(row,event)},'swap'))
  }
  renderButtons()
  const links=el('div',null,'buttons')
  links.append(link('TMDB details ↗','https://www.themoviedb.org/'+addr))
- const related=el('div')
- article.append(box,buttons,status,related,extra)
+ const related=el('div'),extras=el('div',null,'more-titles'),shortcuts=el('div',null,'detail-jumps')
+ buttons.classList.add('detail-actions')
+ article.append(box,buttons,shortcuts,status,related,extra,extras)
  if(selection||directory)relatedPaths(row,related)
  information(box,row,cardData(id,lang))
  const refresh=async()=>{
@@ -757,10 +917,29 @@ function open(row,event){
    const [detail,fix]=await Promise.all([metadata('detail',{id},lang),lookupRepair(id)])
    const item=withRepairs(detail,fix)
    if(seq!==detailSeq||!dlg.open)return
+   full=item;playback.describe(item)
+   dlg.setAttribute('aria-label',item.title)
    const facts=information(box,row,item)
-   extra.replaceChildren(facts)
+   renderButtons()
+   extra.replaceChildren()
+   if(item.overview)extra.append(localText('p',item.overview,'synopsis'))
+   extra.append(facts)
+   creditsAndPicks(item,extras)
    const guide=item.seasons?.length?guideTMDB(id,{...item,title:seriesTitle(id,item.title,lang)},event):null
-   if(guide)facts.append(guide.box)
+   shortcuts.replaceChildren()
+   const jumpTo=node=>{
+    node.tabIndex=-1
+    node.focus({preventScroll:true})
+    node.scrollIntoView({block:'start'})
+   }
+   if(guide){
+    extra.append(guide.box)
+    const jump=btn('Episodes ↓',()=>jumpTo(guide.box))
+    jump.className='jump-episodes'
+    shortcuts.append(jump)
+   }
+   if(item.people?.length)shortcuts.append(btn('Cast ↓',()=>jumpTo(extras)))
+   if(item.collection)shortcuts.append(btn('Film collection ↓',()=>jumpTo(extras.querySelector('.detail-rail:not(:has(.actor))')||extras)))
    if(item.fix?.maze){
     const credit=el('p','Additional episode listings adapted from ','hint')
     credit.append(link('TVmaze ↗','https://www.tvmaze.com/shows/'+item.fix.maze),' · ',link('CC BY-SA 4.0','https://creativecommons.org/licenses/by-sa/4.0/'))
@@ -770,8 +949,9 @@ function open(row,event){
    if(event)extra.prepend(el('p',event.released?'New episode':'Schedule · '+(event.name||event.title)+' · '+event.day,'cal-banner'))
    const play=mediaAction(row,item,guide)
    if(play)buttons.prepend(play)
-   if(play?.matches('button'))extra.prepend(el('p','Playback by BingeAPI · Availability varies by title and region.','hint'))
+   if(play?.matches('button'))extra.append(el('p','Playback by BingeAPI · Availability varies by title and region.','hint'))
    status.replaceChildren()
+   if(scroll)requestAnimationFrame(()=>{if(seq===detailSeq)dlg.scrollTop=scroll})
   }catch{
    if(seq===detailSeq)status.replaceChildren(btn('TMDB unavailable · Retry',refresh))
   }
