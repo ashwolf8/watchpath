@@ -232,3 +232,19 @@ assert.equal(run("render()[0].filter(r=>r[7]==='noticeRead').length"),2)
 run("markNotice('t123-1-9',true)")
 assert(!run("state['p:notice:t123-1-9']"))
 console.log('Verified individual read and unread actions, context keys, filter and empty state.')
+
+// The iPhone groups each episode and its trailing control into a single swipe target.
+const swipeRow=()=>run("render()[0].find(r=>r[7].startsWith('notice'))")
+const swipeKey=swipeRow()[9]
+const swipeToggle=()=>run("markNotice("+JSON.stringify(swipeRow()[9])+","+(swipeRow()[7]==='noticeNew')+")")
+for(const expected of ['noticeRead','noticeNew']){
+ const rows=run("render()[0]"),i=rows.findIndex(r=>r[9]===swipeKey)
+ assert.equal(rows[i][7],expected)
+ assert.equal(rows[i+1][7],expected==='noticeNew'?'markRead':'markUnread')
+ swipeToggle()
+ assert.equal(run("unreadEpisodes().length"),expected==='noticeNew'?0:1)
+ assert.equal(run("screen"),'Inbox')
+ assert(!run("state['p:catalog:"+swipeKey+"']"))
+}
+assert.equal(swipeRow()[7],'noticeRead')
+console.log('Verified notification row pairing and both swipe state transitions.')

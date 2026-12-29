@@ -8,6 +8,7 @@
 #else
 #import "Interfaces.h"
 #endif
+#import "NoticeSwipe.h"
 static NSString *const endpoint=@"https://getwatchpath.com/account.html?phone=9";
 static NSString *versionLine(void) {
  NSBundle *bundle=[NSBundle mainBundle];
@@ -140,6 +141,82 @@ static NSString *readFile(NSString *n,NSString *type){
   self.navigationItem.title=@"WatchPath";
   [self.web callAsyncJavaScript:@"window.receiveCatalog(JSON.parse(initial))" arguments:@{@"initial":self.initial} inFrame:nil inContentWorld:WKContentWorld.pageWorld completionHandler:nil];
  }else if([msg[@"action"] isEqualToString:@"save"]&&[msg[@"id"] isKindOfClass:NSString.class]&&[msg[@"value"] isKindOfClass:NSString.class]&&self.store)self.store(msg[@"id"],msg[@"value"]);
+}
+@end
+
+// A horizontal drag belongs to this row. Vertical drags stay with the inbox.
+@interface WPNoticeRow : UIView <UIGestureRecognizerDelegate>
+@property(nonatomic,copy) void (^change)(void);
+- (instancetype)initWithFrame:(CGRect)frame unread:(BOOL)unread;
+- (void)addControl:(UIView *)control;
+@end
+
+@implementation WPNoticeRow {
+ UIView *front;
+ UILabel *actionLabel;
+ UIColor *accent;
+}
+- (instancetype)initWithFrame:(CGRect)frame unread:(BOOL)unread {
+ if((self=[super initWithFrame:frame])){
+  self.clipsToBounds=YES;
+  self.layer.cornerRadius=14;
+  front=[[UIView alloc] initWithFrame:self.bounds];
+  [self addSubview:front];
+  accent=rgb(unread?0xc1fa65:0xb6cbff);
+  actionLabel=[[UILabel alloc] initWithFrame:CGRectZero];
+  actionLabel.text=unread?@"Mark as\nread":@"Mark as\nunread";
+  actionLabel.numberOfLines=2;
+  actionLabel.font=[UIFont systemFontOfSize:13 weight:UIFontWeightSemibold];
+  actionLabel.textAlignment=NSTextAlignmentCenter;
+  actionLabel.layer.cornerRadius=12;
+  actionLabel.clipsToBounds=YES;
+  actionLabel.isAccessibilityElement=NO;
+  [self addSubview:actionLabel];
+  UIPanGestureRecognizer *pan=[[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(drag:)];
+  pan.maximumNumberOfTouches=1;
+  pan.cancelsTouchesInView=YES;
+  pan.delegate=self;
+  [self addGestureRecognizer:pan];
+ }
+ return self;
+}
+- (void)addControl:(UIView *)control {
+ control.frame=CGRectOffset(control.frame,-self.frame.origin.x,-self.frame.origin.y);
+ [front addSubview:control];
+}
+- (BOOL)gestureRecognizerShouldBegin:(UIGestureRecognizer *)gesture {
+ if(![gesture isKindOfClass:UIPanGestureRecognizer.class])return YES;
+ UIPanGestureRecognizer *pan=(UIPanGestureRecognizer *)gesture;
+ CGPoint delta=[pan translationInView:self];
+ if(CGPointEqualToPoint(delta,CGPointZero))delta=[pan velocityInView:self];
+ return wpNoticeLeft(delta.x,delta.y);
+}
+- (BOOL)gestureRecognizer:(UIGestureRecognizer *)gesture shouldBeRequiredToFailByGestureRecognizer:(UIGestureRecognizer *)other {
+ return [other.view isKindOfClass:UIScrollView.class] && other==((UIScrollView *)other.view).panGestureRecognizer;
+}
+- (void)drag:(UIPanGestureRecognizer *)pan {
+ CGPoint delta=[pan translationInView:self];
+ CGFloat width=self.bounds.size.width;
+ CGFloat distance=MIN(MAX(0,-delta.x),112);
+ if(pan.state==UIGestureRecognizerStateBegan || pan.state==UIGestureRecognizerStateChanged){
+  BOOL ready=wpNoticeCommit(delta.x,delta.y,0);
+  front.transform=CGAffineTransformMakeTranslation(-distance,0);
+  actionLabel.frame=box(width-distance,0,MAX(72,distance),self.bounds.size.height);
+  actionLabel.backgroundColor=ready?accent:rgb(0x303947);
+  actionLabel.textColor=ready?rgb(0x101720):UIColor.whiteColor;
+  return;
+ }
+ if(pan.state==UIGestureRecognizerStateEnded && self.window && self.change &&
+    wpNoticeCommit(delta.x,delta.y,[pan velocityInView:self].x)){
+  [[[UISelectionFeedbackGenerator alloc] init] selectionChanged];
+  self.change();
+  return;
+ }
+ [UIView animateWithDuration:UIAccessibilityIsReduceMotionEnabled()?0:0.18 delay:0
+   options:UIViewAnimationOptionBeginFromCurrentState|UIViewAnimationOptionAllowUserInteraction animations:^{
+    self->front.transform=CGAffineTransformIdentity;
+    self->actionLabel.frame=box(width,0,72,self.bounds.size.height);
+   } completion:nil];
 }
 @end
 
@@ -354,6 +431,7 @@ static NSString *readFile(NSString *n,NSString *type){
  double scale=lastWidth/375.0,height=[model[1] doubleValue]*scale;
  CGPoint offset=scroll.contentOffset;
  [content removeFromSuperview];content=[[UIView alloc] initWithFrame:box(0,0,lastWidth,height)];
+ WPNoticeRow *noticeRow=nil;
  for(NSUInteger i=0;i<items.count;i++){
   NSArray *r=items[i];NSString *kind=r[0],*s=r[1],*style=r[7];
   CGRect frame=box([r[2] doubleValue]*scale,[r[3] doubleValue]*scale,[r[4] doubleValue]*scale,[r[5] doubleValue]*scale);
@@ -371,18 +449,30 @@ static NSString *readFile(NSString *n,NSString *type){
   }else if([kind isEqualToString:@"bar"]){
    v=[UIView new];v.backgroundColor=rgb([style isEqualToString:@"lime"]?0xc1fa65:0x2b2e36);v.layer.cornerRadius=3;
   }else v=[self button:s style:style size:size tag:tag];
-  v.frame=frame;if([style hasPrefix:@"alertBell"])v.layer.cornerRadius=frame.size.height/2;[content addSubview:v];
+  v.frame=frame;if([style hasPrefix:@"alertBell"])v.layer.cornerRadius=frame.size.height/2;
   if([style hasPrefix:@"notice"]&&r.count>9){
    NSString *key=r[9];
    BOOL unread=[style isEqualToString:@"noticeNew"];
    __weak WatchPathController *weakSelf=self;
-   UIAction *change=[UIAction actionWithTitle:unread?@"Mark as read":@"Mark as unread" image:[UIImage systemImageNamed:unread?@"checkmark":@"envelope.badge"] identifier:nil handler:^(UIAction *action){
+   void (^toggle)(void)=^{
     WatchPathController *c=weakSelf;
     if(!c)return;
     [c->js[@"markNotice"] callWithArguments:@[key,@(unread)]];
     [c refresh:0];
-   }];
+   };
+   UIAction *change=[UIAction actionWithTitle:unread?@"Mark as read":@"Mark as unread" image:[UIImage systemImageNamed:unread?@"checkmark":@"envelope.badge"] identifier:nil handler:^(UIAction *action){toggle();}];
    ((UIButton *)v).menu=[UIMenu menuWithChildren:@[change]];
+   CGRect rowFrame=box(frame.origin.x,frame.origin.y,lastWidth-2*frame.origin.x,frame.size.height);
+   noticeRow=[[WPNoticeRow alloc] initWithFrame:rowFrame unread:unread];
+   noticeRow.change=toggle;
+   [noticeRow addControl:v];
+   [content addSubview:noticeRow];
+  }else if(noticeRow && ([style isEqualToString:@"markRead"] || [style isEqualToString:@"markUnread"])){
+   [noticeRow addControl:v];
+   noticeRow=nil;
+  }else{
+   noticeRow=nil;
+   [content addSubview:v];
   }
   if([style hasPrefix:@"alertBell"]&&[s integerValue]>0){
    NSInteger n=[s integerValue];

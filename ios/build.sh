@@ -3,6 +3,8 @@ set -eu
 cd "$(dirname "$0")"
 python3 posters.py
 tmp=$(mktemp -d)
+xcrun --sdk macosx clang Tests/NoticeSwipe.c -o "$tmp/notice-tests"
+"$tmp/notice-tests"
 app="$tmp/Payload/WatchPath.app"
 mkdir -p "$app"
 cp -R Resources/. "$app/"

@@ -119,3 +119,5 @@ The bell beside Account or Sign in opens New episodes. The badge counts unread e
 The daily Pages build prepares catalog/recent.json for the watch-path series in supabase/functions/watchpath-alerts/path-ids.mjs. The inbox action accepts series IDs, never account credentials, and supplements that index with live lookups through the metadata service. TVmaze times take precedence for matching episodes. Date-only listings use the last aired episode reported by TMDB. Review the path mapping when adding new shows. One Piece Heroines currently lacks a confirmed series match.
 
 In 3.10.1, both clients have All and Unread filters. Choose the checkmark to mark a single item as read without opening it. Use the envelope in All to mark it unread again. Right-click a website row or press and hold an iPhone row for the same action. Read and unread changes sync between signed-in devices.
+
+On iPhone in 3.10.2, swipe left across a notification to toggle its read status. Drag back before releasing to cancel. In Unread, marking a notification as read removes it from the list. To undo, switch to All and swipe it left again.
