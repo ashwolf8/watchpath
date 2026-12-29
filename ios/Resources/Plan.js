@@ -381,6 +381,7 @@ function libraryUI(){
   }
   head('My Library')
   line('Browse full catalog   ›',()=> 'catalog','lime')
+  line('Episode alerts   ·   '+alertText,()=> 'alerts','panel')
   line('Episode schedule   ›',()=> 'catalog:schedule','panel')
   line('Saved catalog titles   ›',()=> 'catalog-saved','link')
   if(!mine.length)para('Add a collection from Explore to get started.')
@@ -425,4 +426,11 @@ function catalogWrite(id,value){
   try{const r=JSON.parse(value);if(typeof r.title!=='string'||r.title.length>500||![1,2].includes(r.state))return false}catch{return false}
  }
  set('p:catalog:'+id,value);return true
+}
+let alertText='Off'
+function alertStatus(value){alertText=value}
+function alertLibrary(zone){
+ const {paths,saved}=JSON.parse(catalogState('schedule'))
+ const tv=Object.keys(saved).filter(id=>/^t[1-9]\d{0,8}$/.test(id)).sort()
+ return JSON.stringify({action:'plan',zone,paths:paths.sort(),tv})
 }

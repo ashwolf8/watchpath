@@ -1,5 +1,6 @@
 #if __has_include(<UIKit/UIKit.h>)
 #import <UIKit/UIKit.h>
+#import <UserNotifications/UserNotifications.h>
 #import <AuthenticationServices/AuthenticationServices.h>
 #import <QuartzCore/QuartzCore.h>
 #import <WebKit/WebKit.h>
@@ -154,7 +155,9 @@ static NSString *readFile(NSString *n,NSString *type){
  BOOL probing, retriedLoad, handingOff;
  BOOL ready,loading,working,syncAgain,visible,reconnect,initialPull;
  BOOL launched,failed,checkingCatalog;
- NSTimeInterval lastCheck;
+ NSTimeInterval lastCheck,lastAlertCheck;
+ NSString *alertOwner,*alertSnapshot;
+ NSInteger alertEpoch;
  UILabel *message;
  UIButton *start;
  NSString *stage;
@@ -219,20 +222,25 @@ static NSString *readFile(NSString *n,NSString *type){
  [NSTimer scheduledTimerWithTimeInterval:15 repeats:1 block:^(NSTimer *t){[weakSelf sync];[weakSelf refreshCatalog];}];
  [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(syncOnWake:) name:UIApplicationDidBecomeActiveNotification object:nil];
  launched=1;
+ alertOwner=[NSUserDefaults.standardUserDefaults stringForKey:@"wp.episodeAlerts.owner"];
+ [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(receivedEpisodeTap:) name:@"wp.episodeTap" object:nil];
  [self refreshCatalog];
  [self step:@"Drawing home screen"];
  [self layoutTracker];
  if(failed)return;
  message.hidden=1;
  [self step:@""];
+ [self updateEpisodeAlerts];[self episodeTap];
  if(reconnect){reconnect=0;[self connect:0];}
  } @catch(...) { [self problem:@"Unable to complete this step"]; }
 }
 - (void)refreshCatalog {
  if(!launched || checkingCatalog)return;
+ if(alertOwner&&NSDate.date.timeIntervalSince1970-lastAlertCheck>=3600)[self updateEpisodeAlerts];
  NSTimeInterval now=NSDate.date.timeIntervalSince1970;
  if(lastCheck>0 && now>=lastCheck && now-lastCheck<3600)return;
  lastCheck=now;
+ [self updateEpisodeAlerts];
  if([[self run:@"refreshDates"] toBool])[self draw:0];
  checkingCatalog=YES;
  NSURL *url=[NSURL URLWithString:@"https://raw.githubusercontent.com/ashwolf8/watchpath/catalog-live/episodes.json"];
@@ -255,7 +263,7 @@ static NSString *readFile(NSString *n,NSString *type){
  }] resume];
 }
 
-- (void)syncOnWake:(NSNotification*)note {if(launched)[self refreshCatalog];if(launched&&ready)[self sync];}
+- (void)syncOnWake:(NSNotification*)note {if(launched){[self refreshCatalog];[self updateEpisodeAlerts];[self episodeTap];}if(launched&&ready)[self sync];}
 - (void)viewDidAppear:(BOOL)anim {
  [super viewDidAppear:anim];
  if(launched&&ready){[self draw:0];[self sync];}
@@ -333,19 +341,9 @@ static NSString *readFile(NSString *n,NSString *type){
  }
  if(!visible)[self.view addSubview:tabs];
 }
-- (void)refresh:(BOOL)top {
- [self persist];[self draw:top];if([[self run:@"dirty"] toBool])[self sync];
-}
-- (void)press:(UIButton*)b {
- NSInteger t=b.tag;
- if(t==-5){[self launchTracker];return;}
- if(t==-6){[self checkConnection];return;}
- if(t==-4){[self stopAuth];return;}
- if(t<0){[js[@"tab"] callWithArguments:@[@(-1-t)]];[self draw:1];return;}
- NSString *a=[[js[@"act"] callWithArguments:@[@(t)]] toString];
- if([a isEqualToString:@"catalog"]||[a isEqualToString:@"catalog-saved"]||[a hasPrefix:@"catalog:"]){
+- (void)openCatalogKind:(NSString *)kind {
   WPCatalog *vc=[WPCatalog new];
-  NSString *kind=[a hasPrefix:@"catalog:"]?[a substringFromIndex:8]:([a isEqualToString:@"catalog"]?@"movie":@"saved");
+
   vc.initial=[[js[@"catalogState"] callWithArguments:@[kind]] toString];
   __weak WatchPathController *weakSelf=self;
   __weak WPCatalog *weakCatalog=vc;
@@ -361,6 +359,132 @@ static NSString *readFile(NSString *n,NSString *type){
   UINavigationController *nav=[[UINavigationController alloc] initWithRootViewController:vc];
   nav.modalPresentationStyle=UIModalPresentationFullScreen;
   [self presentViewController:nav animated:YES completion:nil];return;
+}
+// Local episode alerts are opt-in and scoped to the library on this phone.
+- (void)alertLine:(NSString *)text {
+ [js[@"alertStatus"] callWithArguments:@[text]];
+ [self draw:0];
+}
+- (void)stopEpisodeAlerts {
+ ++alertEpoch; alertSnapshot=nil; alertOwner=nil; lastAlertCheck=0;
+ [NSUserDefaults.standardUserDefaults removeObjectForKey:@"wp.episodeAlerts.owner"];
+ [NSUserDefaults.standardUserDefaults removeObjectForKey:@"wp.episodeAlerts.input"];
+ [UNUserNotificationCenter.currentNotificationCenter removeAllPendingNotificationRequests];
+ [UNUserNotificationCenter.currentNotificationCenter removeAllDeliveredNotifications];
+ [self alertLine:@"Off"];
+}
+- (NSString *)currentAlertOwner {
+ return [@"library:" stringByAppendingString:[[self run:@"accountOwner"] toString]?:@""];
+}
+- (void)toggleEpisodeAlerts {
+ if(alertOwner){[self stopEpisodeAlerts];return;}
+ NSString *owner=[self currentAlertOwner];
+ UIAlertController *dialog=[UIAlertController alertControllerWithTitle:@"Get episode alerts?" message:@"Saved shows and followed paths use their scheduled premiere time, or 9 AM local time if only a date is known. WatchPath sends series IDs and time zone to its schedule service. Open the app regularly to refresh future alerts." preferredStyle:UIAlertControllerStyleAlert];
+ [dialog addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
+ [dialog addAction:[UIAlertAction actionWithTitle:@"Enable alerts" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action){
+  [UNUserNotificationCenter.currentNotificationCenter requestAuthorizationWithOptions:UNAuthorizationOptionAlert|UNAuthorizationOptionSound completionHandler:^(BOOL granted,NSError *error){
+   dispatch_async(dispatch_get_main_queue(),^{
+    if(![owner isEqualToString:[self currentAlertOwner]])return;
+    if(!granted||error){[self alertLine:@"Off · Check Settings"];return;}
+    self->alertOwner=owner;
+    [NSUserDefaults.standardUserDefaults setObject:owner forKey:@"wp.episodeAlerts.owner"];
+    [self updateEpisodeAlerts];
+   });
+  }];
+ }]];
+ [self presentViewController:dialog animated:YES completion:nil];
+}
+- (void)applyEpisodePlan:(NSArray *)items partial:(BOOL)partial version:(NSInteger)epoch {
+ UNUserNotificationCenter *center=UNUserNotificationCenter.currentNotificationCenter;
+ [center getPendingNotificationRequestsWithCompletionHandler:^(NSArray<UNNotificationRequest *> *old){
+  dispatch_async(dispatch_get_main_queue(),^{
+   if(epoch!=self->alertEpoch)return;
+   NSMutableSet *remove=[NSMutableSet set];
+   for(UNNotificationRequest *row in old)if([row.identifier hasPrefix:@"episode."])[remove addObject:row.identifier];
+   NSMutableArray *requests=[NSMutableArray array];
+   for(NSDictionary *item in items){
+    if(![item isKindOfClass:NSDictionary.class]||![item[@"at"] isKindOfClass:NSNumber.class]||![item[@"id"] isKindOfClass:NSString.class]||![item[@"title"] isKindOfClass:NSString.class]||![item[@"body"] isKindOfClass:NSString.class])continue;
+    NSTimeInterval delta=[item[@"at"] doubleValue]/1000.0-NSDate.date.timeIntervalSince1970;
+    if(delta<1||delta>61*86400)continue;
+    NSString *key=[@"episode." stringByAppendingString:item[@"id"]];
+    [remove removeObject:key];
+    UNMutableNotificationContent *content=[UNMutableNotificationContent new];
+    content.title=item[@"title"];content.body=item[@"body"];
+    content.sound=UNNotificationSound.defaultSound;
+    content.threadIdentifier=@"watchpath-episodes";
+    UNTimeIntervalNotificationTrigger *trigger=[UNTimeIntervalNotificationTrigger triggerWithTimeInterval:delta repeats:NO];
+    [requests addObject:[UNNotificationRequest requestWithIdentifier:key content:content trigger:trigger]];
+    if(requests.count>=60)break;
+   }
+   if(!partial&&remove.count)[center removePendingNotificationRequestsWithIdentifiers:remove.allObjects];
+   [self alertLine:partial?@"On · Partial schedule":(requests.count?[NSString stringWithFormat:@"On · %lu planned",(unsigned long)requests.count]:@"On")];
+   if(partial)self->lastAlertCheck=NSDate.date.timeIntervalSince1970-3300;
+   for(UNNotificationRequest *r in requests){
+    [center addNotificationRequest:r withCompletionHandler:^(NSError *err){
+     if(err)dispatch_async(dispatch_get_main_queue(),^{if(epoch==self->alertEpoch)[self alertLine:@"On · Check Settings"];});
+    }];
+   }
+  });
+ }];
+}
+- (void)updateEpisodeAlerts {
+ if(!launched||!alertOwner)return;
+ if(![alertOwner isEqualToString:[self currentAlertOwner]]){[self stopEpisodeAlerts];return;}
+ NSString *snapshot=[[js[@"alertLibrary"] callWithArguments:@[NSTimeZone.localTimeZone.name]] toString];
+ NSTimeInterval now=NSDate.date.timeIntervalSince1970;
+ if([alertSnapshot isEqualToString:snapshot]&&now>=lastAlertCheck&&now-lastAlertCheck<3600)return;
+ NSUserDefaults *prefs=NSUserDefaults.standardUserDefaults;
+ if(![[prefs stringForKey:@"wp.episodeAlerts.input"] isEqualToString:snapshot]){
+  [UNUserNotificationCenter.currentNotificationCenter removeAllPendingNotificationRequests];
+  [prefs setObject:snapshot forKey:@"wp.episodeAlerts.input"];
+ }
+ lastAlertCheck=now;alertSnapshot=[snapshot copy];NSInteger epoch=++alertEpoch;
+ [self alertLine:@"On · Updating"];
+ [UNUserNotificationCenter.currentNotificationCenter getNotificationSettingsWithCompletionHandler:^(UNNotificationSettings *settings){
+  if(settings.authorizationStatus==UNAuthorizationStatusDenied){
+   dispatch_async(dispatch_get_main_queue(),^{if(epoch==self->alertEpoch){[self stopEpisodeAlerts];[self alertLine:@"Off · Check Settings"];}});
+   return;
+  }
+  NSMutableURLRequest *request=[NSMutableURLRequest requestWithURL:[NSURL URLWithString:@"https://apyhjqyeltqkddwlwyfg.supabase.co/functions/v1/watchpath-alerts"]];
+  request.timeoutInterval=55;request.HTTPMethod=@"POST";request.HTTPBody=[snapshot dataUsingEncoding:NSUTF8StringEncoding];
+  [request setValue:@"application/json" forHTTPHeaderField:@"Content-Type"];
+  [request setValue:@"sb_publishable_S2f52nRIijmElyHEtIivNg_rPWYcDXR" forHTTPHeaderField:@"apikey"];
+  [[[NSURLSession sharedSession] dataTaskWithRequest:request completionHandler:^(NSData *data,NSURLResponse *response,NSError *error){
+   id result=nil;
+   if(!error&&data.length&&data.length<150000&&[response.URL isEqual:request.URL]&&[(NSHTTPURLResponse *)response statusCode]==200)
+    result=[NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
+   dispatch_async(dispatch_get_main_queue(),^{
+    if(epoch!=self->alertEpoch)return;
+    if(![result isKindOfClass:NSDictionary.class]||![result[@"items"] isKindOfClass:NSArray.class]){
+     self->lastAlertCheck=NSDate.date.timeIntervalSince1970-3300;
+     [self alertLine:@"On · Retry pending"];return;
+    }
+    [self applyEpisodePlan:result[@"items"] partial:[result[@"partial"] boolValue] version:epoch];
+   });
+  }] resume];
+ }];
+}
+- (void)episodeTap {
+ if(!launched||self.presentedViewController)return;
+ if(![NSUserDefaults.standardUserDefaults boolForKey:@"wp.episodeTap"])return;
+ [NSUserDefaults.standardUserDefaults removeObjectForKey:@"wp.episodeTap"];
+ [self openCatalogKind:@"schedule"];
+}
+- (void)receivedEpisodeTap:(NSNotification *)note {[self episodeTap];}
+- (void)refresh:(BOOL)top {
+ [self persist];[self updateEpisodeAlerts];[self draw:top];if([[self run:@"dirty"] toBool])[self sync];
+}
+- (void)press:(UIButton*)b {
+ NSInteger t=b.tag;
+ if(t==-5){[self launchTracker];return;}
+ if(t==-6){[self checkConnection];return;}
+ if(t==-4){[self stopAuth];return;}
+ if(t<0){[js[@"tab"] callWithArguments:@[@(-1-t)]];[self draw:1];return;}
+ NSString *a=[[js[@"act"] callWithArguments:@[@(t)]] toString];
+ if([a isEqualToString:@"alerts"]){[self toggleEpisodeAlerts];return;}
+ if([a isEqualToString:@"catalog"]||[a isEqualToString:@"catalog-saved"]||[a hasPrefix:@"catalog:"]){
+  NSString *kind=[a hasPrefix:@"catalog:"]?[a substringFromIndex:8]:([a isEqualToString:@"catalog"]?@"movie":@"saved");
+  [self openCatalogKind:kind];return;
  }
 
  if([a hasPrefix:@"play:"]){
@@ -554,6 +678,7 @@ static NSString *readFile(NSString *n,NSString *type){
   if(![[self run:@"connected"] toBool]){[self failSync:@"Invalid progress data"];return;}
   [self persist];
   BOOL pending=[[self run:@"dirty"] toBool];
+  if(changed||self->initialPull)[self updateEpisodeAlerts];
   if(self->initialPull)[self signInVisible:0];
   if(changed||![payload isEqualToString:@"{}"]||self->initialPull)[self draw:0];
   self->initialPull=0;
@@ -562,16 +687,29 @@ static NSString *readFile(NSString *n,NSString *type){
 }
 
 @end
-@interface AppDelegate : UIResponder <UIApplicationDelegate>
+@interface AppDelegate : UIResponder <UIApplicationDelegate,UNUserNotificationCenterDelegate>
 @end
 @implementation AppDelegate
-- (BOOL)application:(UIApplication *)app didFinishLaunchingWithOptions:(NSDictionary *)options {return 1;}
+- (BOOL)application:(UIApplication *)app didFinishLaunchingWithOptions:(NSDictionary *)options {
+ UNUserNotificationCenter.currentNotificationCenter.delegate=self;return YES;
+}
+- (void)userNotificationCenter:(UNUserNotificationCenter *)center willPresentNotification:(UNNotification *)notification withCompletionHandler:(void (^)(UNNotificationPresentationOptions))done {
+ done(UNNotificationPresentationOptionBanner|UNNotificationPresentationOptionList|UNNotificationPresentationOptionSound);
+}
+- (void)userNotificationCenter:(UNUserNotificationCenter *)center didReceiveNotificationResponse:(UNNotificationResponse *)response withCompletionHandler:(void (^)(void))done {
+ if([response.notification.request.identifier hasPrefix:@"episode."]){
+  [NSUserDefaults.standardUserDefaults setBool:YES forKey:@"wp.episodeTap"];
+  dispatch_async(dispatch_get_main_queue(),^{[NSNotificationCenter.defaultCenter postNotificationName:@"wp.episodeTap" object:nil];});
+ }
+ done();
+}
 @end
 @interface WatchPathSceneDelegate : UIResponder <UIWindowSceneDelegate>
 @property(nonatomic,strong) UIWindow *window;
 @end
 @implementation WatchPathSceneDelegate
 - (void)scene:(UIScene *)scene willConnectToSession:(UISceneSession *)session options:(UISceneConnectionOptions *)options {
+ if(options.notificationResponse)[NSUserDefaults.standardUserDefaults setBool:YES forKey:@"wp.episodeTap"];
  self.window=[[UIWindow alloc] initWithWindowScene:(UIWindowScene *)scene];
  self.window.rootViewController=[WatchPathController new];
  [self.window makeKeyAndVisible];
