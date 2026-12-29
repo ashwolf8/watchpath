@@ -1,5 +1,5 @@
-import '../ios/Resources/Releases.js?v=3310'
-function nextCountdown(){
+import '../ios/Resources/Releases.js?v=3420'
+function nextCountdown(controls){
  let timer=null
  function stop(){
   if(timer!==null)clearInterval(timer)
@@ -7,7 +7,7 @@ function nextCountdown(){
  }
  function start(label,button,advance){
   stop()
-  let seconds=10
+  let seconds=controls.seconds()
   const cancel=()=>{stop();button.hidden=true;label.textContent='Autoplay cancelled'}
   button.hidden=false
   button.onclick=cancel
@@ -110,14 +110,15 @@ export function episodeQueue(episodes,season,seasons,tagged){
 }
 export function makePlayer(send){
  let marks=new Map(),progress=new Map()
- let enabled=false,auto=false,cleanup=()=>{}
+ let delay=10,enabled=false,auto=false,cleanup=()=>{}
  const {key,get,summaries,parse}=globalThis.watchProgress
  const watched=(id,s,n)=>!!get(marks,id,s,n)?.done
  const label=(id,s,n)=>{
   const pos=get(marks,id,s,n)
   return pos?.done?'Replay':pos?.seconds?'Resume '+formatClock(pos.seconds):'Play'
  }
- function setup({player,autoplay,saved}){
+ function setup({player,autoplay,saved,countdown}){
+  delay=countdown||10
   enabled=player===true;auto=autoplay===true
   marks=parse(saved);progress=summaries(marks)
  }
@@ -127,7 +128,7 @@ export function makePlayer(send){
  }
  const details=new Map()
  function describe(item){
-  if(item?.id)details.set(item.id,{genreIds:item.genreIds?.slice(0,6),origin:item.origin?.slice(0,4)})
+  if(item?.id)details.set(item.id,{im:item.im,genreIds:item.genreIds?.slice(0,6),origin:item.origin?.slice(0,4)})
  }
  const summary=id=>progress.get(id)
  const last=id=>summary(id)?.target
@@ -189,13 +190,14 @@ export function makePlayer(send){
   document.body.append(d)
   d.showModal()
   let current
-  function show(i){
+  const controls=watchControls(()=>d.close(),delay,v=>{delay=v;send({action:'save',id:'delay',value:String(v)})})
+  function show(i,automatic=false){
    cleanup()
    current=queue[i]
    const v=queue[i],season=v.s??s,k=key(id,season,v.n),prior=get(marks,id,season,v.n)
    name.textContent=title+(season?' · Episode '+(v.number??v.n)+(v.tag?' · '+v.tag:''):'')
    const iframe=document.createElement('iframe'),status=document.createElement('span')
-   const countdown=nextCountdown(),cancel=button('Cancel',()=>{}),retry=button('Retry',()=>show(i))
+   const countdown=nextCountdown(controls),cancel=button('Cancel',()=>{}),retry=button('Retry',()=>show(i))
    let nextIndex=i+1,next,finished=false
    const findNext=()=>{
     while(queue[nextIndex]&&watched(id,queue[nextIndex].s??s,queue[nextIndex].n))nextIndex++
@@ -206,6 +208,7 @@ export function makePlayer(send){
    retry.hidden=cancel.hidden=true
    status.textContent='Connecting to BingeAPI…'
    foot.replaceChildren(status,retry,cancel)
+   controls.attach(stage,iframe,i>0?()=>show(i-1):null,!!season,automatic)
    function showNext(){
     foot.append(button('Next · E'+(next.number??next.n)+(next.tag?' · '+next.tag:''),()=>show(nextIndex)))
    }
@@ -258,6 +261,7 @@ export function makePlayer(send){
    function receive(e){
     if(e.origin!==playerOrigin||!iframe.contentWindow||e.source!==iframe.contentWindow||e.data?.source!=='bingeapi_player')return
     const {event,info}=e.data
+    controls.event(event,info,()=>show(i,true))
     if(event==='error'){clearTimeout(timer);fail();return}
     if(event==='play'){
      clearTimeout(timer);retry.hidden=true;countdown.stop();cancel.hidden=true;status.textContent='BingeAPI'
@@ -282,7 +286,7 @@ export function makePlayer(send){
    iframe.src=playerOrigin+'/embed/'+streamPath(id,season,v.n)+'?color=c1fa65&autoplay=1&resume=0&episodes=0&next=0&autonext=0'
    stage.replaceChildren(iframe)
   }
-  d.onclose=()=>{cleanup();cleanup=()=>{};d.remove();after?.(current)}
+  d.onclose=()=>{controls.clear();cleanup();cleanup=()=>{};d.remove();after?.(current)}
   show(queue.indexOf(items[index]))
  }
  return {setup,describe,start,label,last,summary,manual,watched,hasMarks,enabled:()=>enabled}

@@ -82,7 +82,7 @@ const destinations={home:'Discover',movies:'Movies',shows:'TV Shows',anime:'Anim
 let collectionBack='home',collectionOrder=deviceStore.getItem('wp:collectionOrder')==='release'?'release':'timeline'
 let browseTerm='',browseCategory='All',browseLimit=15,backPosition=0,pathFilter='all'
 // Category tabs show individual titles until the visitor chooses a watch path.
-const catalogURL='/catalog/?v=3310'
+const catalogURL='/catalog/?v=3420'
 const titleKinds={movies:'movie',shows:'tv',anime:'anime'}
 let showPaths=false,titleState={}
 function switchBrowse(paths){
@@ -231,7 +231,7 @@ async function fetchDiscover(key,feed=false){
  homeRequests.set(key,Date.now())
  try{
   const data=feed?await fetch('/catalog/trending.json',{cache:'no-cache',signal:AbortSignal.timeout(15000)}).then(r=>r.json()):
-   await import('./catalog/metadata.mjs?v=3310').then(m=>key.startsWith('related:')?m.metadata('related',{seed:key.slice(8)},'en'):key.startsWith('scan:')?m.metadata('scan',{keys:key.slice(5)},'en'):m.metadata('cards',{ids:key},'en'))
+   await import('./catalog/metadata.mjs?v=3420').then(m=>key.startsWith('related:')?m.metadata('related',{seed:key.slice(8)},'en'):key.startsWith('scan:')?m.metadata('scan',{keys:key.slice(5)},'en'):m.metadata('cards',{ids:key},'en'))
   if(!discovery.update(JSON.stringify(data),feed))throw Error()
   if(section==='home'&&(feed||key.startsWith('related:')))paintTrending()
   else if(section==='home'||section==='stats'||(section==='saved'&&libraryTab==='resume'))showHub()
@@ -258,7 +258,7 @@ function paintTrending(){
   id:(totals[f.id]?'t':'m')+(f.im||guide[f.id]?.im?.[0]),title:f.title,
   at:Number(deviceStore.getItem('wp:activity:'+f.id)||deviceStore.getItem('wp:played:'+f.id+':0'))||0
  }))
- const profile=discovery.profile(discoverData(),paths)
+ const profile=discovery.profile(discoverData(),paths,profiles.info(personalData()).journal)
  const key=discovery.seedRequest(profile)
  if(key)fetchDiscover(key)
  const {recommended,because,title,trends,fresh}=discovery.personalize(profile,hideWatched(),episodeInbox.latest(),newestReleases(items))
@@ -290,7 +290,7 @@ function continueRows(recent){
  const saved=discoverData()
  fetchDiscover(discovery.missing(saved).join(','))
  requestProgressScan(saved)
- return discovery.resume(recent,k=>deviceStore.getItem('wp:'+k),saved)
+ return discovery.resume(recent,k=>deviceStore.getItem('wp:'+k),saved,f=>f.im||guide[f.id]?.im?.[0])
 }
 function removeContinue(key,at){
  saveActivity(key,Math.max(at,Date.now()))
@@ -377,7 +377,7 @@ async function libraryArt(rows){
  if(!ids.length)return
  artLoading=true
  try{
-  const {metadata}=await import('./catalog/metadata.mjs?v=3310')
+  const {metadata}=await import('./catalog/metadata.mjs?v=3420')
   discovery.update(JSON.stringify(await metadata('cards',{ids:ids.join(',')},'en')))
  }catch{}finally{
   setTimeout(()=>{artLoading=false;if($('wp-saved-grid'))paintSaved()},350)
@@ -411,7 +411,7 @@ function paintSaved(){
 }
 function savedLibrary(mine,recent,releases){
  const tabs=[['titles','Saved titles'],['resume','In progress'],['paths','Watch paths']]
- let html='<div class="wp-heading wp-library-heading"><h2>My Library</h2><div><button class="plain" onclick="openCatalog(\'schedule\')">'+wpIcon('calendar')+' Schedule</button><button class="plain" onclick="hub(\'stats\')">My Progress '+wpIcon('arrow')+'</button></div></div>'
+ let html='<div class="wp-heading wp-library-heading"><h2>My Library</h2><div><button class="plain" onclick="openCatalog(\'profiles\')">'+wpSafe(profileButton())+'</button><button class="plain" onclick="openCatalog(\'reviews\')">My ratings</button><button class="plain" onclick="openCatalog(\'schedule\')">'+wpIcon('calendar')+' Schedule</button><button class="plain" onclick="hub(\'stats\')">My Progress '+wpIcon('arrow')+'</button></div></div>'
  html+='<div class="wp-switch wp-library-tabs" role="group" aria-label="Library views">'+tabs.map(([k,t])=>'<button aria-pressed="'+(libraryTab===k)+'" onclick="setLibraryTab(\''+k+'\')">'+t+'</button>').join('')+'</div>'
  if(libraryTab==='paths'){
   return html+wpHeading('Saved paths','explore','Browse all')+(mine.length?wpShelves(mine):'<p class="mut">Use + on a watch path to save it here.</p>')+releases
@@ -430,7 +430,7 @@ let statsYear=0
 function watchDashboard(){
  fetchDiscover(watchStats.missing(discoverData()))
  const s=watchStats.report({saved:discoverData(),log:JSON.parse(deviceStore.getItem('wp:watchtime')||'{}'),
-  films:items,read:k=>deviceStore.getItem('wp:'+k),seen:episodes,done:f=>watched.has(f.id),size:f=>totals[f.id],
+  films:items,identify:f=>f.im||guide[f.id]?.im?.[0],read:k=>deviceStore.getItem('wp:'+k),seen:episodes,done:f=>watched.has(f.id),size:f=>totals[f.id],
   genre:f=>f.genre||(!f.scope?detailsById[f.id]?.genre:''),year:statsYear})
  function chart(title,rows){
   const max=Math.max(1,...rows.map(r=>r[1]))
@@ -508,6 +508,10 @@ function showHub(){
  if(category)category.onchange=q.oninput
  refresh(false)
 }
+function profileButton(){
+ const v=profiles.info(personalData(),profileId).people[profileId]
+ return (v?.icon||'🎬')+' '+(v?.name||'Main')+' · Profiles'
+}
 function openCatalog(kind,selected=null){
  const dialog=document.createElement('dialog'),frame=document.createElement('iframe')
  dialog.className='catalog-window';frame.allow='autoplay; fullscreen; picture-in-picture; encrypted-media';frame.allowFullscreen=true;frame.title='WatchPath catalog'
@@ -523,7 +527,9 @@ function openCatalog(kind,selected=null){
    return
   }
   const saved=JSON.parse(deviceStore.getItem('wp:catalog')||'{}')
-  if(action==='ready'){close.hidden=true;frame.contentWindow.postMessage({action:'start',saved,kind,selected,paths:scheduledPaths(items,k=>deviceStore.getItem('wp:'+k),f=>f.im||guide[f.id]?.im?.[0]),player:new URLSearchParams(location.search).get('player')==='bingeapi',autoplay:deviceStore.getItem('wp:auto')==='1',animeLabels:episodeTypes.data,animeFeed:episodeTypes.feed},location.origin)}
+  if(action==='save'&&typeof id==='string'&&typeof value==='string'&&/^(?:switch$|restore$|p:)/.test(id)){writePersonal(id,value,dialog);return}
+  if(action==='ready'){close.hidden=true;frame.contentWindow.postMessage({action:'start',saved,kind,personal:getPersonal(kind),selected,countdown:Number(deviceStore.getItem('wp:delay')),paths:scheduledPaths(items,k=>deviceStore.getItem('wp:'+k),f=>f.im||guide[f.id]?.im?.[0]),player:new URLSearchParams(location.search).get('player')==='bingeapi',autoplay:deviceStore.getItem('wp:auto')==='1',animeLabels:episodeTypes.data,animeFeed:episodeTypes.feed},location.origin)}
+  if(action==='save'&&id==='delay'&&[3,5,10,15,30].includes(+value)){saveActivity('delay',+value);return}
   if(action==='save'&&/^elapsed-[mt][1-9]\d{0,9}$/.test(id)){
    recordViewing(id.slice(8),Number(value));if(accountId)exchange()
    return
@@ -531,7 +537,7 @@ function openCatalog(kind,selected=null){
   if(action!=='save'||!/^([mt][1-9]\d{0,9})(?:-\d{1,4}-\d{1,5})?$/.test(id)||typeof value!=='string'||value.length>3200)return
   if(value)saved[id]=value;else delete saved[id]
   deviceStore.setItem('wp:catalog',JSON.stringify(saved))
-  if(/^t[0-9]+$/.test(id)){episodeAlerts.sync();episodeInbox.refresh()}
+  if(/^[mt][0-9]+$/.test(id)){episodeAlerts.sync();episodeInbox.refresh()}
   if(accountId){
    clock=Math.max(clock+1,Date.now())
    outbox['p:catalog:'+id]=[clock,crypto.randomUUID(),value]

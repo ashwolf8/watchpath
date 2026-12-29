@@ -61,6 +61,7 @@ function saveActivity(key,value=Date.now()){
  clearTimeout(timer);timer=setTimeout(exchange,180)
 }
 function restorePlayback(records){
+ storePersonal(records)
  let changed=false
  const favorites=JSON.parse(deviceStore.getItem('wp:catalog')||'{}')
  const times=JSON.parse(deviceStore.getItem('wp:watchtime')||'{}')
@@ -72,11 +73,12 @@ function restorePlayback(records){
   }
   if(/^p:catalog:[mt][1-9]\d{0,9}(?:-\d{1,4}-\d{1,5})?$/.test(k)&&typeof row[2]==='string'&&row[2].length<=3200){
    const id=k.slice(10)
+   if((favorites[id]||'')===row[2])continue
    if(row[2])favorites[id]=row[2];else delete favorites[id]
    updatedCatalog=true
    continue
   }
-  if(!/^p:(auto|showWatched|hide:[a-z0-9-]+|activity:[a-z0-9-]+|follow:[a-z0-9-]+|(?:resume|played|length):[a-z0-9-]+:\d+|last:[a-z0-9-]+)$/.test(k))continue
+  if(!/^p:(delay|auto|showWatched|hide:[a-z0-9-]+|activity:[a-z0-9-]+|follow:[a-z0-9-]+|(?:resume|played|length):[a-z0-9-]+:\d+|last:[a-z0-9-]+)$/.test(k))continue
   const value=row[2],local='w'+k
   if(!Number.isSafeInteger(value)||value<0||value>=(/^p:(played|hide|activity):/.test(k)?8640000000000000:86400))continue
   if(deviceStore.getItem(local)!==String(value)){
@@ -151,7 +153,21 @@ async function exchangeOnce(){
  busy=true
  const sent={...outbox},send=Object.keys(sent).length>0
  try{
-  const remote=await cloud.exchange(sent,accountId)
+  const changes=profiles.pack(sent,profileId)
+  // A profile switch can happen before the prior tab has finished sending.
+  const waiting=[]
+  for(const id of Object.keys(profiles.info(personalData()).people)){
+   if(id===profileId)continue
+   const key=accountBase+(id==='main'?'':'pf:'+id+':')+pendingKey
+   const prior=rawStore.getItem(key)
+   if(!prior||prior==='{}')continue
+   const delta=profiles.pack(JSON.parse(prior),id)
+   for(const [k,row] of Object.entries(delta))if(!changes[k]||changes[k][0]<row[0])changes[k]=row
+   waiting.push({key,prior,delta})
+  }
+  const response=await cloud.exchange(changes,accountId)
+  for(const {key,prior,delta} of waiting)if(rawStore.getItem(key)===prior&&Object.keys(delta).every(k=>response[k]))rawStore.setItem(key,'{}')
+  const remote=profiles.split(response,profileId).current
   if(!Object.keys(sent).every(k=>remote[k]))throw Error()
   if(!remote||Array.isArray(remote)||typeof remote!=='object')throw Error()
   $('signIn').textContent='Account'
@@ -162,7 +178,7 @@ async function exchangeOnce(){
   deviceStore.setItem(bootKey,'1')
   deviceStore.setItem(pendingKey,JSON.stringify(outbox))
   if(Object.keys(outbox).length)setTimeout(exchange,100)
-  else reportSync('Synced')
+  else {rawStore.setItem(accountBase+'wp:lastSync',String(Date.now()));reportSync('Synced')}
  }catch(err){if(err.status===401||err.status===400)$('signIn').textContent='Sign in';reportSync('Saved on device · Retry sync')}
  finally{busy=false}
 }
@@ -170,7 +186,7 @@ function beginSync(){
  before=snapshot()
  $('localNotice').textContent=cloud.read().user.email
  $('syncStatus').onclick=e=>{e.preventDefault();exchange()}
- if(!deviceStore.getItem('importDecision')){
+ if(profileId==='main'&&!deviceStore.getItem('importDecision')){
   const guest=JSON.parse(rawStore.getItem('wpGuest')||'{}')
   if(Object.keys(guest).length&&confirm('Add guest progress from this browser to your account? Existing cloud choices take priority.')){
    for(const [k,v] of Object.entries(guest))outbox[k]??=[1,'import',v]
@@ -178,10 +194,11 @@ function beginSync(){
   }
   deviceStore.setItem('importDecision','1')
  }
+ addEventListener('offline',()=>reportSync('Offline · Saved on this device'))
  addEventListener('online',exchange)
  addEventListener('focus',exchange)
  document.addEventListener('visibilitychange',()=>{if(!document.hidden||Object.keys(outbox).length)exchange()})
- setInterval(()=>{if(!document.hidden)exchange()},15000)
+ setInterval(()=>{if(!document.hidden&&navigator.onLine!==false)exchange()},30000)
  exchange()
 }
 
@@ -239,4 +256,75 @@ function setAuto(on){
  outbox['p:auto']=[clock,crypto.randomUUID(),Number(on)]
  deviceStore.setItem(pendingKey,JSON.stringify(outbox))
  exchange()
+}
+
+function personalData(){
+ return {...JSON.parse(deviceStore.getItem('wp:personal')||'{}'),...JSON.parse(rawStore.getItem(accountBase+'wp:people')||'{}')}
+}
+function getPersonal(kind){
+ const data=profiles.info(personalData(),profileId)
+ data.synced=Number(rawStore.getItem(accountBase+'wp:lastSync'))||0
+ data.connected=!!accountId
+ if(kind==='reviews')for(const f of items){
+  const id='path-'+f.id
+  if(!data.journal[id]&&myScores[f.id])data.journal[id]={title:f.title,rating:2*myScores[f.id],note:'',replays:0,seed:(totals[f.id]?'t':'m')+(f.im||guide[f.id]?.im?.[0])}
+ }
+ data.pending=!!Object.keys(outbox).length
+ if(kind==='profiles')data.backup=portableLibrary()
+ if(kind.startsWith('review:')){
+  const f=items.find(f=>'review:'+f.id===kind)
+  if(f)data.path={id:'path-'+f.id,title:f.title,rating:2*(myScores[f.id]||0),seed:(totals[f.id]?'t':'m')+(f.im||guide[f.id]?.im?.[0])}
+ }
+ return data
+}
+function portableLibrary(){
+ const data={...snapshot(),...personalData()}
+ for(const [id,value] of Object.entries(JSON.parse(deviceStore.getItem('wp:catalog')||'{}')))data['p:catalog:'+id]=value
+ for(const [key,n] of Object.entries(JSON.parse(deviceStore.getItem('wp:watchtime')||'{}')))data['p:'+key]=n
+ for(let i=0;i<rawStore.length;i++){
+  const k=rawStore.key(i)
+  if(k.startsWith(storeBase+'wp:')&&/^(played|resume|length|activity|last|follow):/.test(k.slice(storeBase.length+3)))data[k.slice(storeBase.length+1)]=Number(rawStore.getItem(k))
+ }
+ return profiles.portable(data)
+}
+function storePersonal(records){
+ const a=JSON.parse(deviceStore.getItem('wp:personal')||'{}'),b=JSON.parse(rawStore.getItem(accountBase+'wp:people')||'{}')
+ let changed=false
+ for(const [key,row] of Object.entries(records)){
+  if(!/^p:(journal:|reminders$|avatar:)/.test(key)||!profiles.clean(key,row[2]))continue
+  const store=key.startsWith('p:avatar:')?b:a
+  if(store[key]!==row[2]){store[key]=row[2];changed=true}
+ }
+ if(changed){
+  deviceStore.setItem('wp:personal',JSON.stringify(a));rawStore.setItem(accountBase+'wp:people',JSON.stringify(b))
+  if(typeof episodeAlerts!=='undefined')episodeAlerts.sync()
+  if(['home','saved'].includes(section))showHub()
+ }
+}
+function writePersonal(key,value,dialog){
+ const info=profiles.info(personalData(),profileId)
+ if(key==='switch'){
+  if(!profiles.valid(value)||!info.people[value])return
+  rawStore.setItem(accountBase+'wp:active',value)
+  location.reload();return
+ }
+ let changes={}
+ if(key==='restore'){
+  const existing=portableLibrary()
+  for(const [k,v] of Object.entries(profiles.portable(JSON.parse(value))))if(!(k in existing))changes[k]=v
+  const merged={...snapshot(),...changes}
+  restore(Object.fromEntries(Object.entries(merged).map(([k,v])=>[k,[0,'',v]])))
+  before=snapshot()
+ }else if(profiles.clean(key,value))changes[key]=value
+ else return
+ const rows={}
+ for(const [k,v] of Object.entries(changes)){
+  clock=Math.max(clock+1,Date.now())
+  rows[k]=[clock,crypto.randomUUID(),v]
+  if(accountId)outbox[k]=rows[k]
+ }
+ if(accountId){deviceStore.setItem(pendingKey,JSON.stringify(outbox));exchange()}
+ restorePlayback(rows)
+ if(key==='restore'){dialog.close();showHub()}
+ if(key.startsWith('p:journal:path-')&&$('ratingArea'))$('ratingArea').innerHTML=stars(key.slice(15))
 }

@@ -350,3 +350,6 @@ dialog.wp-notice-menu::backdrop{background:transparent}
  .activity-chart span{font-size:10px}
  .activity-chart{gap:5px}
 }
+
+.wp-library-heading>div{flex-wrap:wrap}.wp-library-heading>div button{max-width:100%;overflow-wrap:anywhere}
+@media(prefers-reduced-motion:reduce){*,*::after,*::before{scroll-behavior:auto!important;animation-duration:0s!important;transition-duration:0s!important}}

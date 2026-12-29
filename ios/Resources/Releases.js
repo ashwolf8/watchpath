@@ -333,7 +333,7 @@ const discovery=(()=>{
    const seconds=watchProgress.get(marks,id,target.s,target.n)?.seconds||0
    const time=seconds?Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0'):''
    const episode=target.n?'S'+target.s+' E'+target.n:''
-   out.push({id,at,rank:Math.max(at,target.released||0),pct:pct===100?99:pct,target:{s:target.s,n:target.n},upNext:!seconds,
+   out.push({id,im:last.im||bookmark?.im,at,rank:Math.max(at,target.released||0),pct:pct===100?99:pct,target:{s:target.s,n:target.n},upNext:!seconds,
     title:typeof title==='string'&&title?title:(id[0]==='t'?'TV show':'Movie')+' #'+id.slice(1),
     poster:item?.poster||(/^\/[\w-]+\.(jpg|png|webp)$/.test(bookmark?.poster)?bookmark.poster:''),original:item?.original,
     sub:[episode,time].filter(Boolean).join(' · ')})
@@ -347,23 +347,36 @@ const discovery=(()=>{
   for(const key of keys)requested.set(key,Date.now())
   return keys.join(',')
  }
- function resume(paths,read,saved){
+ function resume(paths,read,saved,identify=f=>f.im){
+  const listed=new Set()
   const rows=paths.map(f=>{
    const n=Number(read('last:'+f.id))||0
    let at=Math.max(Number(read('activity:'+f.id))||0,Number(read('played:'+f.id+':'+n))||0)
    for(let i=1;i<=(f.episodes||0);i++)at=Math.max(at,Number(read('played:'+f.id+':'+i))||0)
    return {f,at}
   })
-  return rows.concat(catalog(saved)).filter(r=>{
+  const ordered=rows.concat(catalog(saved)).filter(r=>{
    r.hide='hide:'+(r.f?'path-'+r.f.id:'catalog-'+r.id)
    const hidden=Number(read(r.hide))
    return !hidden||r.at>hidden
   }).sort((a,b)=>(b.rank||b.at)-(a.rank||a.at))
+  return ordered.filter(r=>{
+   const f=r.f,im=f?identify(f):r.im
+   if(!/^tt\d{5,10}$/.test(im))return true
+   let key=im
+   if(f?.episodes||f?.type==='Series'||r.target?.s){
+    const season=f?f.streamSeason??f.season??f.id.match(/-season-(\d+)$/)?.[1]:r.target.s
+    if(!season||f?.streamOffset||f?.episodeOffset)return true
+    key+='-'+season
+   }
+   if(listed.has(key))return false
+   listed.add(key);return true
+  })
  }
 
  function missing(saved){return catalog(saved).slice(0,6).filter(r=>!cards.has(r.id)).map(r=>r.id)}
  const suggestions=new Map(),asked=new Map()
- function profile(saved,paths=[]){
+ function profile(saved,paths=[],journal={}){
   const marks=watchProgress.parse(saved),progress=watchProgress.summaries(marks)
   const done=new Set(),blocked=new Set(),seeds=[],names=new Set()
   const clean=t=>String(t||'').toLowerCase().replace(/\s*[-·–—]?\s*season\s+\d+$/i,'').replace(/[^\p{L}\p{N}]/gu,'')
@@ -383,7 +396,15 @@ const discovery=(()=>{
    add(id,cards.get(id)?.title||b?.title||r?.last.title,r?.at||b?.watchedAt||b?.listAt||0,watched)
   }
   for(const p of paths)add(p.id,p.title,p.at,true)
-  seeds.sort((a,b)=>Number(b.watched)-Number(a.watched)||b.at-a.at)
+  for(const [key,r] of Object.entries(journal)){
+   const id=r.seed||key
+   if(r.rating>=8&&!blocked.has(id))add(id,r.title,r.at,false)
+   if(r.rating&&r.rating<=4)blocked.add(id)
+  }
+  const scores=new Map(Object.entries(journal).map(([k,r])=>[r.seed||k,r.rating]))
+  for(let i=seeds.length-1;i>=0;i--)if(blocked.has(seeds[i].id))seeds.splice(i,1)
+  const weight=x=>scores.get(x.id)>=8?scores.get(x.id):0
+  seeds.sort((a,b)=>weight(b)-weight(a)||Number(b.watched)-Number(a.watched)||b.at-a.at)
   const unique=seeds.filter((v,i)=>seeds.findIndex(x=>x.id===v.id)===i)
   const known=new Set([...done,...blocked,...unique.map(x=>x.id)])
   for(const v of unique){
@@ -505,10 +526,10 @@ globalThis.watchStats=(()=>{
  let regions
  try{regions=new Intl.DisplayNames(['en'],{type:'region'})}catch{}
  const ranked=map=>[...map].sort((a,b)=>b[1]-a[1]).slice(0,5)
- function report({saved,log,films,read,seen,done,size,genre,year,now=new Date()}){
+ function report({saved,log,films,read,seen,done,size,genre,year,identify=f=>f.im,now=new Date()}){
   const today=day(now),records=new Map(),activity=new Map(),years=new Set([now.getFullYear()])
   const dateAt=offset=>new Date(now.getFullYear(),now.getMonth(),now.getDate()+offset,12)
-  const measured=new Set(),events=[]
+  const measured=new Set(),events=[],finishedFilms=new Set(),seriesByIm=new Map()
   let movies=0,episodes=0,estimated=0
   function append(id,date,seconds,old=false){
    if(!Number.isSafeInteger(seconds)||seconds<=0||seconds>86400||date>today||!/^20\d\d-\d\d-\d\d$/.test(date))return
@@ -535,8 +556,14 @@ globalThis.watchStats=(()=>{
    try{b=JSON.parse(saved[id]||'null')}catch{}
    const r=progress.get(id),m=r?.last,card=discovery.card(id),finished=libraryStatus.of(b,r)==='completed'
    const count=id[0]==='m'?Number(finished):r?.count||0
-   if(id[0]==='m')movies+=count
-   else episodes+=count
+   const im=m?.im||b?.im
+   if(id[0]==='m'){
+    movies+=count
+    if(count&&/^tt\d{5,10}$/.test(im))finishedFilms.add(im)
+   }else{
+    episodes+=count
+    if(/^tt\d{5,10}$/.test(im))seriesByIm.set(im,id)
+   }
    records.set(id,{title:card?.title||b?.title||m?.title||id,show:id[0]==='t',count,
     genres:[card?.genreIds,m?.genreIds,b?.genreIds].find(Array.isArray)?.map(g=>names[g]).filter(Boolean)||[],
     countries:card?.origin||m?.origin||b?.origin||[]})
@@ -544,8 +571,18 @@ globalThis.watchStats=(()=>{
   for(const f of films){
    const n=size(f)||0,id='path-'+f.id,completed=done(f)
    const watched=n?new Set(seen(f)):null
-   if(n)episodes+=watched.size
-   else if(completed)movies++
+   const im=identify(f)
+   if(n){
+    for(const ep of watched){
+     let season=f.season||Number(f.id.match(/-season-(\d+)$/)?.[1]),num=ep,source=im
+     if(f.id.startsWith('lib-')){
+      const path=libraryEpisodePath(f,ep).split('/')
+      source=path[1];season=+path[2];num=+path[3]
+     }
+     const catalogId=seriesByIm.get(source)
+     if(!catalogId||!season||!watchProgress.get(marks,catalogId,season,num)?.done)episodes++
+    }
+   }else if(completed&&!finishedFilms.has(im))movies++
    records.set(id,{title:f.title,show:!!n,count:n?watched.size:Number(completed),genres:String(genre(f)||'').split(/ · |, /).filter(Boolean),countries:[]})
    if(measured.has(id))continue
    for(let i=n?1:0;i<=n;i++){
@@ -585,7 +622,7 @@ globalThis.watchStats=(()=>{
    week,months:months.map((m,i)=>[m,annual[i]]),selected,years:[...years].sort((a,b)=>b-a),
    review:yearTotal?clock(yearTotal)+' across '+activeDays.size+(activeDays.size===1?' day':' days')+' · '+perTitle.size+(perTitle.size===1?' title':' titles')+(top&&records.get(top[0])?' · Most watched — '+records.get(top[0]).title:''):'Play a title to start your yearly review.',
    groups:[['Most watched shows',ranked(shows)],['Favorite genres',ranked(genres)],['Top countries',ranked(countries)]],
-   note:'Local dates. Time follows playback, including replays. Manual marks count toward finishes only.'+(estimated?' Includes '+clock(estimated)+' estimated from older positions.':'')+' Catalog and watch path entries are counted separately. Genre and country totals use available credits and can overlap.'}
+   note:'Local dates. Time follows playback, including replays. Manual marks count toward finishes only.'+(estimated?' Includes '+clock(estimated)+' estimated from older positions.':'')+' Identical movie and episode finishes are combined when identifiers and numbering match. Genre and country totals use available credits and can overlap.'}
  }
  function history(saved){
   const rows=[]

@@ -11,8 +11,9 @@ button,select{font:600 15px -apple-system,sans-serif;background:#242833;color:wh
 <footer><select aria-label="Episode" id="episodes"></select><button id="next">Next episode ›</button><button id="cancel" hidden>Cancel</button></footer>
 <div id="status" role="status"></div>
 <script>
+__CONTROLS__
 const data=__PAYLOAD__, originURL='https://bingeapi.st', el=id=>document.getElementById(id)
-function nextCountdown(){
+function nextCountdown(controls){
  let timer=null
  function stop(){
   if(timer!==null)clearInterval(timer)
@@ -20,7 +21,7 @@ function nextCountdown(){
  }
  function start(label,button,advance){
   stop()
-  let seconds=10
+  let seconds=controls.seconds()
   const cancel=()=>{stop();button.hidden=true;label.textContent='Autoplay cancelled'}
   button.hidden=false
   button.onclick=cancel
@@ -82,7 +83,10 @@ function formatClock(n){
  return (n>=3600?Math.floor(n/3600)+':':'')+String(Math.floor(n/60)%60).padStart(2,'0')+':'+String(n%60).padStart(2,'0')
 }
 
-const countdown=nextCountdown()
+const controls=watchControls(()=>{
+ flush();countdown.stop();clearTimeout(timer);frame.remove();el('status').textContent='Sleep timer finished. Reload to resume.'
+},data.delay,v=>window.webkit.messageHandlers.finished.postMessage({delay:v}))
+const countdown=nextCountdown(controls)
 let current,frame,timer,track
 function flush(){window.webkit.messageHandlers.finished.postMessage({flush:true})}
 document.addEventListener('visibilitychange',()=>{if(document.hidden)flush()})
@@ -91,7 +95,7 @@ el('name').textContent=data.title
 document.querySelector('footer').hidden=!data.series
 data.list.forEach((s,i)=>el('episodes').add(new Option(s.label+(s.done?' ✓':''),i)))
 const nextUnwatched=()=>data.list.findIndex((s,i)=>i>current&&!s.done)
-function play(i){
+function play(i,automatic=false){
  const s=data.list[i]
  if(!s)return
  countdown.stop();el('cancel').hidden=true
@@ -109,6 +113,7 @@ function play(i){
  frame.title=data.title
  frame.src=originURL+'/embed/'+s.path+'?color=c1fa65&autoplay=1&resume=0&episodes=0&next=0&autonext=0'
  el('stage').replaceChildren(frame)
+ controls.attach(el('stage'),frame,i>0?()=>play(i-1):null,data.series,automatic)
  let sentAt=0
  track=trackPosition(frame,originURL,s.done?0:s.seconds,(seconds,force,length,elapsed=0)=>{
   if(seconds===null){flush();return}
@@ -131,6 +136,7 @@ el('retry').onclick=()=>play(current)
 window.addEventListener('message',e=>{
  if(e.origin!==originURL||e.source!==frame.contentWindow||e.data?.source!=='bingeapi_player')return
  const {event,info}=e.data,s=data.list[current]
+ controls.event(event,info,()=>play(current,true))
  if(event==='play'){clearTimeout(timer);el('status').textContent='BingeAPI'}
 
  if(event==='error'){clearTimeout(timer);el('status').textContent='Playback issue. Try a different server or reload.'}

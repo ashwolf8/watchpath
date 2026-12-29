@@ -58,7 +58,7 @@ static NSString *readFile(NSString *n,NSString *type){
   [self.player.bottomAnchor constraintEqualToAnchor:safe.bottomAnchor]
  ]];
  NSString *json=[self.payload stringByReplacingOccurrencesOfString:@"<" withString:@"\\u003c"];
- NSString *html=[readFile(@"Player",@"html") stringByReplacingOccurrencesOfString:@"__PAYLOAD__" withString:json];
+ NSString *html=[[readFile(@"Player",@"html") stringByReplacingOccurrencesOfString:@"__CONTROLS__" withString:readFile(@"Controls",@"js")] stringByReplacingOccurrencesOfString:@"__PAYLOAD__" withString:json];
  [self.player loadHTMLString:html baseURL:[NSURL URLWithString:@"https://getwatchpath.com/"]];
 }
 - (void)webView:(WKWebView*)web decidePolicyForNavigationAction:(WKNavigationAction*)action decisionHandler:(void (^)(WKNavigationActionPolicy))decision {
@@ -81,7 +81,7 @@ static NSString *readFile(NSString *n,NSString *type){
 }
 @end
 
-// Shared online catalog. Only a validated bookmark or playback checkpoint can reach the native state.
+// Profile and playback messages are validated in catalogWrite before reaching native storage.
 @interface WPCatalog : UIViewController <WKScriptMessageHandler,WKNavigationDelegate>
 @property(nonatomic,strong) WKWebView *web;
 @property(nonatomic,copy) NSString *initial;
@@ -109,7 +109,7 @@ static NSString *readFile(NSString *n,NSString *type){
  [self loadCatalog];
 }
 - (void)loadCatalog {
- [self.web loadRequest:[NSURLRequest requestWithURL:[NSURL URLWithString:@"https://getwatchpath.com/catalog/?v=3310"] cachePolicy:NSURLRequestReloadIgnoringLocalCacheData timeoutInterval:25]];
+ [self.web loadRequest:[NSURLRequest requestWithURL:[NSURL URLWithString:@"https://getwatchpath.com/catalog/?v=3420"] cachePolicy:NSURLRequestReloadIgnoringLocalCacheData timeoutInterval:25]];
 }
 - (void)closeCatalog {
  [self.web.configuration.userContentController removeScriptMessageHandlerForName:@"catalog"];
@@ -134,9 +134,20 @@ static NSString *readFile(NSString *n,NSString *type){
  answer(local&&a.targetFrame.isMainFrame?WKNavigationActionPolicyAllow:WKNavigationActionPolicyCancel);
 }
 - (void)userContentController:(WKUserContentController*)c didReceiveScriptMessage:(WKScriptMessage*)m {
- if(m.webView!=self.web||!m.frameInfo.mainFrame||![m.frameInfo.securityOrigin.host isEqualToString:@"getwatchpath.com"]||![m.body isKindOfClass:NSString.class]||[m.body length]>5000)return;
+ if(m.webView!=self.web||!m.frameInfo.mainFrame||![m.frameInfo.securityOrigin.host isEqualToString:@"getwatchpath.com"]||![m.body isKindOfClass:NSString.class]||[m.body length]>4200000)return;
  NSDictionary *msg=[NSJSONSerialization JSONObjectWithData:[m.body dataUsingEncoding:NSUTF8StringEncoding] options:0 error:nil];
  if(![msg isKindOfClass:NSDictionary.class]||![msg[@"action"] isKindOfClass:NSString.class])return;
+ if([msg[@"action"] isEqualToString:@"save"]&&[msg[@"id"] isKindOfClass:NSString.class]&&[msg[@"value"] isKindOfClass:NSString.class]&&
+    ( [msg[@"id"] isEqualToString:@"file-json"]||[msg[@"id"] isEqualToString:@"file-ics"] )){
+  NSString *ext=[msg[@"id"] isEqualToString:@"file-json"]?@"json":@"ics";
+  NSString *name=[NSString stringWithFormat:@"WatchPath-%@.%@",NSUUID.UUID.UUIDString,ext];
+  NSURL *file=[NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:name]];
+  if(![msg[@"value"] writeToURL:file atomically:YES encoding:NSUTF8StringEncoding error:nil])return;
+  UIActivityViewController *share=[[UIActivityViewController alloc] initWithActivityItems:@[file] applicationActivities:nil];
+  share.popoverPresentationController.barButtonItem=self.navigationItem.rightBarButtonItem;
+  share.completionWithItemsHandler=^(UIActivityType type,BOOL completed,NSArray *items,NSError *error){[NSFileManager.defaultManager removeItemAtURL:file error:nil];};
+  [self presentViewController:share animated:YES completion:nil];return;
+ }
  if([msg[@"action"] isEqualToString:@"exit"])[self closeCatalog];
  else if([msg[@"action"] isEqualToString:@"watchPath"]&&[msg[@"id"] isKindOfClass:NSString.class]&&self.openPath){
   self.openPath(msg[@"id"]);[self closeCatalog];
@@ -323,7 +334,7 @@ static NSString *readFile(NSString *n,NSString *type){
  checkLogin=[self button:@"Check sign-in" style:@"lime" size:14 tag:-6];
  checkLogin.hidden=1;[self.view addSubview:checkLogin];
  __weak WatchPathController *weakSelf=self;
- [NSTimer scheduledTimerWithTimeInterval:15 repeats:1 block:^(NSTimer *t){[weakSelf sync];[weakSelf refreshCatalog];}];
+ [NSTimer scheduledTimerWithTimeInterval:30 repeats:1 block:^(NSTimer *t){[weakSelf sync];[weakSelf refreshCatalog];}];
  [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(syncOnWake:) name:UIApplicationDidBecomeActiveNotification object:nil];
  launched=1;
  alertOwner=[NSUserDefaults.standardUserDefaults stringForKey:@"wp.episodeAlerts.owner"];
@@ -695,9 +706,12 @@ static NSString *readFile(NSString *n,NSString *type){
    WatchPathController *c=weakSelf;
    if(!c)return;
    if([[c->js[@"catalogWrite"] callWithArguments:@[key,value]] toBool]){
+    if([key isEqualToString:@"switch"]||[key isEqualToString:@"restore"]){
+     [c clearNoticeUndo];[c refresh:1];[weakCatalog closeCatalog];return;
+    }
     weakCatalog.initial=[[c->js[@"catalogState"] callWithArguments:@[kind]] toString];
     if([key isEqualToString:@"recent"]){[c persist];return;}
-    if([key containsString:@"-"]){[c persist];if(c->discoverVisible)[c draw:0];if([[c run:@"dirty"] toBool])[c sync];}
+    if([key containsString:@"-"]&&![key hasPrefix:@"p:"]){[c persist];if(c->discoverVisible)[c draw:0];if([[c run:@"dirty"] toBool])[c sync];}
     else [c refresh:0];
    }
   };
@@ -966,6 +980,9 @@ static NSString *readFile(NSString *n,NSString *type){
    if(!c)return;
    if([update isKindOfClass:NSDictionary.class]){
     NSDictionary *info=update;
+    if([info[@"delay"] isKindOfClass:NSNumber.class]){
+     [c->js[@"catalogWrite"] callWithArguments:@[@"delay",[info[@"delay"] stringValue]]];[c persist];[c sync];return;
+    }
     if([info[@"seconds"] isKindOfClass:NSNumber.class]&&[info[@"index"] isKindOfClass:NSNumber.class]){
      [c->js[@"savePosition"] callWithArguments:@[film,info[@"index"],info[@"seconds"],info[@"length"]?:@0,info[@"elapsed"]?:@0]];
      [c persist];

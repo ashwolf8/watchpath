@@ -97,7 +97,7 @@ async function plan(lib:any,after:number){
  let partial=false
  const feed=await get('feed').catch(()=>{partial=true;return {rows:[],shows:{}}})
  if(!feed.checked)partial=true
- const queue=lib.tv.slice(),series:any[]=[]
+ const queue=lib.tv.concat(lib.movies||[]),series:any[]=[]
  const start=Date.now()
  const dates=new Date(start-day).toISOString().slice(0,10)
  const end=new Date(start+61*day).toISOString().slice(0,10)
@@ -106,8 +106,14 @@ async function plan(lib:any,after:number){
    if(Date.now()-start>33000){partial=true;return}
    const id=queue.shift()
    try{
+    if(id.startsWith('m')){
+     const film=await get('op=detail&id='+id+'&lang=en')
+     series.push({id,date:film.date,title:film.title})
+     await new Promise(r=>setTimeout(r,210))
+     continue
+    }
     const s=await get('op=schedule&id='+id+'&lang=en')
-    const item={...s,episodes:[s.next,s.last]}
+    const item={...s,id,episodes:[s.next,s.last]}
     series.push(item)
     const seasons=new Set<number>(s.seasons.filter((v:any)=>v[1]>=dates&&v[1]<=end).map((v:any)=>v[0]))
     if(s.next)seasons.add(s.next[3])
@@ -201,7 +207,7 @@ Deno.serve(async req=>{
   const [old]=await db(where+'&select=library,target,revision')
   const row={subscription:sub,library:lib,target,touched:now}
   if(!old)await db('devices','POST',{...row,id,since_ms:now})
-  else if(old.target!==target||old.library.zone!==lib.zone||String(old.library.tv)!==String(lib.tv)||String(old.library.paths)!==String(lib.paths)){
+  else if(old.target!==target||['lead','quiet','movies','muted'].some(k=>String(old.library[k])!==String((lib as any)[k]))||old.library.zone!==lib.zone||String(old.library.tv)!==String(lib.tv)||String(old.library.paths)!==String(lib.paths)){
    await db(where,'PATCH',{...row,pending:[],run_at:0,refresh_at:0,revision:crypto.randomUUID(),since_ms:now})
   }else await db(where,'PATCH',{touched:now})
   return reply({ok:true})

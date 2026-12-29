@@ -1,8 +1,15 @@
 'use strict';
 let db,F,G,state,pending,stamp,device,online=false,sent=null,syncLabel='Sign in',screen='Discover',previous='Home',detail='',query='',goalSearch='',filters={},selected=new Set(),expanded=new Set(),confirmation='',actions=[],elements=[],y=0;
+let profileId='main',otherProfiles={},lastSync=0
+function allProfiles(){return {...otherProfiles,...profiles.pack(state,profileId)}}
+function activateProfile(id,all){
+ profileId=profiles.valid(id)?id:'main'
+ const data=profiles.split(all,profileId)
+ state=data.current;otherProfiles=data.rest
+}
 function setup(data,saved,uuid){
  db=JSON.parse(data);db.films.push(...expansionFilms);datedReleases(db.films);F=Object.fromEntries(db.films.map(x=>[x.id,x]));G=Object.fromEntries(db.targets.map(x=>[x.canonical,x]));
- const d=JSON.parse(saved||'{}');state=d.state||{};pending=d.pending||{};stamp=d.stamp||0;device=uuid;
+ const d=JSON.parse(saved||'{}');activateProfile(d.profile,d.state||{});lastSync=d.lastSync||0;pending=d.pending||{};stamp=d.stamp||0;device=uuid;
  searchHistory=d.searchHistory||{};held=d.held||{};remembered=true;owner=d.owner||"";guest=d.guest||null;linked=!!owner;if(linked)syncLabel='Connecting…'
  return linked
 }
@@ -10,7 +17,7 @@ let remembered=true,held={},searchHistory={}
 let linked=false,owner='',guest=null
 function accountOwner(){return owner}
 function leaveAccount(){
- state=guest||{};guest=null;owner='';linked=false;pending={};online=false;syncLabel='Sign in';screen='Library';selected.clear();return true
+ activateProfile('main',guest||{});lastSync=0;guest=null;owner='';linked=false;pending={};online=false;syncLabel='Sign in';screen='Library';selected.clear();return true
 }
 function save(){
  if(owner&&!remembered){
@@ -18,9 +25,9 @@ function save(){
   if(dirty())backup[owner]=pending
   return JSON.stringify({state:guest||{},pending:{},stamp,held:backup,searchHistory})
  }
- return JSON.stringify({state,pending,stamp,linked,guest,owner,held,searchHistory})
+ return JSON.stringify({state:allProfiles(),profile:profileId,lastSync,pending,stamp,linked,guest,owner,held,searchHistory})
 }
-function set(k,v){if(state[k]===v)return;stamp=Math.max(stamp+1,Date.now());state[k]=v;pending[k]=[stamp,device,v]}
+function set(k,v){if(state[k]===v)return;stamp=Math.max(stamp+1,Date.now());state[k]=v;pending[profiles.wire(profileId,k)]=[stamp,device,v]}
 function begin(){
  if(sent)return ''
  sent=online?{...pending}:{}
@@ -34,18 +41,20 @@ function finish(payload){
  if(!id||(owner&&owner!==id))throw Error()
  if(!remote||typeof remote!=='object'||Array.isArray(remote)||Object.values(remote).some(v=>!Array.isArray(v)||v.length!==3||!Number.isSafeInteger(v[0])))throw Error()
  if(!owner){
-  owner=id;guest=state;pending=held[id]||{};delete held[id];state={}
+  owner=id;guest=allProfiles();activateProfile('main',{});pending=held[id]||{};delete held[id]
   for(const [k,v] of Object.entries(pending))state[k]=v[2]
   if(merge)for(const [k,v] of Object.entries(guest))if(!remote[k]&&!pending[k]){state[k]=v;pending[k]=[1,'import',v]}
  }
  for(const [k,v] of Object.entries(outgoing||{}))if(pending[k]===v&&remote[k]&&remote[k][0]>=v[0])delete pending[k]
  let change=false
+ const all=allProfiles()
  for(const [k,v] of Object.entries(remote)){
   stamp=Math.max(stamp,v[0])
   if(pending[k]&&(pending[k][0]>v[0]||(pending[k][0]===v[0]&&pending[k][1]>v[1])))continue
-  if(state[k]!==v[2])change=true
-  state[k]=v[2]
+  if(all[k]!==v[2])change=true
+  all[k]=v[2]
  }
+ activateProfile(profileId,all);lastSync=Date.now()
  remembered=remember!==false;online=true;linked=true;syncLabel='Synced'
  return change
  }catch(e){syncLabel='Retry sync';online=false;return false}
@@ -188,7 +197,7 @@ function playback(id){
   const season=pair?.[1]||f.id.match(/-season-(\d+)$/)?.[1]||1
   return {seconds:position(f,i),path:f.episodes&&f.id.startsWith('lib-')?libraryEpisodePath(f,i+1):f.episodes?'tv/'+f.im+'/'+season+'/'+(pair?.[2]||i+1):'movie/'+f.im,label:[label,episodeTypes.path(f,i+1)].filter(Boolean).join(' · '),done:f.episodes?!!state[ep(f,i+1)]:watched(f)}
  })
- return JSON.stringify({auto:state["p:auto"]===1,title:f.title,series:!!f.episodes,list,start:firstVideo(f)})
+ return JSON.stringify({delay:state["p:delay"],auto:state["p:auto"]===1,title:f.title,series:!!f.episodes,list,start:firstVideo(f)})
 }
 function finishVideo(id,i){
  const f=F[id]
@@ -228,8 +237,9 @@ function details(f){
  }
  if(f.trailer)line(f.preview?'▶  Preview':'▶  Trailer',()=> 'catalog:trailer:'+f.trailer)
  para(f.story);if(f.director)para('Directed by '+f.director);if(f.cast)para('Starring '+f.cast)
- head('Your rating');segment(['1 ★','2 ★','3 ★','4 ★','5 ★'],[1,2,3,4,5],state['r:'+f.id],v=>set('r:'+f.id,v))
- if(state['r:'+f.id])line('Clear rating',()=>set('r:'+f.id,false),'link')
+ const review=profiles.info(state).journal['path-'+f.id]
+ const score=review?review.rating:2*(state['r:'+f.id]||0)
+ line(score?'★ '+score+'/10 · Edit review':'Rate & review',()=> 'catalog:review:'+f.id,'link')
  if(f.kind==='Series')link('Episode data by TVmaze','https://www.tvmaze.com/')
  if(f.im)link('IMDb  '+(f.score||''),'https://www.imdb.com/title/'+f.im+'/')
  if(f.rt)link('Critics '+f.critics+'  ·  Audience '+f.audience,f.rt)
@@ -299,6 +309,7 @@ function render(){
  const filter=screen==='Filters'
  line(filter?'Show results':'Done',()=>go(filter?'Watchlist':settingsFrom),'lime')
  if(!filter){
+  line('Profiles & backups',()=> 'catalog:profiles','link')
   head('Autoplay next episode')
   segment(['Off','On'],[0,1],state['p:auto']||0,v=>set('p:auto',v))
  }
@@ -365,7 +376,7 @@ function discoverUpdate(text,feed){return discovery.update(text,feed)}
 function homeProfile(){
  const paths=db.films.filter(watched).map(f=>({id:(f.episodes?'t':'m')+f.im,title:f.title,
   at:state['p:activity:'+f.id]||state['p:played:'+f.id+':0']||0}))
- return discovery.profile(catalogSaves(),paths)
+ return discovery.profile(catalogSaves(),paths,profiles.info(state).journal)
 }
 function discoverMissing(){
  if(screen==='Stats')return watchStats.missing(catalogSaves())
@@ -578,9 +589,12 @@ function libraryUI(){
   link('Episode data by TVmaze','https://www.tvmaze.com/')
  }else{
   label('My Library',16,y,138,44,21)
-  button('Episode schedule',155,y,110,44,()=> 'catalog:schedule','link',12)
+  button('Schedule',155,y,110,44,()=> 'catalog:schedule','link',12)
   button('My Progress',267,y,92,44,()=>go('Stats'),'link',12)
   y+=52
+  const person=profiles.info(state).people[profileId]
+  button((person?.icon||'🎬')+' '+(person?.name||'Main').slice(0,12)+' · Profiles',16,y,206,44,()=> 'catalog:profiles','panel',14)
+  button('My ratings',230,y,129,44,()=> 'catalog:reviews','panel',14);y+=52
   segment(['Saved titles','In progress','Watch paths'],['titles','resume','paths'],libraryTab,t=>{
    libraryTab=t;return 'top'
   })
@@ -612,6 +626,21 @@ function updateCatalog(text){
  return changed?2:rev!==feedRevision?1:0
 }
 function refreshDates(){return datedReleases(db.films)}
+function personalState(kind){
+ const info=profiles.info(state,profileId)
+ if(kind==='reviews')for(const f of db.films){
+  const id='path-'+f.id
+  if(!info.journal[id]&&state['r:'+f.id])info.journal[id]={title:f.title,rating:2*state['r:'+f.id],note:'',replays:0,seed:(f.episodes?'t':'m')+f.im}
+ }
+ info.connected=!!owner;info.pending=!!owner&&dirty();info.synced=lastSync
+ if(kind==='profiles')info.backup=profiles.portable(state)
+ if(kind.startsWith('review:')){
+  const f=F[kind.slice(7)]
+  if(f)info.path={id:'path-'+f.id,title:f.title,rating:2*(state['r:'+f.id]||0),seed:(f.episodes?'t':'m')+f.im}
+ }
+ return info
+}
+function historyOwner(){return (owner||'guest')+(profileId==='main'?'':':'+profileId)}
 function catalogState(kind){
  const saved=catalogSaves()
  let selected=null
@@ -620,17 +649,29 @@ function catalogState(kind){
   if(item)selected={row:[id,item.original||item.title],title:item.title,anime:item.kind==='anime',target:discovery.catalog(saved).find(r=>r.id===id)?.target}
   kind=id.startsWith('t')?'tv':'movie'
  }
- const directory=pathDirectory()
+ const directory=kind==='profiles'||kind==='reviews'||kind.startsWith('review:')?null:pathDirectory()
  const paths=scheduledPaths(db.films,k=>state['p:'+k],f=>f.im)
- return JSON.stringify({kind,saved,paths,directory,selected,recents:searchHistory[owner||'guest']||[],player:true,autoplay:state['p:auto']===1,animeLabels:episodeTypes.data,animeFeed:episodeTypes.feed})
+ return JSON.stringify({kind,personal:personalState(kind),saved,paths,directory,selected,recents:searchHistory[historyOwner()]||[],player:true,countdown:state["p:delay"],autoplay:state['p:auto']===1,animeLabels:episodeTypes.data,animeFeed:episodeTypes.feed})
 }
 function catalogWrite(id,value){
+ if(id==='switch'&&profiles.valid(value)&&profiles.info(state).people[value]){
+  activateProfile(value,allProfiles());openLibrary();selected.clear();inboxItems=[];query='';return true
+ }
+ if(id==='restore'){
+  try{
+   const data=profiles.portable(JSON.parse(value)),existing=profiles.portable(state)
+   for(const [k,v] of Object.entries(data))if(!(k in existing))set(k,v)
+   return true
+  }catch{return false}
+ }
+ if(profiles.clean(id,value)){set(id,value);return true}
+ if(id==='delay'&&[3,5,10,15,30].includes(+value)){set('p:delay',+value);return true}
  if(/^elapsed-[mt][1-9]\d{0,9}$/.test(id))return recordViewing(id.slice(8),Number(value))
  if(id==='recent'){
   try{
    const list=JSON.parse(value)
    if(!Array.isArray(list)||list.length>8||!list.every(v=>typeof v==='string'&&v.length<=120))return false
-   searchHistory[owner||'guest']=list
+   searchHistory[historyOwner()]=list
    return true
   }catch{return false}
  }
@@ -652,9 +693,9 @@ let alertText='Off'
 function alertSummary(){return alertText}
 function alertStatus(value){alertText=value}
 function alertLibrary(zone){
- const {paths,saved}=JSON.parse(catalogState('schedule'))
+ const paths=scheduledPaths(db.films,k=>state['p:'+k],f=>f.im),saved=catalogSaves()
  const tv=Object.keys(saved).filter(id=>/^t[1-9]\d{0,8}$/.test(id)).sort()
- return JSON.stringify({action:'plan',zone,paths:paths.sort(),tv})
+ return JSON.stringify({action:'plan',...profiles.alerts(saved,profiles.info(state).reminders),zone,paths:paths.sort(),tv})
 }
 
 // Reading a release notice leaves the watched and playback keys untouched.

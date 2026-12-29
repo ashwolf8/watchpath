@@ -1,6 +1,6 @@
 // Each provider returns playable sources on demand. Only full media can update progress.
 const watchPlayer = (() => {
-function nextCountdown(){
+function nextCountdown(controls){
  let timer=null
  function stop(){
   if(timer!==null)clearInterval(timer)
@@ -8,7 +8,7 @@ function nextCountdown(){
  }
  function start(label,button,advance){
   stop()
-  let seconds=10
+  let seconds=controls.seconds()
   const cancel=()=>{stop();button.hidden=true;label.textContent='Autoplay cancelled'}
   button.hidden=false
   button.onclick=cancel
@@ -129,7 +129,8 @@ function formatClock(n){
    if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)d.close()
   }}
   let dispose=()=>{}
-  function show(s){
+  const controls=watchControls(()=>d.close(),Number(deviceStore.getItem('wp:delay')),v=>saveActivity('delay',v))
+  function show(s,automatic=false){
    dispose()
    stage.replaceChildren()
    foot.replaceChildren()
@@ -170,7 +171,7 @@ function formatClock(n){
     retry.textContent='Reload player'
     retry.onclick=()=>show(s)
     retry.hidden=true
-    const countdown=nextCountdown(),cancel=document.createElement('button')
+    const countdown=nextCountdown(controls),cancel=document.createElement('button')
     cancel.textContent='Cancel';cancel.hidden=true
     foot.append(status,retry,cancel)
     const key='wp:resume:'+x.id+':'+(s.episode||0)
@@ -191,6 +192,7 @@ function formatClock(n){
     function receive(e){
      if(e.origin!==origin||!frame.contentWindow||e.source!==frame.contentWindow||e.data?.source!=='bingeapi_player')return
      const {event,info}=e.data
+     controls.event(event,info,()=>show(s,true))
      if(event==='error'){
       status.textContent='Source error. Try another server or reload.'
       retry.hidden=false
@@ -215,6 +217,7 @@ function formatClock(n){
     window.addEventListener('message',receive)
     dispose=()=>{countdown.stop();flush();clearTimeout(timeout);window.removeEventListener('message',receive);frame.remove()}
     stage.append(frame)
+    controls.attach(stage,frame,s.episode>1?()=>show(sources[s.episode-2]):null,!!s.episode,automatic)
     return
    }
    const v=document.createElement('video')
@@ -254,7 +257,7 @@ function formatClock(n){
    stage.append(v);v.src=s.url
   }
   d.onclose=()=>{
-   dispose();d.remove()
+   controls.clear();dispose();d.remove()
    if(source.type==='binge')draw()
    if(source.type==='binge'&&trigger.parentElement){
     const host=trigger.parentElement

@@ -45,7 +45,7 @@ function compact(row:any,kind:string){
 }
 async function info(id:string,lang:string,full=false){
  // Some localized TMDB responses lag the primary record. Keep numeric fields in sync.
- const base=await get(addr(id),'en-US',lang==='ar-SA'&&!full?{append_to_response:'translations'}:full?{append_to_response:'credits,videos',include_video_language:'ar,en,null'}:{})
+ const base=await get(addr(id),'en-US',lang==='ar-SA'&&!full?{append_to_response:'translations'}:full?{append_to_response:'credits,videos,external_ids',include_video_language:'ar,en,null'}:{})
  const meta=basic(base,type(id))
  if(meta.id!==id)throw 404
  if(!full){
@@ -60,7 +60,7 @@ async function info(id:string,lang:string,full=false){
  meta.poster=d.poster_path||meta.poster
  meta.backdrop=d.backdrop_path||meta.backdrop
  const trailers=(d.videos?.results||[]).filter((v:any)=>v.site==='YouTube'&&v.official&&v.type==='Trailer'&&/^[\w-]{11}$/.test(v.key))
- return {...meta,runtime:base.runtime||base.episode_run_time?.[0],genres:d.genres?.map((g:any)=>g.name),
+ return {...meta,im:base.external_ids?.imdb_id||base.imdb_id,runtime:base.runtime||base.episode_run_time?.[0],genres:d.genres?.map((g:any)=>g.name),
   collection:base.belongs_to_collection?.id,
   people:(d.credits?.cast||base.credits?.cast||[]).filter((p:any)=>!p.adult&&p.id&&p.name).slice(0,16)
    .map((p:any)=>({id:p.id,name:p.name,role:p.character?.slice(0,120),photo:p.profile_path})),

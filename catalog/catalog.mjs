@@ -1,10 +1,12 @@
 import {lookupRepair,withRepairs,mergeRows} from './repairs.mjs?v=3270'
 import {seriesId,seriesRow,seriesRows,seriesTitle,titleMatches,confirmAired} from './series.mjs?v=3260'
 import {regions,regionalPage} from './origins.mjs?v=3260'
-import {scheduleView} from './schedule.mjs?v=3250'
-import {makePlayer,playableDate,playableEpisode,episodeQueue,episodePlan} from './playback.mjs?v=3310'
-import {metadata,clearScheduleCache,cardData,hydrate,rating,runtime,picture} from './metadata.mjs?v=3310'
-import {normal,words,bucket,rank,typo,matchesFilters} from './search.mjs?v=3310'
+import {editors} from './personal.mjs?v=3420'
+let panels,personalInfo
+import {scheduleView} from './schedule.mjs?v=3420'
+import {makePlayer,playableDate,playableEpisode,episodeQueue,episodePlan} from './playback.mjs?v=3420'
+import {metadata,clearScheduleCache,cardData,hydrate,rating,runtime,picture} from './metadata.mjs?v=3420'
+import {normal,words,bucket,rank,typo,matchesFilters} from './search.mjs?v=3420'
 const $=s=>document.querySelector(s),dlg=$('#detail'),q=$('#q')
 const app=window.webkit?.messageHandlers?.catalog,frame=parent!==window
 const valid=id=>/^[mt][1-9]\d{0,9}$/.test(id)
@@ -84,15 +86,15 @@ async function showPremiere(event){
 }
 function showSchedule(seq){
  const active=()=>seq===generation&&mode==='schedule'
- $('#summary').textContent='Upcoming episodes from saved shows, anime and followed watch paths.'
- return scheduleView({box:$('#calendar'),store,paths:pathSeries,lang,metadata,json,active,el,btn,picture,
+ $('#summary').textContent='Upcoming movies and episodes from your library and watch paths.'
+ return scheduleView({box:$('#calendar'),panels,change,store,paths:pathSeries,lang,metadata,json,active,el,btn,picture,
   select:showPremiere,refresh:()=>{if(active()){clearScheduleCache();display()}},
   range:calendarRange,setRange:n=>calendarRange=n})
 }
 let refreshTitleButtons
 const playback=makePlayer(data=>{
  send(data)
- if(data.id.startsWith('elapsed-'))return
+ if(data.id==='delay'||data.id.startsWith('elapsed-'))return
  const id=data.id.split('-')[0]
  const b=store[id],mark=JSON.parse(data.value)
  if(!b)return
@@ -160,7 +162,7 @@ function appCandidates(row){
  }
  return [...candidates.values()].slice(0,4)
 }
-function setup({saved,kind,recents:recentTerms,player,autoplay,animeLabels,animeFeed,paths,browse,selected,directory:pathsData}){
+function setup({saved,kind,personal,recents:recentTerms,player,autoplay,countdown,animeLabels,animeFeed,paths,browse,selected,directory:pathsData}){
  recents=Array.isArray(recentTerms)?recentTerms.filter(x=>typeof x==='string'&&x.length<=120).slice(0,8):[]
  setupDirectory(pathsData)
  if(inline){
@@ -178,7 +180,17 @@ function setup({saved,kind,recents:recentTerms,player,autoplay,animeLabels,anime
   return
  }
  pathSeries=Array.isArray(paths)?paths:[]
- playback.setup({saved,player,autoplay});episodeTypes.update(animeLabels);episodeTypes.install(animeFeed)
+ personalInfo=personal||profiles.info({})
+ personalInfo.enabled=!!personal
+ panels=editors({el,btn,send,app,personal:personalInfo})
+ if(kind==='profiles'||kind==='reviews'||personal?.path){
+  direct=true;document.body.classList.add('title-only')
+  if(kind==='profiles')panels.accounts()
+  else if(kind==='reviews')panels.reviews()
+  else panels.review(personal.path.id,personal.path.title,()=>{},personal.path,true)
+  return
+ }
+ playback.setup({saved,player,autoplay,countdown});episodeTypes.update(animeLabels);episodeTypes.install(animeFeed)
  load(saved)
  if(/^trailer:[\w-]{11}$/.test(kind)){
   direct=true
@@ -881,7 +893,7 @@ function open(row,event,scroll=0){
   const current=libraryStatus.of(entry,playback.summary(id))
   const changeTo=(state,list)=>{
    const card=cardData(id,lang)
-   change(id,state?{genreIds:full?.genreIds?.slice(0,6),origin:full?.origin?.slice(0,4),title:seriesTitle(id,card?.title||entry?.title||title,lang).slice(0,500),state,list,listAt:list?Date.now():undefined,watchedAt:state===2?Date.now():undefined,anime:!!anime[id]||entry?.anime===true||(selection?.row[0]===id&&selection.anime===true),poster:card?.poster||entry?.poster||''}:null)
+   change(id,state?{im:full?.im||entry?.im,release:full?.date||entry?.release||card?.date,genreIds:full?.genreIds?.slice(0,6),origin:full?.origin?.slice(0,4),title:seriesTitle(id,card?.title||entry?.title||title,lang).slice(0,500),state,list,listAt:list?Date.now():undefined,watchedAt:state===2?Date.now():undefined,anime:!!anime[id]||entry?.anime===true||(selection?.row[0]===id&&selection.anime===true),poster:card?.poster||entry?.poster||''}:null)
    renderButtons()
   }
   buttons.replaceChildren(btn(entry?'Remove from saved':'+ Save',()=>changeTo(entry?0:1),'primary'),btn(current==='completed'?'✓ Watched':'Mark watched',()=>current==='completed'?changeTo(1,'planned'):changeTo(2,'completed')))
@@ -892,6 +904,11 @@ function open(row,event,scroll=0){
    picker.value=current
    picker.onchange=()=>changeTo(picker.value==='completed'?2:1,picker.value)
    label.append(picker);buttons.append(label)
+  }
+  if(panels&&personalInfo&&personalInfo.enabled){
+   const score=personalInfo.journal[id]?.rating
+   buttons.append(btn(score?'★ '+score+'/10 · Review':'Rate & review',()=>panels.review(id,full?.title||entry?.title||title,renderButtons)))
+   if(entry)buttons.append(panels.mute(id))
   }
   if(entry&&type(id)==='tv')buttons.append(btn('View schedule',()=>{
    document.body.classList.remove('title-only')
@@ -1201,7 +1218,7 @@ async function display(){
  const schedule=mode==='schedule'
  document.querySelector('main').classList.toggle('calendar-open',schedule)
  $('#calendar').hidden=!schedule
- $('h1').textContent=schedule?'Episode schedule':'Full catalog'
+ $('h1').textContent=schedule?'Release schedule':'Full catalog'
  appBrowseControls()
  filterControls()
  if(schedule)return showSchedule(seq)
@@ -1360,6 +1377,11 @@ if(inline){
 if(titleOnly)document.body.classList.add('title-only')
 if(frame||app)send({action:'ready'})
 else location.replace('/?catalog=movie')
-if(!titleOnly)init()
+if(!titleOnly&&!direct)init()
+window.addEventListener('online',()=>{
+ if(document.hidden||dlg.open||direct)return
+ if(!meta&&!titleOnly)init()
+ else if(mode==='schedule'||!$('#retry').hidden)display()
+})
 setInterval(()=>{if(!document.hidden&&!dlg.open&&!direct){if(mode==='schedule')display();else init()}},3600000)
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&(meta||mode==='schedule')&&!dlg.open)display()})

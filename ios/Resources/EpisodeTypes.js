@@ -99,3 +99,72 @@ const episodeTypes=(()=>{
  }
  return {data,update,path,season,install,url,get feed(){return feed}}
 })()
+
+// Shared profile format. The original unprefixed keys always belong to Main.
+const profiles=(()=>{
+ const avatars=['🎬','🍿','🦊','🐼','🌙','🚀','🎧','🐉','🪐','🐈','⚡','🌊']
+ const valid=id=>typeof id==='string'&&/^(main|[a-f0-9]{12})$/.test(id)
+ const title=id=>/^(?:[mt][1-9]\d{0,9}|path-[a-z0-9-]{1,150})$/.test(id)
+ const parse=s=>{try{return JSON.parse(s)||{}}catch{return {}}}
+ const prefix=id=>id==='main'?'':'p:pf:'+id+':'
+ const wire=(id,k)=>k.startsWith('p:avatar:')?k:prefix(id)+k
+ function split(all,id){
+  const current={},rest={},p=prefix(id)
+  for(const [k,v] of Object.entries(all)){
+   if(k.startsWith('p:avatar:'))current[k]=v
+   else if(p?k.startsWith(p):!k.startsWith('p:pf:'))current[k.slice(p.length)]=v
+   else rest[k]=v
+  }
+  return {current,rest}
+ }
+ function pack(data,id){return Object.fromEntries(Object.entries(data).map(([k,v])=>[wire(id,k),v]))}
+ function clean(key,value){
+  if(typeof value!=='string'||value.length>3800)return
+  const v=parse(value)
+  if(key==='p:reminders'){
+   if(![0,15,60,1440].includes(v.lead)||!Array.isArray(v.muted)||v.muted.length>500||v.muted.some(x=>typeof x!=='string'||!/^(?:[mt][1-9]\d{0,8}|tt\d{5,10})$/.test(x)))return
+   const quiet=v.quiet
+   if(quiet&&(!Array.isArray(quiet)||quiet.length!==2||!quiet.every(n=>Number.isInteger(n)&&n>=0&&n<=23)||quiet[0]===quiet[1]))return
+   return {lead:v.lead,quiet:quiet||null,muted:[...new Set(v.muted)]}
+  }
+  if(key.startsWith('p:avatar:')&&valid(key.slice(9))&&typeof v.name==='string'&&v.name.trim()&&v.name.length<=32&&avatars.includes(v.icon))return {name:v.name.trim(),icon:v.icon}
+  if(key.startsWith('p:journal:')&&title(key.slice(10))&&typeof v.title==='string'&&v.title.length<=500&&typeof v.note==='string'&&v.note.length<=1200&&Number.isInteger(v.rating)&&v.rating>=0&&v.rating<=10&&Number.isInteger(v.replays)&&v.replays>=0&&v.replays<=9999)
+   return {title:v.title,note:v.note,rating:v.rating,replays:v.replays,at:Number.isSafeInteger(v.at)?v.at:0,seed:/^[mt]tt\d{5,10}$/.test(v.seed)?v.seed:''}
+ }
+ function info(state,current='main'){
+  const people={main:{name:'Main',icon:avatars[0]}},journal={}
+  for(const [k,v] of Object.entries(state)){
+   if(k.startsWith('p:avatar:')&&clean(k,v))people[k.slice(9)]=clean(k,v)
+   if(k.startsWith('p:journal:')&&clean(k,v))journal[k.slice(10)]=clean(k,v)
+  }
+  const reminders=clean('p:reminders',state['p:reminders'])||{lead:0,quiet:null,muted:[]}
+  return {people,current,journal,reminders}
+ }
+ function alerts(saved,reminders){
+  const cutoff=new Date(Date.now()-172800000).toISOString().slice(0,10)
+  const movies=Object.keys(saved).filter(id=>/^m[1-9]\d{0,8}$/.test(id)&&parse(saved[id]).state===1&&parse(saved[id]).release>=cutoff).sort().slice(0,500)
+  return {...reminders,movies}
+ }
+ // Only library records are portable. No credentials, device IDs or push subscriptions.
+ function portable(data){
+  const result={}
+  for(const [k,v] of Object.entries(data)){
+   if(/^p:catalog:[mt][1-9]\d{0,9}(?:-\d{1,4}-\d{1,5})?$/.test(k)&&typeof v==='string'&&v&&v.length<=3200){
+    const x=parse(v)
+    if(typeof x.title!=='string'||x.title.length>500)continue
+    if(k.includes('-')?typeof x.done!=='boolean'||!Number.isSafeInteger(x.at)||!Number.isInteger(x.seconds)||x.seconds<0||x.seconds>=86400:![1,2].includes(x.state))continue
+    if(x.poster&&!/^\/[\w.-]+$/.test(x.poster))delete x.poster
+    if(!Array.isArray(x.genreIds)||!x.genreIds.every(Number.isInteger))delete x.genreIds
+    if(!Array.isArray(x.origin)||!x.origin.every(c=>typeof c==='string'&&/^[A-Z]{2}$/.test(c)))delete x.origin
+    if(k.startsWith('p:catalog:t')&&k.endsWith('-0')&&(!Array.isArray(x.ranges)||x.ranges.some(pair=>!Array.isArray(pair)||pair.length!==2||!pair.every(n=>Number.isInteger(n)&&n>0&&n<100000))))continue
+    if(typeof x.im!=='string'||!/^tt\d{5,10}$/.test(x.im))delete x.im
+    result[k]=JSON.stringify(x)
+   }else if(k.startsWith('p:journal:')&&clean(k,v))result[k]=JSON.stringify(clean(k,v))
+   else if(/^(?:w:[a-z0-9-]+|e:[a-z0-9-]+:\d+|s:[a-z0-9-]+:[a-z0-9-]+)$/.test(k)&&k.length<210&&v===true)result[k]=true
+   else if(/^r:[a-z0-9-]{1,150}$/.test(k)&&[1,2,3,4,5].includes(v))result[k]=v
+   else if(/^p:(?:(?:played|length|resume):[a-z0-9-]{1,150}:\d+|(?:activity|follow|last):[a-z0-9-]{1,150}|time:\d{4}-\d\d-\d\d:[a-z0-9-]{1,155})$/.test(k)&&Number.isSafeInteger(v)&&v>=0&&v<(/played|activity/.test(k)?8640000000000000:86401))result[k]=v
+  }
+  return result
+ }
+ return {valid,pack,split,wire,avatars,clean,info,alerts,portable}
+})()

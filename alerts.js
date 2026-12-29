@@ -11,7 +11,7 @@ const episodeAlerts=(()=>{
   const saved=JSON.parse(deviceStore.getItem('wp:catalog')||'{}')
   const tv=Object.keys(saved).filter(k=>/^t[1-9]\d{0,8}$/.test(k)&&saved[k]).sort()
   const paths=scheduledPaths(items,k=>deviceStore.getItem('wp:'+k),f=>f.im||guide[f.id]?.im?.[0]).sort()
-  return {tv,paths,zone:Intl.DateTimeFormat().resolvedOptions().timeZone||'UTC'}
+  return {...profiles.alerts(saved,profiles.info(personalData()).reminders),tv,paths,zone:Intl.DateTimeFormat().resolvedOptions().timeZone||'UTC'}
  }
  function state(){
   if(!supported)return 'unavailable'
@@ -24,7 +24,7 @@ const episodeAlerts=(()=>{
   d.id='wp-alert-settings'
   d.setAttribute('aria-labelledby','wp-alert-title')
   d.innerHTML='<div class="wp-bell-title"><h2 id="wp-alert-title">Episode alerts</h2><button type="button" class="plain wp-bell-close" aria-label="Close episode alerts">×</button></div>'+
-   '<p class="wp-bell-help"></p><small class="wp-bell-privacy">WatchPath uses your series IDs, time zone and browser push subscription to send alerts.</small>'+
+   '<p class="wp-bell-help"></p><small class="wp-bell-privacy">WatchPath uses saved release IDs, reminder settings, time zone and browser push subscription to send alerts.</small>'+
    '<p class="wp-bell-status" role="status"></p><button type="button" class="wp-bell-action"></button>'
   d.querySelector('.wp-bell-close').onclick=()=>d.close()
   d.querySelector('.wp-bell-action').onclick=toggle
@@ -40,7 +40,7 @@ const episodeAlerts=(()=>{
   const ios=/iP(hone|ad|od)/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1)
   const unsupported=ios?'Add WatchPath to your Home Screen in Safari, then open it there to enable alerts.':'This browser does not support push notifications.'
   const help=mode==='unavailable'?unsupported:mode==='blocked'?'Notifications are blocked. Open the site settings for WatchPath, allow notifications, then return here.':
-   'Get notified when episodes from saved shows and watch paths premiere. If only a date is known, we’ll remind you at 9 AM local time.'
+   'Get notified about saved movie releases, episodes and watch paths. If only a date is known, we’ll remind you at 9 AM local time.'
   d.querySelector('.wp-bell-help').textContent=help
   const canEnable=mode==='off'
   d.querySelector('.wp-bell-privacy').hidden=!canEnable
