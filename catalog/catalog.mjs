@@ -425,7 +425,7 @@ function open(row,event){
  }
  renderButtons()
  const links=el('div',null,'buttons')
- links.append(link('TMDB details ↗','https://www.themoviedb.org/'+addr),link('Open on Afterframe ↗','https://www.afterframe.my/title/'+addr))
+ links.append(link('TMDB details ↗','https://www.themoviedb.org/'+addr))
  const related=el('div')
  article.append(box,buttons,status,related,extra)
  if(selection||directory)relatedPaths(row,related)
