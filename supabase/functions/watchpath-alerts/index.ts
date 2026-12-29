@@ -1,3 +1,5 @@
+import {pathIds} from './path-ids.mjs'
+import {recentIds,recentSeries,releasedRows} from './recent.mjs'
 import webpush from 'npm:web-push@3.6.7'
 import {createECDH,randomBytes} from 'node:crypto'
 import {library,notices,subscription} from './plan.mjs'
@@ -45,7 +47,7 @@ const cache=new Map<string,any>()
 async function get(key:string){
  const hit=cache.get(key)
  if(hit?.until>Date.now())return hit.data
- const r=await fetch(key==='feed'?origin+'/catalog/premieres.json':metadata+key,{
+ const r=await fetch(key==='feed'?origin+'/catalog/premieres.json':key==='recent'?origin+'/catalog/recent.json':metadata+key,{
   headers:key==='feed'?{}:{apikey},redirect:'error',signal:AbortSignal.timeout(10000)})
  if(!r.ok){await r.body?.cancel();throw Error('schedule '+r.status)}
  const data=await r.json()
@@ -53,6 +55,43 @@ async function get(key:string){
  if(key!=='feed'&&data.episodes)data.episodes=data.episodes.map((r:any)=>r.slice(0,3))
  cache.set(key,{until:Date.now()+20*minute,data})
  return data
+}
+async function inbox(lib:any){
+ const now=Date.now()
+ const [feed,index]=await Promise.all([
+  get('feed').catch(()=>null),
+  get('recent').catch(()=>null)
+ ])
+ const series:any[]=[],queue:string[]=[]
+ const active=new Set<string>()
+ for(const [k,, , ,date,at] of feed?.rows||[]){
+  const im=feed.shows[k]?.im
+  if(im&&pathIds[im]&&(!at||at<=now)&&date>=new Date(now-2*day).toISOString().slice(0,10))active.add(pathIds[im])
+ }
+ const goodIndex=index?.checked>now-36*hour
+ for(const id of recentIds(lib)){
+  const cached=goodIndex?index.shows?.[id]:undefined
+  if(cached===undefined||active.has(id)||lib.tv.includes(id))queue.push(id)
+  else if(cached)series.push(cached)
+ }
+ let partial=!feed
+ async function worker(){
+  while(queue.length){
+   if(Date.now()-now>34000){partial=true;return}
+   const id=queue.shift()!
+   try{
+    const row=await recentSeries(id,get,now)
+    if(row.partial)partial=true
+    series.push(row)
+   }catch{
+    if(index?.shows?.[id])series.push(index.shows[id])
+    partial=true
+   }
+   await new Promise(r=>setTimeout(r,180))
+  }
+ }
+ await Promise.all([worker(),worker(),worker()])
+ return {items:releasedRows(series,feed,now),partial}
 }
 async function plan(lib:any,after:number){
  let partial=false
@@ -143,6 +182,7 @@ Deno.serve(async req=>{
   const text=await req.text()
   if(text.length>24000)return reply({},413)
   const input=JSON.parse(text)
+  if(input.action==='inbox')return reply(await inbox(library(input)))
   if(input.action==='plan'){
    const lib=library(input)
    const result=await plan(lib,now)

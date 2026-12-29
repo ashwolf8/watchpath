@@ -48,3 +48,4 @@ try{
   writeFileSync(scheduleFile,cached)
  }catch{writeFileSync(scheduleFile,JSON.stringify({checked:0,shows:{},rows:[]}))}
 }
+execFileSync(process.execPath,['scripts/recent.mjs'],{stdio:'inherit'})

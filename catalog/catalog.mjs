@@ -76,6 +76,12 @@ function setup({saved,kind,player,autoplay,animeLabels,paths}){
  pathSeries=Array.isArray(paths)?paths:[]
  playback.setup({saved,player,autoplay});episodeTypes.update(animeLabels)
  load(saved)
+ const episode=/^episode:(t[1-9]\d{0,8}):(\d{1,4}):(\d{1,5})$/.exec(kind)
+ if(episode){
+  mode='tv';direct=true
+  open([episode[1],'Episode details'],{s:+episode[2],n:+episode[3],released:true})
+  return
+ }
  const handoff=/^(movie|tv):(tt[0-9]{5,10})$/.exec(kind)
  if(handoff){mode=handoff[1];directOpen(handoff[1],handoff[2]);return}
  if(Object.hasOwn(modes,kind))mode=kind
@@ -325,7 +331,7 @@ function open(row,event){
       }
      })
     }
-    extra.prepend(el('p','Schedule · S'+event.s+' E'+event.n+' · '+(event.name||event.title)+' · '+event.day,'cal-banner'))
+    extra.prepend(el('p',event.released?'New episode · S'+event.s+' E'+event.n:'Schedule · S'+event.s+' E'+event.n+' · '+(event.name||event.title)+' · '+event.day,'cal-banner'))
    }
    const play=mediaAction(row,item)
    if(play)buttons.prepend(play)

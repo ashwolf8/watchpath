@@ -218,8 +218,10 @@ function reveal(k){if(expanded.has(k))expanded.delete(k);else expanded.add(k)}
 function render(){
  y=10;actions=[null];elements=[]
  const g=target(),plan=rows(),left=plan.filter(f=>!watched(f)&&!skipped(f))
- label('WatchPath',16,y,148,43,23)
- button(online&&dirty()?'Saving…':syncLabel,165,y,113,42,()=> 'connect','link',13)
+ label('WatchPath',16,y,120,44,21)
+ button(online&&dirty()?'Saving…':syncLabel,137,y,79,44,()=> 'connect','link',13)
+ const unread=unreadEpisodes().length
+ button(unread+' unread notifications',224,y,44,44,openInbox,unread?'alertBellOn':'alertBellOff',20)
  button('Settings',282,y,77,42,()=>{settingsFrom=screen;return go('Settings')},'panel',12);y+=55
  if(['Home','Watchlist','Progress'].includes(screen)){
  line('‹  My Library',()=>go('Library'),'link')
@@ -228,7 +230,7 @@ function render(){
  button('Info',305,y,54,54,()=>show(F[g.id]));y+=63
  segment(['Essentials','Recommended','Completionist'],['minimum','recommended','completionist'],path(),v=>{set('p:path',v);delete filters.priority})
  }
- if(['Library','Explore','Stats','Collection'].includes(screen)){libraryUI()}else if(screen==='Home'){
+ if(screen==='Inbox'){inboxUI()}else if(['Library','Explore','Stats','Collection'].includes(screen)){libraryUI()}else if(screen==='Home'){
  const f=left[0]
  if(f){
  image(f,16,y,343,185,()=>show(f));y+=194
@@ -291,10 +293,10 @@ function render(){
  line('Reset all progress',()=>{confirmation=()=>{for(const k of Object.keys(state))if(/^[wes]:/.test(k)&&state[k])set(k,false)};return 'confirm'})
  }
  }
- return [elements,y+24,screen,['Library','Explore','Stats','Collection'].includes(screen)||screen==='Details'&&['Library','Explore','Stats','Collection'].includes(previous)||screen==='Settings'&&['Library','Explore','Stats','Collection'].includes(settingsFrom)]
+ return [elements,y+24,screen,screen==='Inbox'||['Library','Explore','Stats','Collection'].includes(screen)||screen==='Details'&&['Library','Explore','Stats','Collection'].includes(previous)||screen==='Settings'&&['Library','Explore','Stats','Collection'].includes(settingsFrom)]
 }
 function confirmAction(){if(confirmation)confirmation();confirmation=null}
-function tab(i){if(['Library','Explore','Stats','Collection'].includes(screen)||screen==='Details'&&['Library','Explore','Stats','Collection'].includes(previous)||screen==='Settings'&&['Library','Explore','Stats','Collection'].includes(settingsFrom))return go(['Library','Explore','Stats'][i]);if(filters.status==='skipped'&&i!==1)delete filters.status;return go(['Home','Watchlist','Progress'][i])}
+function tab(i){if(screen==='Inbox'||['Library','Explore','Stats','Collection'].includes(screen)||screen==='Details'&&['Library','Explore','Stats','Collection'].includes(previous)||screen==='Settings'&&['Library','Explore','Stats','Collection'].includes(settingsFrom))return go(['Library','Explore','Stats'][i]);if(filters.status==='skipped'&&i!==1)delete filters.status;return go(['Home','Watchlist','Progress'][i])}
 
 function playbackInfo(sec,length,minutes,count){
  if(!(sec>0&&sec<86400))return null
@@ -379,10 +381,7 @@ function libraryUI(){
    label('MARVEL   ·   YOUR WATCH PATH',16,y,343,24,12,'green');y+=26
    label(F[target().id].title,16,y,343,55,21);y+=58;pathButton()
   }
-  label('My Library',16,y,286,46,21)
-  const bell=alertText.includes('Check Settings')?'alertBellBlocked':alertText.startsWith('On')?'alertBellOn':'alertBellOff'
-  button('Episode alerts · '+alertText,313,y,46,46,()=> 'alerts',bell,21)
-  y+=58
+  head('My Library')
   line('Browse full catalog   ›',()=> 'catalog','lime')
   line('Episode schedule   ›',()=> 'catalog:schedule','panel')
   line('Saved catalog titles   ›',()=> 'catalog-saved','link')
@@ -436,4 +435,54 @@ function alertLibrary(zone){
  const {paths,saved}=JSON.parse(catalogState('schedule'))
  const tv=Object.keys(saved).filter(id=>/^t[1-9]\d{0,8}$/.test(id)).sort()
  return JSON.stringify({action:'plan',zone,paths:paths.sort(),tv})
+}
+
+// Reading a release notice leaves the watched and playback keys untouched.
+let inboxItems=[],inboxMessage='Checking for new episodes…',inboxFrom='Library'
+function openInbox(){
+ if(screen!=='Inbox')inboxFrom=screen
+ screen='Inbox'
+ return 'inbox'
+}
+function inboxRequest(){
+ const {tv,paths}=JSON.parse(alertLibrary('UTC'))
+ return JSON.stringify({action:'inbox',tv,paths,zone:'UTC'})
+}
+function updateInbox(json,reset){
+ if(reset)inboxItems=[]
+ if(!json){inboxMessage='Checking for new episodes…';return}
+ try{
+  const result=JSON.parse(json)
+  if(!Array.isArray(result.items))throw Error()
+  inboxItems=result.items.filter(v=>/^t[1-9]\d{0,8}$/.test(v.id)&&v.key===v.id+'-'+v.s+'-'+v.n&&
+   Number.isInteger(v.s)&&v.s>0&&Number.isInteger(v.n)&&v.n>0&&typeof v.title==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v.day))
+  inboxMessage=result.partial?'Some listings could not refresh.':''
+ }catch{inboxMessage='Unable to refresh. Check your connection.'}
+}
+function unreadEpisodes(){return inboxItems.filter(v=>!state['p:notice:'+v.key])}
+function inboxUI(){
+ button('‹  Back',16,y,73,42,()=>go(inboxFrom),'link')
+ button('Alert settings',114,y,139,42,()=> 'alerts','link')
+ button('Refresh',265,y,94,42,()=> 'inboxRefresh','panel')
+ y+=52
+ head('New episodes')
+ const count=unreadEpisodes().length
+ label(count+' unread  ·  Last 30 days',16,y,191,44,14,'mut')
+ if(count)button('Mark all as read',207,y,152,44,()=>{for(const v of unreadEpisodes())set('p:notice:'+v.key,true)},'link',14)
+ y+=48
+ if(inboxMessage)para(inboxMessage)
+ if(!inboxItems.length&&!inboxMessage)para('You’re all caught up. New episodes from saved shows, anime and followed paths will appear here.')
+ let previous=''
+ for(const v of inboxItems){
+  const when=v.time?new Date(v.time):new Date(v.day+'T12:00:00')
+  const date=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][when.getMonth()]+' '+when.getDate()+', '+when.getFullYear()
+  if(previous!==date){label(date,16,y,343,35,14,'mut');y+=37;previous=date}
+  const read=state['p:notice:'+v.key]
+  const text=v.title+'\nS'+v.s+' E'+v.n+(v.name?'  ·  '+v.name:'')
+  button(text,16,y,343,76,()=>{
+   set('p:notice:'+v.key,true)
+   return 'episode:'+v.id+':'+v.s+':'+v.n
+  },read?'noticeRead':'noticeNew',15)
+  y+=85
+ }
 }

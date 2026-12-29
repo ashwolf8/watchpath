@@ -107,7 +107,7 @@ static NSString *readFile(NSString *n,NSString *type){
  [self loadCatalog];
 }
 - (void)loadCatalog {
- [self.web loadRequest:[NSURLRequest requestWithURL:[NSURL URLWithString:@"https://getwatchpath.com/catalog/?v=380"] cachePolicy:NSURLRequestReloadIgnoringLocalCacheData timeoutInterval:25]];
+ [self.web loadRequest:[NSURLRequest requestWithURL:[NSURL URLWithString:@"https://getwatchpath.com/catalog/?v=3100"] cachePolicy:NSURLRequestReloadIgnoringLocalCacheData timeoutInterval:25]];
 }
 - (void)closeCatalog {
  [self.web.configuration.userContentController removeScriptMessageHandlerForName:@"catalog"];
@@ -157,7 +157,9 @@ static NSString *readFile(NSString *n,NSString *type){
  BOOL launched,failed,checkingCatalog;
  NSTimeInterval lastCheck,lastAlertCheck;
  NSString *alertOwner,*alertSnapshot;
- NSInteger alertEpoch;
+ NSInteger alertEpoch,inboxEpoch;
+ NSString *inboxLibrary;
+ NSTimeInterval lastInbox;
  UILabel *message;
  UIButton *start;
  NSString *stage;
@@ -236,6 +238,7 @@ static NSString *readFile(NSString *n,NSString *type){
 }
 - (void)refreshCatalog {
  if(!launched || checkingCatalog)return;
+ if(NSDate.date.timeIntervalSince1970-lastInbox>=300)[self fetchInbox:NO];
  if(alertOwner&&NSDate.date.timeIntervalSince1970-lastAlertCheck>=3600)[self updateEpisodeAlerts];
  NSTimeInterval now=NSDate.date.timeIntervalSince1970;
  if(lastCheck>0 && now>=lastCheck && now-lastCheck<3600)return;
@@ -285,6 +288,25 @@ static NSString *readFile(NSString *n,NSString *type){
 }
 - (UIButton*)button:(NSString*)title style:(NSString*)style size:(double)size tag:(NSInteger)tag {
  UIButton *b=[UIButton buttonWithType:0];b.tag=tag;
+ if([style hasPrefix:@"notice"]){
+  BOOL unread=[style isEqualToString:@"noticeNew"];
+  b.backgroundColor=rgb(unread?0x1c2420:0x181c23);
+  b.layer.cornerRadius=14;
+  b.contentHorizontalAlignment=UIControlContentHorizontalAlignmentLeft;
+  b.contentEdgeInsets=UIEdgeInsetsMake(7,27,7,13);
+  b.titleLabel.numberOfLines=3;
+  b.titleLabel.font=[UIFont systemFontOfSize:size weight:UIFontWeightSemibold];
+  b.titleLabel.lineBreakMode=NSLineBreakByTruncatingTail;
+  [b setTitle:title forState:UIControlStateNormal];
+  [b setTitleColor:rgb(unread?0xffffff:0xaeb7c6) forState:UIControlStateNormal];
+  b.accessibilityValue=unread?@"Unread":@"Read";
+  if(unread){
+   UIView *dot=[[UIView alloc] initWithFrame:box(11,15,8,8)];
+   dot.userInteractionEnabled=NO;dot.layer.cornerRadius=4;dot.backgroundColor=rgb(0xc1fa65);[b addSubview:dot];
+  }
+  [b addTarget:self action:@selector(press:) forControlEvents:UIControlEventTouchUpInside];
+  return b;
+ }
  if([style hasPrefix:@"alertBell"]){
   BOOL enabled=[style isEqualToString:@"alertBellOn"];
   BOOL blocked=[style isEqualToString:@"alertBellBlocked"];
@@ -294,9 +316,9 @@ static NSString *readFile(NSString *n,NSString *type){
   b.tintColor=rgb(enabled?0xc1fa65:0xd8dce5);
   b.backgroundColor=rgb(enabled?0x202c19:0x191d25);
   b.layer.borderWidth=1;b.layer.borderColor=rgb(enabled?0x54693d:0x353b47).CGColor;
-  b.accessibilityLabel=@"Episode alerts";
-  b.accessibilityValue=[title stringByReplacingOccurrencesOfString:@"Episode alerts · " withString:@""];
-  b.accessibilityHint=@"Opens notification settings";
+  b.accessibilityLabel=@"New episodes";
+  b.accessibilityValue=title;
+  b.accessibilityHint=@"Opens the notification inbox";
   [b addTarget:self action:@selector(press:) forControlEvents:UIControlEventTouchUpInside];
   return b;
  }
@@ -338,6 +360,17 @@ static NSString *readFile(NSString *n,NSString *type){
    v=[UIView new];v.backgroundColor=rgb([style isEqualToString:@"lime"]?0xc1fa65:0x2b2e36);v.layer.cornerRadius=3;
   }else v=[self button:s style:style size:size tag:tag];
   v.frame=frame;if([style hasPrefix:@"alertBell"])v.layer.cornerRadius=frame.size.height/2;[content addSubview:v];
+  if([style hasPrefix:@"alertBell"]&&[s integerValue]>0){
+   NSInteger n=[s integerValue];
+   CGFloat w=n>99?30:n>9?23:19;
+   UILabel *badge=[[UILabel alloc] initWithFrame:box(frame.size.width-w+5,-3,w,19)];
+   badge.text=n>99?@"99+":[NSString stringWithFormat:@"%ld",(long)n];
+   badge.font=[UIFont boldSystemFontOfSize:11];badge.textAlignment=NSTextAlignmentCenter;
+   badge.backgroundColor=rgb(0xc1fa65);badge.textColor=rgb(0x0c100b);
+   badge.layer.cornerRadius=9.5;badge.clipsToBounds=YES;
+   badge.layer.borderWidth=1.5;badge.layer.borderColor=rgb(0x090b10).CGColor;
+   badge.isAccessibilityElement=NO;[v addSubview:badge];
+  }
   if(tag&&[kind isEqualToString:@"image"]){
    UIButton *hit=[UIButton buttonWithType:0];hit.tag=tag;hit.frame=frame;
    [hit addTarget:self action:@selector(press:) forControlEvents:64];[content addSubview:hit];
@@ -513,15 +546,44 @@ static NSString *readFile(NSString *n,NSString *type){
   }] resume];
  }];
 }
+- (void)fetchInbox:(BOOL)force {
+ if(!launched)return;
+ NSString *body=[[self run:@"inboxRequest"] toString];
+ NSString *identity=[NSString stringWithFormat:@"%@|%@",[[self run:@"accountOwner"] toString],body];
+ BOOL reset=![identity isEqualToString:inboxLibrary];
+ NSTimeInterval now=NSDate.date.timeIntervalSince1970;
+ if(!force&&!reset&&now>=lastInbox&&now-lastInbox<300)return;
+ lastInbox=now;inboxLibrary=identity;
+ NSInteger epoch=++inboxEpoch;
+ [js[@"updateInbox"] callWithArguments:@[@"",@(reset)]];
+ NSMutableURLRequest *request=[NSMutableURLRequest requestWithURL:[NSURL URLWithString:@"https://apyhjqyeltqkddwlwyfg.supabase.co/functions/v1/watchpath-alerts"]];
+ request.HTTPMethod=@"POST";request.timeoutInterval=55;
+ request.HTTPBody=[body dataUsingEncoding:NSUTF8StringEncoding];
+ [request setValue:@"application/json" forHTTPHeaderField:@"Content-Type"];
+ [request setValue:@"sb_publishable_S2f52nRIijmElyHEtIivNg_rPWYcDXR" forHTTPHeaderField:@"apikey"];
+ __weak WatchPathController *weakSelf=self;
+ [[[NSURLSession sharedSession] dataTaskWithRequest:request completionHandler:^(NSData *data,NSURLResponse *response,NSError *error){
+  NSString *json=nil;
+  if(!error&&data.length&&data.length<=3000000&&[response.URL isEqual:request.URL]&&[(NSHTTPURLResponse *)response statusCode]==200)
+   json=[[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding];
+  dispatch_async(dispatch_get_main_queue(),^{
+   WatchPathController *c=weakSelf;
+   if(!c||epoch!=c->inboxEpoch)return;
+   [c->js[@"updateInbox"] callWithArguments:@[json?:@"error",@NO]];
+   if(!json)c->lastInbox=NSDate.date.timeIntervalSince1970-240;
+   [c draw:0];
+  });
+ }] resume];
+}
 - (void)episodeTap {
  if(!launched||self.presentedViewController)return;
  if(![NSUserDefaults.standardUserDefaults boolForKey:@"wp.episodeTap"])return;
  [NSUserDefaults.standardUserDefaults removeObjectForKey:@"wp.episodeTap"];
- [self openCatalogKind:@"schedule"];
+ [self run:@"openInbox"];[self fetchInbox:YES];[self draw:1];
 }
 - (void)receivedEpisodeTap:(NSNotification *)note {[self episodeTap];}
 - (void)refresh:(BOOL)top {
- [self persist];[self updateEpisodeAlerts];[self draw:top];if([[self run:@"dirty"] toBool])[self sync];
+ [self persist];[self fetchInbox:NO];[self updateEpisodeAlerts];[self draw:top];if([[self run:@"dirty"] toBool])[self sync];
 }
 - (void)press:(UIButton*)b {
  NSInteger t=b.tag;
@@ -530,6 +592,8 @@ static NSString *readFile(NSString *n,NSString *type){
  if(t==-4){[self stopAuth];return;}
  if(t<0){[js[@"tab"] callWithArguments:@[@(-1-t)]];[self draw:1];return;}
  NSString *a=[[js[@"act"] callWithArguments:@[@(t)]] toString];
+ if([a isEqualToString:@"inbox"]||[a isEqualToString:@"inboxRefresh"]){[self fetchInbox:[a isEqualToString:@"inboxRefresh"]];[self draw:1];return;}
+ if([a hasPrefix:@"episode:"]){[self refresh:0];[self openCatalogKind:a];return;}
  if([a isEqualToString:@"alerts"]){[self showEpisodeSettings];return;}
  if([a isEqualToString:@"catalog"]||[a isEqualToString:@"catalog-saved"]||[a hasPrefix:@"catalog:"]){
   NSString *kind=[a hasPrefix:@"catalog:"]?[a substringFromIndex:8]:([a isEqualToString:@"catalog"]?@"movie":@"saved");
@@ -727,7 +791,7 @@ static NSString *readFile(NSString *n,NSString *type){
   if(![[self run:@"connected"] toBool]){[self failSync:@"Invalid progress data"];return;}
   [self persist];
   BOOL pending=[[self run:@"dirty"] toBool];
-  if(changed||self->initialPull)[self updateEpisodeAlerts];
+  if(changed||self->initialPull){[self fetchInbox:NO];[self updateEpisodeAlerts];}
   if(self->initialPull)[self signInVisible:0];
   if(changed||![payload isEqualToString:@"{}"]||self->initialPull)[self draw:0];
   self->initialPull=0;
