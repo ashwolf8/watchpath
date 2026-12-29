@@ -18,10 +18,6 @@ const episodeAlerts=(()=>{
   if(Notification.permission==='denied')return 'blocked'
   return active()&&Notification.permission==='granted'?'on':'off'
  }
- function render(){
-  const mode=state(),name='Episode alerts · '+mode
-  return '<button type="button" class="wp-bell" data-alert="'+mode+'" aria-label="'+name+'" title="'+name+'" aria-haspopup="dialog" onclick="episodeAlerts.open()">'+wpIcon(mode==='blocked'?'bellMuted':'bell')+'</button>'
- }
  function open(){
   if(document.getElementById('wp-alert-settings'))return
   const d=document.createElement('dialog')
@@ -32,18 +28,13 @@ const episodeAlerts=(()=>{
    '<p class="wp-bell-status" role="status"></p><button type="button" class="wp-bell-action"></button>'
   d.querySelector('.wp-bell-close').onclick=()=>d.close()
   d.querySelector('.wp-bell-action').onclick=toggle
-  d.onclose=()=>{d.remove();document.querySelector('.wp-bell')?.focus()}
+  d.onclose=()=>{d.remove();document.querySelector('.wp-manage')?.focus()}
   document.body.append(d)
   paint()
   d.showModal()
  }
  function paint(){
-  const mode=state(),current=document.querySelector('.wp-bell')
-  if(current&&current.dataset.alert!==mode){
-   const focused=current===document.activeElement
-   current.outerHTML=render()
-   if(focused)document.querySelector('.wp-bell')?.focus()
-  }
+  const mode=state()
   const d=document.getElementById('wp-alert-settings')
   if(!d)return
   const ios=/iP(hone|ad|od)/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1)
@@ -60,7 +51,7 @@ const episodeAlerts=(()=>{
   d.querySelector('.wp-bell-status').textContent=mode==='blocked'||mode==='unavailable'?'':note||(mode==='on'?'Alerts are on for this browser.':'')
  }
  async function request(body){
-  const r=await fetch(endpoint,{method:body?'POST':'GET',headers:{apikey,...(body?{'Content-Type':'application/json'}:{})},body:body?JSON.stringify(body):undefined,credentials:'omit',redirect:'error',signal:AbortSignal.timeout(16000),keepalive:!!body})
+  const r=await fetch(endpoint,{method:body?'POST':'GET',headers:{apikey,...(body?{'Content-Type':'application/json'}:{})},body:body?JSON.stringify(body):undefined,credentials:'omit',redirect:'error',signal:AbortSignal.timeout(body?.action==='inbox'?54000:16000),keepalive:!!body})
   if(!r.ok)throw Error('server')
   return r.json()
  }
@@ -144,5 +135,5 @@ const episodeAlerts=(()=>{
   setInterval(()=>{if(!document.hidden)sync()},60000)
   queueMicrotask(sync)
  }
- return {render,open,toggle,sync,stop}
+ return {library,request,open,toggle,sync,stop}
 })()

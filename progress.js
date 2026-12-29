@@ -59,6 +59,7 @@ function restorePlayback(records){
   }
  }
  if(updatedCatalog)deviceStore.setItem('wp:catalog',JSON.stringify(favorites))
+ if(typeof episodeInbox!=='undefined')episodeInbox.restore(records)
  if((updatedCatalog||changed)&&typeof episodeAlerts!=='undefined')episodeAlerts.sync()
  if(changed){
   window.dispatchEvent(new Event('wp-position'))

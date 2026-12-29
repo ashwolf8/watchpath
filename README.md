@@ -104,10 +104,16 @@ The daily Pages build prepares catalog/premieres.json from the [TVmaze full sche
 
 ## Episode alerts in WatchPath 3.9
 
-The bell beside My Library opens Episode alerts. The outline means off, a filled green bell means on and a crossed-out bell means permission is blocked. Choose Enable alerts for browser push or local iPhone reminders. iPhone web users can add the site to their Home Screen first. Scheduled times refer to the listed broadcast. For a date without a published time, the reminder says scheduled today at 9 AM in the device time zone. Episodes of one show released together are grouped.
+Choose Alert settings inside the notification inbox to manage push notifications. They remain off by default on each device. On iPhone, web users can add WatchPath to the Home Screen first. Date-only reminders arrive at 9 AM local time. Episodes of one show released together are grouped.
 
 The iPhone app requests up to 60 upcoming notifications over 60 days using only series IDs and a time zone. It refreshes when the library changes and periodically while active. iOS delivers queued local alerts while the app is closed. Reopen it regularly to pick up new dates. Turning off alerts or switching accounts removes pending requests.
 
 The website uses a push-only service worker. On opt-in, the backend stores the push subscription, time zone, series identifiers and a short delivery history in service-only tables. Subscription updates use an installation secret kept on the browser. Library changes sync from each browser while WatchPath is open. The backend rechecks dates every six hours, checks due alerts every five minutes, removes expired push subscriptions and expires registrations after 90 inactive days. Delivery timing depends on the device, network, browser and notification settings.
 
 Deployment uses supabase/alerts.sql and the watchpath-alerts Edge Function. Keep the platform JWT check off for this function because it validates the project publishable key and single-use scheduler codes internally. Never publish private VAPID material or the service role key. The Web Push subject, browser origin, scheduled endpoint and project identifier must match the deployment. Preserve the private key when deploying updates.
+
+## Notification inbox in WatchPath 3.10
+
+The bell beside Account or Sign in opens New episodes. The badge counts unread episodes from saved series and followed paths over the last 30 days. Selecting a row opens the matching episode and marks the notification read. Mark all as read applies to the current list. Reading does not change watch progress. Read flags use p:notice: followed by the TMDB series, season and episode numbers. Guest flags stay local and account flags sync. Push permission is optional.
+
+The daily Pages build prepares catalog/recent.json for the watch-path series in supabase/functions/watchpath-alerts/path-ids.mjs. The inbox action accepts series IDs, never account credentials, and supplements that index with live lookups through the metadata service. TVmaze times take precedence for matching episodes. Date-only listings use the last aired episode reported by TMDB. Review the path mapping when adding new shows. One Piece Heroines currently lacks a confirmed series match.

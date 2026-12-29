@@ -87,7 +87,7 @@ function setPathOrder(order){
 function followGroup(key,n){
  const k='follow:'+key
  deviceStore.setItem('wp:'+k,String(n))
- episodeAlerts.sync()
+ episodeAlerts.sync();episodeInbox.refresh()
  if(accountId){
   clock=Math.max(clock+1,Date.now())
   outbox['p:'+k]=[clock,crypto.randomUUID(),n]
@@ -176,8 +176,8 @@ function wpPath(g){
 function wpRecent(list){
  return list.length?`<div class="wp-recent">${list.map(f=>`<button onclick="resumeFromHome('${f.id}')"><span class="wp-thumb">${wpPoster(f.id)}${posterMeter(f)}</span><span><b>${wpTitle(f)}</b><small>${viewing(f)?.text||'Resume'}</small></span>${icon('next')}</button>`).join('')}</div>`:''
 }
-function wpHeading(name,to,label,bell=false){
- return `<div class="wp-heading">${bell?'<div class="wp-library-title"><h2>'+name+'</h2>'+episodeAlerts.render()+'</div>':'<h2>'+name+'</h2>'}${to?`<button class="plain" onclick="hub('${to}')">${label} ${wpIcon('arrow')}</button>`:''}</div>`
+function wpHeading(name,to,label){
+ return `<div class="wp-heading"><h2>${name}</h2>${to?`<button class="plain" onclick="hub('${to}')">${label} ${wpIcon('arrow')}</button>`:''}</div>`
 }
 function showHub(){
  const active=section!=='planner',nav=document.querySelector('nav')
@@ -200,7 +200,7 @@ function showHub(){
  else if(section==='stats'){
   html='<button class="plain wp-back" onclick="hub(\'saved\')">← My Library</button>'+wpHeading('My Progress')+`<div class="wp-stats">${[[finished,'Titles watched'],[recent.length,'In progress'],[mine.length,'Saved paths']].map(([n,l])=>'<div><b>'+n+'</b>'+l+'</div>').join('')}</div>`+wpHeading('Watch history')+recentPlays()+(mine.length?wpHeading('By collection')+wpShelves(mine):'')
  }else if(section==='saved'){
-  html=wpHeading('My Library','stats','My Progress',true)+catalogEntry('schedule')+catalogEntry('saved')+(recent.length?wpHeading('Continue Watching')+wpRecent(recent):'')+wpHeading('Saved paths','explore','Browse all')+(mine.length?wpShelves(mine):'<p class="mut">Use + on a watch path to save it here.</p>')+releases
+  html=wpHeading('My Library','stats','My Progress')+catalogEntry('schedule')+catalogEntry('saved')+(recent.length?wpHeading('Continue Watching')+wpRecent(recent):'')+wpHeading('Saved paths','explore','Browse all')+(mine.length?wpShelves(mine):'<p class="mut">Use + on a watch path to save it here.</p>')+releases
  }else if(browse){
   html=wpHeading(destinations[section],section==='explore'?'saved':'explore',section==='explore'?'My Library':'All paths')+catalogEntry(section==='shows'?'tv':section==='anime'?'anime':'movie')+`<div class="wp-search"><label>${wpIcon('search')}<input id="exploreQuery" type="search" placeholder="Search paths and titles" aria-label="Search paths and titles"></label>${section==='anime'?'':`<select id="exploreCategory" aria-label="Category">${browseCategories.map(k=>'<option value="'+k+'">'+(k==='All'?'All categories':k)+'</option>').join('')}</select>`}</div><div id="exploreResults"></div>`
  }else{
@@ -253,7 +253,7 @@ function openCatalog(kind){
   if(action!=='save'||!/^([mt][1-9]\d{0,9})(?:-\d{1,4}-\d{1,5})?$/.test(id)||typeof value!=='string'||value.length>3200)return
   if(value)saved[id]=value;else delete saved[id]
   deviceStore.setItem('wp:catalog',JSON.stringify(saved))
-  if(/^t[0-9]+$/.test(id))episodeAlerts.sync()
+  if(/^t[0-9]+$/.test(id)){episodeAlerts.sync();episodeInbox.refresh()}
   if(accountId){
    clock=Math.max(clock+1,Date.now())
    outbox['p:catalog:'+id]=[clock,crypto.randomUUID(),value]
@@ -262,7 +262,7 @@ function openCatalog(kind){
  }
  dialog.onclose=()=>{window.removeEventListener('message',receive);dialog.remove()}
  window.addEventListener('message',receive)
- frame.src='/catalog/?v=380'
+ frame.src='/catalog/?v=3100'
  dialog.append(frame,close);document.body.append(dialog);dialog.showModal()
 }
 
@@ -271,5 +271,131 @@ if(['movie','schedule'].includes(initialCatalog))addEventListener('DOMContentLoa
 
 if(new URLSearchParams(location.search).has('alerts'))addEventListener('DOMContentLoaded',()=>{
  const u=new URL(location.href);u.searchParams.delete('alerts');history.replaceState(null,'',u)
- hub('saved')
+ episodeInbox.open()
 })
+
+// In-app notices are independent from push permission and watch progress.
+const episodeInbox=(()=>{
+ const storage='wp:read-episodes:1'
+ const bell=$('wp-notifications')
+ const readSet=()=>{try{return new Set(JSON.parse(deviceStore.getItem(storage)||'[]'))}catch{return new Set()}}
+ let seen=readSet(),rows=[],identity='',checked=0,epoch=0,message='',loading=false
+ let box=null,filter='all'
+ const unread=()=>rows.filter(v=>!seen.has(v.key))
+ function paint(){
+  const count=unread().length
+  const title='Notifications · '+count+' unread'
+  bell.setAttribute('aria-label',title);bell.title=title
+  bell.classList.toggle('has-notices',count>0)
+  const badge=bell.querySelector('span')
+  badge.hidden=!count;badge.textContent=count>99?'99+':String(count)
+  if(!box)return
+  const list=box.querySelector('.wp-notices'),previous=list.scrollTop
+  const visible=filter==='all'?rows:unread()
+  box.querySelector('.wp-notice-info').textContent=count+' unread · Last 30 days'
+  box.querySelector('.wp-read-all').disabled=!count
+  box.querySelector('.wp-reload').disabled=loading
+  box.querySelectorAll('[data-view]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.view===filter)))
+  list.replaceChildren()
+  const add=(parent,tag,text,cls)=>{
+   const n=document.createElement(tag)
+   if(cls)n.className=cls
+   if(text)n.textContent=text
+   parent.append(n)
+   return n
+  }
+  if(message||loading)add(list,'div',loading?'Checking for new episodes…':message,'wp-notice-message')
+  if(!visible.length&&!loading&&!message){
+   const empty=add(list,'div','','wp-notice-empty')
+   add(empty,'strong',filter==='unread'?'You’re all caught up':'No recent episodes')
+   add(empty,'p',filter==='unread'?'Choose All to see episodes you’ve read.':'New releases from your saved shows, anime and followed watch paths will appear here.')
+  }
+  let date=''
+  for(const v of visible){
+   const day=(v.time?new Date(v.time):new Date(v.day+'T12:00:00')).toLocaleDateString(undefined,{weekday:'short',month:'short',day:'numeric'})
+   if(date!==day){date=day;add(list,'h3',day)}
+   const fresh=!seen.has(v.key)
+   const b=add(list,'button','',fresh?'wp-notice fresh':'wp-notice')
+   b.type='button';b.setAttribute('aria-label',(fresh?'Unread · ':'')+v.title+' · Season '+v.s+' episode '+v.n+' · '+(v.name||''))
+   const art=add(b,'span','','wp-notice-art')
+   if(/^\/[\w-]+\.(jpg|png|webp)$/.test(v.poster)){
+    const image=add(art,'img')
+    image.alt='';image.loading='lazy';image.src='https://image.tmdb.org/t/p/w185'+v.poster
+   }
+   const copy=add(b,'span','','wp-notice-copy')
+   add(copy,'strong',v.title).dir='auto'
+   add(copy,'span','S'+v.s+' E'+v.n+(v.name?' · '+v.name:'')).dir='auto'
+   add(b,'span','','wp-notice-dot')
+   b.onclick=()=>{mark([v]);openCatalog('episode:'+v.id+':'+v.s+':'+v.n)}
+  }
+  list.scrollTop=previous
+ }
+ function mark(entries){
+  for(const v of entries){
+   if(seen.has(v.key))continue
+   seen.add(v.key)
+   if(accountId){
+    clock=Math.max(clock+1,Date.now())
+    outbox['p:notice:'+v.key]=[clock,crypto.randomUUID(),true]
+   }
+  }
+  deviceStore.setItem(storage,JSON.stringify([...seen]))
+  paint()
+  if(accountId){deviceStore.setItem(pendingKey,JSON.stringify(outbox));exchange()}
+ }
+ function restore(records){
+  let changed=false
+  for(const [k,row] of Object.entries(records)){
+   if(!/^p:notice:t[1-9]\d{0,8}-\d{1,4}-\d{1,5}$/.test(k)||row[2]!==true||seen.has(k.slice(9)))continue
+   seen.add(k.slice(9));changed=true
+  }
+  if(changed){deviceStore.setItem(storage,JSON.stringify([...seen]));paint()}
+  refresh()
+ }
+ async function refresh(force=false){
+  const lib=episodeAlerts.library()
+  const key=JSON.stringify(lib)
+  if(key===identity&&!force&&(loading||Date.now()-checked<300000))return
+  if(key!==identity)rows=[]
+  identity=key
+  const seq=++epoch
+  loading=true;message='';paint()
+  try{
+   const result=await episodeAlerts.request({action:'inbox',...lib})
+   if(seq!==epoch)return
+   if(!Array.isArray(result.items))throw Error()
+   rows=result.items.filter(v=>/^t[1-9]\d{0,8}$/.test(v.id)&&Number.isInteger(v.s)&&Number.isInteger(v.n)&&v.key===v.id+'-'+v.s+'-'+v.n)
+   if(result.partial)message='Some listings could not refresh.'
+   checked=Date.now()
+  }catch{
+   if(seq!==epoch)return
+   checked=Date.now()-240000
+   message='Unable to refresh. Check your connection and try again.'
+  }finally{if(seq===epoch){loading=false;paint()}}
+ }
+ function open(){
+  if(box)return
+  filter='all'
+  const d=box=document.createElement('dialog')
+  d.id='wp-inbox';d.setAttribute('aria-labelledby','wp-inbox-title')
+  d.innerHTML='<div class="wp-inbox-top"><div><h2 id="wp-inbox-title">New episodes</h2><small class="wp-notice-info" role="status"></small></div><button type="button" class="plain wp-bell-close" aria-label="Close notifications">×</button></div>'+
+   '<div class="wp-inbox-controls"><button data-view="all">All</button><button data-view="unread">Unread</button><button class="plain wp-read-all">Mark all as read</button></div>'+
+   '<div class="wp-notices"></div><div class="wp-inbox-bottom"><button class="plain wp-manage">Alert settings</button><button class="plain wp-reload">Refresh</button></div>'
+  d.querySelector('.wp-bell-close').onclick=()=>d.close()
+  d.querySelector('.wp-manage').onclick=episodeAlerts.open
+  d.querySelector('.wp-read-all').onclick=()=>mark(unread())
+  d.querySelector('.wp-reload').onclick=()=>refresh(true)
+  d.querySelectorAll('[data-view]').forEach(b=>b.onclick=()=>{filter=b.dataset.view;paint();d.querySelector('.wp-notices').scrollTop=0})
+  d.onclose=()=>{d.remove();box=null;bell.focus()}
+  document.body.append(d)
+  paint();d.showModal();refresh()
+ }
+ bell.innerHTML=wpIcon('bell')+'<span hidden aria-hidden="true"></span>'
+ bell.onclick=open
+ addEventListener('storage',e=>{if(e.key?.endsWith(storage)){seen=readSet();paint()}else refresh()})
+ addEventListener('online',()=>refresh(true))
+ document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh()})
+ setInterval(()=>{if(!document.hidden)refresh()},60000)
+ addEventListener('DOMContentLoaded',()=>refresh())
+ return {open,restore,refresh}
+})()
