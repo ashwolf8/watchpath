@@ -1,12 +1,14 @@
 import {normal,rank} from './search.mjs'
+import {seriesId,aliasRank} from './series.mjs?v=3260'
 export const regions={'':'All',jp:'Japanese',kr:'Korean',in:'Indian',ar:'Arabic',tr:'Turkish'}
 const fold=s=>normal(s).replaceAll('ı','i')
 export function turkishMatches(rows,term,year,order){
  const query=fold(term),groups=[[],[],[],[]]
  for(const row of rows){
   const [id,original,english,date,,votes]=row
+  if(seriesId(id)!==id)continue
   if(year&&!date.startsWith(year)||order==='top'&&votes<10)continue
-  const score=!query||id.slice(1)===query?0:Math.min(rank(fold(original),query),rank(fold(english),query))
+  const score=!query||id.slice(1)===query?0:Math.min(rank(fold(original),query),rank(fold(english),query),aliasRank(id,query))
   if(score<4)groups[score].push(row)
  }
  if(order==='top')for(const group of groups)group.sort((a,b)=>b[4]-a[4]||b[5]-a[5])

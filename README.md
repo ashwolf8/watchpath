@@ -157,3 +157,9 @@ The shared catalog keeps saved series without a known future episode under All u
 Movies and TV Shows use TMDB country of origin for Japan, South Korea, India and Türkiye. Arabic uses original language. Turkish TV includes both series from Türkiye and Turkish-language series from elsewhere. Select a year to narrow large lists. Outside the Turkish TV index, search applies the filter to each page of TMDB matches.
 
 Deploy watchpath-metadata before the Pages build. The daily build runs scripts/turkish.mjs through the existing public metadata endpoint, checks both result sets, merges by series ID and includes any missing titles in the main index. If a refresh is incomplete the build requests the previous published list. No private API key is needed in Actions.
+
+## Complete series listings in 3.15.1
+
+The shared series resolver routes reviewed partial listings to the complete original series. The Forbidden Apple, Forbidden Fruit, Yasak Elma and التفاحة المحرمة all open the same 177 episodes. The [broadcaster identifies episode 177 as the finale](https://www.nowtv.com.tr/Yasak-Elma/bolum/177). Existing library keys stay intact. A checkpoint tied to a different cut does not automatically move to an unrelated episode. For other zero or one episode entries, longer listings with an identical original title are offered separately when available.
+
+The grid uses the number of actual season entries. Longer season responses expand a stale summary. Playback uses original season and episode numbers. For finished series, an undated regular episode before a confirmed aired episode can be selected without inventing a date. Elif has a separate [verified 940-episode finale](https://www.kanal7.com/ozel-haber/kanal-7-elif-dizisi-940-bolum-izle-final-10-haziran-pazartesi) and an exact season layout check. Explicit future dates still block playback.

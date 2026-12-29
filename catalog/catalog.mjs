@@ -1,6 +1,7 @@
-import {regions,regionalPage} from './origins.mjs?v=3250'
+import {seriesId,seriesRow,seriesRows,seriesTitle,titleMatches,confirmAired} from './series.mjs?v=3260'
+import {regions,regionalPage} from './origins.mjs?v=3260'
 import {scheduleView} from './schedule.mjs?v=3250'
-import {makePlayer,playableDate,episodeQueue,episodePlan} from './playback.mjs?v=3220'
+import {makePlayer,playableDate,playableEpisode,episodeQueue,episodePlan} from './playback.mjs?v=3260'
 import {metadata,clearScheduleCache,cardData,hydrate,rating,runtime,picture} from './metadata.mjs?v=380'
 import {normal,words,bucket,rank} from './search.mjs'
 const $=s=>document.querySelector(s),dlg=$('#detail'),q=$('#q')
@@ -39,20 +40,31 @@ function send(data){
  if(app)app.postMessage(JSON.stringify(data))
  else if(frame)parent.postMessage(data,location.origin)
 }
+const savedKeys=new Map()
 function load(record){
+ savedKeys.clear()
  for(const [id,v] of Object.entries(record||{})){
   if(!valid(id))continue
   if(!v){delete store[id];continue}
   try{
    const r=JSON.parse(v)
-   if(typeof r.title==='string'&&r.title.length<=500&&[1,2].includes(r.state))store[id]=r
+   if(typeof r.title==='string'&&r.title.length<=500&&[1,2].includes(r.state)){
+    const key=seriesId(id)
+    if(!savedKeys.has(key))savedKeys.set(key,new Set())
+    savedKeys.get(key).add(id)
+    if(key===id||!store[key])store[key]=r
+   }
   }catch{}
  }
 }
 function change(id,obj){
  if(obj)store[id]=obj;else delete store[id]
  const value=obj?JSON.stringify(obj):''
- send({action:'save',id,value})
+ // Keep existing library keys intact. Never translate a fragment's playback
+ // checkpoint into an unrelated episode in the complete series.
+ const keys=savedKeys.get(id)||new Set([id])
+ for(const key of keys)send({action:'save',id:key,value})
+ if(!obj)savedKeys.delete(id)
 
 }
 let pathSeries=[],calendarRange=0
@@ -218,7 +230,7 @@ function drawCard(b,row,item){
  const [id]=row,a=anime[id],entry=store[id]
  const art=el('span',null,'art '+type(id))
  const src=picture(item?.poster)||a?.poster
- const displayName=item?.title||name(row)
+ const displayName=seriesTitle(id,item?.title||name(row),lang)
  const fallback=localText('span',displayName,'fallback')
  fallback.setAttribute('aria-hidden','true');art.append(fallback)
  if(src)art.append(mediaImage(src,'poster'))
@@ -239,6 +251,7 @@ function card(row){
  return b
 }
 function showCards(list,seq){
+ list=seriesRows(list)
  const rows=list.map(card)
  $('#list').replaceChildren(...rows)
  const byId=new Map(list.map((r,i)=>[r[0],i]))
@@ -266,7 +279,12 @@ function mediaAction(row,item,guide){
 async function seasonQueue(id,num,seasons){
  const {episodes}=await metadata('season',{id,season:num},lang)
  const tagged=episodeTypes.season(id,num,seasons)
- return episodeQueue(episodes,num,seasons,tagged)
+ const rows=episodeQueue(episodes,num,seasons,tagged)
+ if(num>0&&rows.some(r=>!r.date)){
+  const show=await metadata('schedule',{id},lang).catch(()=>null)
+  confirmAired(id,rows,episodePlan(seasons),show,playableDate)
+ }
+ return rows
 }
 // Existing app installs may not pass a catalog feed yet. Refresh in the
 // shared catalog too when needed, without delaying details or playback.
@@ -280,7 +298,8 @@ function labelFeed(){
 }
 const episodePageSize=100
 function guideTMDB(id,item,event){
- const {seasons,title}=item,plan=episodePlan(seasons)
+ const seasons=item.seasons.map(r=>r.slice()),title=item.title
+ let plan=episodePlan(seasons)
  const box=el('section',null,'episodes')
  const heading=el('div',null,'episode-heading')
  const label=el('h3','Episodes')
@@ -337,7 +356,23 @@ function guideTMDB(id,item,event){
  }
  function rowsFor(s){
   if(loaded.has(s))return Promise.resolve(loaded.get(s))
-  return seasonQueue(id,s,seasons).then(rows=>{loaded.set(s,rows);return rows})
+  return seasonQueue(id,s,seasons).then(rows=>{
+   const part=seasons.find(r=>r[0]===s)
+   // A season response may already include new episodes while the cached
+   // series summary still has yesterday's count. Never pad from a headline.
+   if(part&&rows.length>part[2]){
+    part[2]=rows.length
+    plan=episodePlan(seasons)
+    tags.clear();loaded.clear()
+    if(!special&&s!==0){
+     const count=box.closest('article')?.querySelector('.intro .copy .hint')
+     if(count)count.textContent=count.textContent.replace(/\d+ episodes?$/,plan.total+' episodes')
+    }
+    return rowsFor(s)
+   }
+   loaded.set(s,rows)
+   return rows
+  })
  }
  // Resolve the next source group only at a playback boundary.
  async function following(row){
@@ -396,9 +431,9 @@ function guideTMDB(id,item,event){
   text.append(caption)
   if(row.title)text.append(localText('div',row.title,'episode-title'))
   const upcoming=date>new Date().toISOString().slice(0,10)
-  text.append(el('div',[upcoming?'Upcoming':'',date||'Air date pending',runtime(minutes)].filter(Boolean).join(' · '),'hint'))
+  text.append(el('div',[upcoming?'Upcoming':'',date||(row.confirmed?'Aired · Exact date unavailable':'Air date pending'),runtime(minutes)].filter(Boolean).join(' · '),'hint'))
   panel.append(text)
-  if(playback.enabled()&&s>0&&playableDate(date)){
+  if(playback.enabled()&&s>0&&playableEpisode(row)){
    const name=playback.label(id,s,n)
    const play=btn('▶ '+name,()=>playback.start(id,title,s,rows,index,current=>{
     if(box.isConnected&&dlg.open)select(current?.number||number)
@@ -472,10 +507,12 @@ function information(box,row,item){
  const intro=el('div',null,'intro'),copy=el('div',null,'copy')
  const poster=picture(item?.poster)||a?.poster
  if(poster)intro.append(mediaImage(poster,'cover'))
- const heading=item?.title||name(row)
- copy.append(el('div',[a?'Anime':null,label(id),item?.date?.slice(0,4)||a?.year,runtime(item?.runtime),item?.episodes?item.episodes+' episodes':null].filter(Boolean).join(' · '),'hint'),localText('h2',heading))
+ const heading=seriesTitle(id,item?.title||name(row),lang)
+ const listed=item?.seasons?episodePlan(item.seasons).total:item?.episodes
+ copy.append(el('div',[a?'Anime':null,label(id),item?.date?.slice(0,4)||a?.year,runtime(item?.runtime),listed?listed+' episode'+(listed===1?'':'s'):null].filter(Boolean).join(' · '),'hint'),localText('h2',heading))
  const original=item?.original||title
- if(original&&heading!==original)copy.append(localText('div',original,'hint'))
+ const other=[...new Set([original,item?.title].filter(t=>t&&t!==heading))]
+ if(other.length)copy.append(localText('div',other.join(' · '),'hint'))
  if(rating(item)){
   const votes=el('div',null,'votes')
   votes.append(el('b',rating(item)+' / 10'),el('span','TMDB · '+item.votes.toLocaleString()+' votes'))
@@ -530,7 +567,30 @@ async function relatedPaths(row,box){
  }
  box.append(options)
 }
+// For unreviewed one-episode records, let viewers distinguish remakes or
+// regional cuts by year and episode count. Never merge them on title alone.
+async function otherListings(item,facts,seq){
+ const query=item.original||item.title
+ if(!query||query.length>120)return
+ const current=()=>seq===detailSeq&&dlg.open&&facts.isConnected
+ try{
+  const result=await metadata('search',{kind:'tv',query,page:1},lang)
+  if(!current())return
+  const candidates=result.items.filter(r=>seriesId(r.id)!==item.id&&r.date&&normal(r.original||r.title)===normal(query)).slice(0,3)
+  const box=el('div',null,'buttons')
+  for(const r of candidates){
+   if(!current())return
+   const detail=await metadata('detail',{id:seriesId(r.id)},lang).catch(()=>null)
+   const total=episodePlan(detail?.seasons||[]).total
+   if(total<=1)continue
+   box.append(btn([detail.title,detail.date?.slice(0,4),total+' episodes'].filter(Boolean).join(' · '),()=>open([detail.id,detail.original||detail.title])))
+  }
+  if(current()&&box.childElementCount)facts.append(el('h3','Other listings with this title'),box)
+ }catch{}
+}
 function open(row,event){
+ if(seriesId(row[0])!==row[0])event=undefined
+ row=seriesRow(row)
  const [id,title]=row,a=anime[id],article=$('article')
  const addr=type(id)+'/'+id.slice(1)
  focused=id;guideSeq++;article.replaceChildren()
@@ -541,7 +601,7 @@ function open(row,event){
   const entry=store[id]
   const changeTo=state=>{
    const card=cardData(id,lang)
-   change(id,state?{title:title.slice(0,500),state,anime:!!anime[id]||entry?.anime===true||(selection?.row[0]===id&&selection.anime===true),poster:card?.poster||entry?.poster||''}:null)
+   change(id,state?{title:seriesTitle(id,title,lang).slice(0,500),state,anime:!!anime[id]||entry?.anime===true||(selection?.row[0]===id&&selection.anime===true),poster:card?.poster||entry?.poster||''}:null)
    renderButtons()
   }
   buttons.replaceChildren(btn(entry?'Remove from saved':'+ Save',()=>changeTo(entry?0:1),'primary'),btn(entry?.state===2?'✓ Watched':'Mark watched',()=>changeTo(entry?.state===2?1:2)))
@@ -568,8 +628,9 @@ function open(row,event){
    if(seq!==detailSeq||!dlg.open)return
    const facts=information(box,row,item)
    extra.replaceChildren(facts)
-   const guide=item.seasons?.length?guideTMDB(id,item,event):null
+   const guide=item.seasons?.length?guideTMDB(id,{...item,title:seriesTitle(id,item.title,lang)},event):null
    if(guide)facts.append(guide.box)
+   if(type(id)==='tv'&&episodePlan(item.seasons||[]).total<=1)otherListings(item,facts,seq)
    if(event)extra.prepend(el('p',event.released?'New episode':'Schedule · '+(event.name||event.title)+' · '+event.day,'cal-banner'))
    const play=mediaAction(row,item,guide)
    if(play)buttons.prepend(play)
@@ -701,10 +762,11 @@ async function display(){
   try{
    const result=await metadata(sort,{kind:mode,page:page+1,...(searching?{query:q.value.trim()}:{})},lang)
    if(seq!==generation)return
-   if(result.items.length){
-    showCards(result.items.map(x=>[x.id,x.original||x.title]),seq)
+   const aliases=mode==='tv'&&searching&&page===0?titleMatches(term):[]
+   if(result.items.length||aliases.length){
+    showCards([...aliases,...result.items.map(x=>[x.id,x.original||x.title])],seq)
     $('#status').textContent=sort==='search'?'TMDB matches':sort==='top'?'Top rated':'Trending this week'
-    $('#page').textContent='Page '+(page+1)+' of '+result.pages
+    $('#page').textContent='Page '+(page+1)+' of '+Math.max(1,result.pages)
     $('#prev').disabled=!page;$('#next').disabled=page+1>=result.pages
     return
    }
@@ -733,7 +795,7 @@ async function display(){
      if(score<4)groups[score].push([id,a.original||a.title])
     }
    }
-   const hits=groups.flat()
+   const hits=mode==='tv'?seriesRows([...titleMatches(term),...groups.flat()]):groups.flat()
    total=hits.length;visible=hits.slice(start,start+pageSize)
   }else{visible=list;total=meta.counts[mode]}
   if(start>=total&&page>0){page=0;return display()}

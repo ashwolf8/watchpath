@@ -74,6 +74,7 @@ export function playableDate(date){
  const stamp=Date.parse(date)
  return stamp<=Date.now()&&new Date(stamp).toISOString().slice(0,10)===date
 }
+export const playableEpisode=row=>playableDate(row.date)||(!row.date&&row.confirmed===true&&row.s>0&&row.n>0)
 // The picker counts only regular episodes. Preserve TMDB's original s/n pair for
 // metadata, links, checkpoints and playback, including shows that never reset n.
 export function episodePlan(seasons){
@@ -92,10 +93,13 @@ export function episodeQueue(episodes,season,seasons,tagged){
  const part=season===0?plan.specials:plan.parts.find(p=>p.s===season)
  const before=part?.before||0,first=episodes[0]?.[0]
  const offset=first===1?0:first===before+1?before:null
+ // A full list can skip a source number. Every returned row still needs
+ // one tile, while the player's actual source numbers must remain intact.
+ const irregular=episodes.length===part?.count&&episodes.some(([n],i)=>n!==i+1+(offset||0))
  return episodes.map(([n,title,date,minutes,overview],index)=>{
-  const local=season===0?index+1:offset!==null?n-offset:
+  const local=season===0||irregular?index+1:offset!==null?n-offset:
    episodes.length===part?.count?index+1:n>before&&n<=before+(part?.count||0)?n-before:n
-  return {s:season,n,number:before+local,title,date,minutes,overview,tag:offset===null?'':tagged?.(local)||''}
+  return {s:season,n,number:before+local,title,date,minutes,overview,tag:offset===null||irregular?'':tagged?.(local)||''}
  })
 }
 export function makePlayer(send){
@@ -129,7 +133,7 @@ export function makePlayer(send){
  }
  function start(id,title,s,items,index,after,following){
   if(!enabled||!items[index])return
-  const queue=items.filter(v=>streamPath(id,s,v.n)&&playableDate(v.date))
+  const queue=items.filter(v=>streamPath(id,s,v.n)&&playableEpisode(v))
   if(!queue.includes(items[index]))return
   const d=document.createElement('dialog')
   d.className='catalog-player'
@@ -159,7 +163,7 @@ export function makePlayer(send){
    if(next)showNext()
    else if(following)following(v).then(more=>{
     if(!d.open||!iframe.isConnected||queue[i+1]||!more?.length)return
-    const available=more.filter(r=>streamPath(id,r.s,r.n)&&playableDate(r.date))
+    const available=more.filter(r=>streamPath(id,r.s,r.n)&&playableEpisode(r))
     if(available[0]!==more[0])return
     queue.push(...available)
     next=queue[i+1];showNext()

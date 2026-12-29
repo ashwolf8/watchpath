@@ -497,3 +497,37 @@ console.log('Verified direct saved grid, category filters, legacy anime, search,
  assert.deepEqual(final.missing.map(e=>[e.title,e.group]),[['Ended','Finished series'],['Offline','Could not check'],['Waiting','Awaiting a date']])
  console.log('Verified undated anime, season dates, regional searches and Turkish title merging.')
 }
+
+{
+ const {seriesId,seriesRows,titleMatches,confirmAired}=await import('../catalog/series.mjs')
+ const {turkishMatches}=await import('../catalog/origins.mjs')
+ const {playableEpisode}=await import('../catalog/playback.mjs')
+ const rows=[['t121461','التفاحة المحرمة','The forbidden apple',''],['t52645','Yasak Elma','Forbidden Fruit','2018-03-19']]
+ for(const term of ['The Forbidden Apple','Forbidden apple','التفاحة المحرمة','Yasak Elma','Forbidden Fruit','121461']){
+  assert.equal(titleMatches(term)[0][0],'t52645')
+  assert.deepEqual(turkishMatches(rows,term,'','popular').map(r=>r[0]),['t52645'])
+ }
+ assert.deepEqual(seriesRows([...rows,['t245883','Yasak Elma']]),[['t52645','Yasak Elma']])
+ assert.equal(seriesId('t311670'),'t311671')
+ assert.equal(seriesId('t52888'),'t53684')
+ assert.equal(seriesId('t304551'),'t304551')
+ const parts=[12,35,27,36,36,31].map((n,i)=>[i+1,'',n]),full=episodePlan(parts)
+ const all=parts.flatMap(([s,,n])=>episodeQueue(Array.from({length:n},(_,i)=>[i+1]),s,parts))
+ assert.equal(full.total,177)
+ assert(all.every((r,i)=>r.number===i+1&&full.locate(i+1).s===r.s))
+ assert.equal(streamPath('t52645',all[176].s,all[176].n),'tv/52645/6/31')
+ const unusual=episodeQueue([[1],[3],[4]],2,[[1,'',5],[2,'',3]])
+ assert.deepEqual(unusual.map(r=>[r.n,r.number]),[[1,6],[3,7],[4,8]])
+ const queue=[{s:0,n:1},{s:1,n:3},{s:2,n:2},{s:2,n:3},{s:2,n:4},{s:1,n:4,date:'2098-01-01'}]
+ const show={status:'Returning Series',last:[3,'Last','2020-01-02',2]}
+ confirmAired('t1',queue,full,show,playableDate)
+ assert(!queue.some(playableEpisode))
+ show.status='Ended'
+ confirmAired('t1',queue,full,show,playableDate)
+ assert.deepEqual(queue.map(playableEpisode),[false,true,true,false,false,false])
+ const elif=episodePlan([183,178,199,195,185].map((n,i)=>[i+1,'',n]))
+ const final={s:5,n:185}
+ confirmAired('t49347',[final],elif,null,playableDate)
+ assert(playableEpisode(final)&&!final.date)
+ console.log('Confirmed series aliases, all 177 episode positions, playback IDs, missing air dates and future locks.')
+}
