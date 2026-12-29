@@ -7,3 +7,5 @@ ios/watchpath.ipa
 /_upstream/
 
 /scan-data/
+
+/episode-index.json

@@ -1,0 +1,26 @@
+name: WatchPath episode lookup index
+on:
+  schedule:
+    - cron: '33 4 * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: watchpath-episode-index
+  cancel-in-progress: false
+jobs:
+  index:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - name: Refresh and validate TVmaze external IDs
+        run: node scripts/episode-index.mjs
+      - uses: actions/cache/save@v5
+        with:
+          path: episode-index.json
+          key: watchpath-tvmaze-v1-${{ github.run_id }}-${{ github.run_attempt }}
