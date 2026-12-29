@@ -88,5 +88,16 @@ assert(Object.values(anime).filter(a=>a.poster).length>3000)
 assert(seen.has('m5801')&&seen.has('t1399')&&anime.t37854)
 write('anime',anime)
 write('anime-ids',Object.keys(anime))
+// The TV inventory already contains anime shows. Keep one entry per
+// series, starting with a mix of anime, Turkish titles and popular TV.
+const tv=new Set(lists.tv.map(r=>r[0]))
+const series=new Set(['t52645','t119267','t205351','t82583','t30983','t37854','t46260','t95479'].filter(id=>tv.has(id)))
+const priority=[lists.anime.filter(r=>r[0].startsWith('t')),turkish.rows,lists.tv]
+for(let i=0;i<lists.tv.length;i++)for(const group of priority){
+ const id=group[i]?.[0]
+ if(tv.has(id))series.add(id)
+}
+assert(series.size===meta.counts.tv)
+write('series-ids',[...series])
 write('manifest',meta)
 console.log('Verified public catalog',stamp,meta.counts,'anime credits',index.credit,'max shard',Math.max(...Object.values(meta.shards)))

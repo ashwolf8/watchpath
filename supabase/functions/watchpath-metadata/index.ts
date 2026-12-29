@@ -73,6 +73,29 @@ Deno.serve(async req=>{
  const q=new URL(req.url).searchParams,arg=(s:string)=>q.get(s)||''
  const id=arg('id'),lang=arg('lang')==='ar'?'ar-SA':'en-US',kind=arg('kind')
  try{
+  // Compact read-only batches for the public catalog's completeness scan.
+  // The token never leaves this service. Each call costs at most six TMDB reads.
+  if(arg('op')==='scan'){
+   const keys=[...new Set(arg('keys').split(','))]
+   if(keys.length>6||!keys.every(k=>/^t[1-9]\d{0,8}(:[1-9]\d{0,3})?$/.test(k)))return reply({error:'bad_batch'},400)
+   const results=await Promise.all(keys.map(async key=>{
+    const [id,n]=key.split(':')
+    try{
+     if(n){
+      const d=await get(addr(id)+'/season/'+n,'en-US')
+      if(d.season_number!==Number(n)||!Array.isArray(d.episodes))throw 502
+      return {key,rows:d.episodes.map((e:any)=>[e.episode_number,e.air_date])}
+     }
+     const d=await get(addr(id),'en-US',{append_to_response:'external_ids'})
+     if('t'+d.id!==id||!Array.isArray(d.seasons))throw 502
+     const ev=(v:any)=>v?.season_number>0&&v?.episode_number>0?[v.season_number,v.episode_number,v.air_date]:null
+     return {key,im:d.external_ids?.imdb_id,tvdb:d.external_ids?.tvdb_id,status:d.status,
+      first:d.first_air_date,last:ev(d.last_episode_to_air),next:ev(d.next_episode_to_air),
+      seasons:d.seasons.filter((s:any)=>s.season_number>0).map((s:any)=>[s.season_number,s.episode_count,s.air_date])}
+    }catch(e){return {key,error:e===404?404:e===429?429:502}}
+   }))
+   return reply({results},200,results.some(x=>'error' in x)?0:900)
+  }
   // Public series metadata only. Library membership stays in the client.
   if(arg('op')==='schedule'&&valid.test(id)&&id[0]==='t'){
    const show=await get(addr(id),lang,{append_to_response:'external_ids'})

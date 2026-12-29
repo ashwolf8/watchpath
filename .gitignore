@@ -5,3 +5,5 @@ ios/watchpath.ipa
 
 /_site/
 /_upstream/
+
+/scan-data/

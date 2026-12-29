@@ -1,3 +1,4 @@
+import {lookupRepair,withRepairs,mergeRows} from './repairs.mjs?v=3270'
 import {seriesId,seriesRow,seriesRows,seriesTitle,titleMatches,confirmAired} from './series.mjs?v=3260'
 import {regions,regionalPage} from './origins.mjs?v=3260'
 import {scheduleView} from './schedule.mjs?v=3250'
@@ -276,8 +277,15 @@ function mediaAction(row,item,guide){
  }
  return guide?.action
 }
-async function seasonQueue(id,num,seasons){
- const {episodes}=await metadata('season',{id,season:num},lang)
+async function seasonQueue(id,num,seasons,fix){
+ const part=fix?.parts.find(p=>p.s===num)
+ let data
+ try{data=await metadata('season',{id,season:num},lang)}
+ catch(e){
+  if(!part||part.rows.length!==part.count)throw e
+  data={episodes:[]}
+ }
+ const episodes=mergeRows(data.episodes,part)
  const tagged=episodeTypes.season(id,num,seasons)
  const rows=episodeQueue(episodes,num,seasons,tagged)
  if(num>0&&rows.some(r=>!r.date)){
@@ -356,7 +364,7 @@ function guideTMDB(id,item,event){
  }
  function rowsFor(s){
   if(loaded.has(s))return Promise.resolve(loaded.get(s))
-  return seasonQueue(id,s,seasons).then(rows=>{
+  return seasonQueue(id,s,seasons,item.fix).then(rows=>{
    const part=seasons.find(r=>r[0]===s)
    // A season response may already include new episodes while the cached
    // series summary still has yesterday's count. Never pad from a headline.
@@ -624,12 +632,18 @@ function open(row,event){
   const seq=++detailSeq
   status.replaceChildren(el('span','Loading TMDB details…'))
   try{
-   const item=await metadata('detail',{id},lang)
+   const [detail,fix]=await Promise.all([metadata('detail',{id},lang),lookupRepair(id)])
+   const item=withRepairs(detail,fix)
    if(seq!==detailSeq||!dlg.open)return
    const facts=information(box,row,item)
    extra.replaceChildren(facts)
    const guide=item.seasons?.length?guideTMDB(id,{...item,title:seriesTitle(id,item.title,lang)},event):null
    if(guide)facts.append(guide.box)
+   if(item.fix?.maze){
+    const credit=el('p','Additional episode listings adapted from ','hint')
+    credit.append(link('TVmaze ↗','https://www.tvmaze.com/shows/'+item.fix.maze),' · ',link('CC BY-SA 4.0','https://creativecommons.org/licenses/by-sa/4.0/'))
+    facts.append(credit)
+   }
    if(type(id)==='tv'&&episodePlan(item.seasons||[]).total<=1)otherListings(item,facts,seq)
    if(event)extra.prepend(el('p',event.released?'New episode':'Schedule · '+(event.name||event.title)+' · '+event.day,'cal-banner'))
    const play=mediaAction(row,item,guide)

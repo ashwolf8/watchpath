@@ -1,0 +1,60 @@
+name: WatchPath full catalog episode check
+on:
+  schedule:
+    - cron: '9 * * * *'
+  workflow_dispatch:
+    inputs:
+      pilot:
+        description: Run a short verification batch
+        type: boolean
+        default: false
+permissions:
+  contents: write
+concurrency:
+  group: watchpath-episode-check
+  cancel-in-progress: false
+jobs:
+  check:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 32
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - name: Verify matching rules and restore scan progress
+        run: |
+          node scripts/episode-test.mjs
+          ref=$(git ls-remote origin refs/heads/episode-live)
+          if [ -n "$ref" ]; then
+            git fetch --depth=1 origin refs/heads/episode-live
+            mkdir scan-data
+            git archive FETCH_HEAD | tar -x -C scan-data
+            test -s scan-data/state.json
+            test -s scan-data/status.json
+            git rev-parse FETCH_HEAD > previous-commit
+          fi
+      - name: Compare public episode guides
+        env:
+          PILOT: ${{ inputs.pilot }}
+        run: |
+          if [ "$PILOT" = "true" ]; then
+            node scripts/episode-scan.mjs --pilot
+          else
+            node scripts/episode-scan.mjs
+          fi
+      - name: Publish the validated corrections and progress together
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          cd scan-data
+          tree=$(for f in state.json review.json status.json CREDITS.md fix-{0..63}.json; do
+            test -s "$f" || exit 1
+            printf '100644 blob %s\t%s\n' "$(git hash-object -w "$f")" "$f"
+          done | git mktree)
+          test "$(git ls-tree "$tree" | wc -l)" -eq 68
+          parents=()
+          if [ -f ../previous-commit ]; then parents=(-p "$(cat ../previous-commit)"); fi
+          sha=$(git commit-tree "$tree" "${parents[@]}" -m "Update verified episode additions and queue")
+          git push origin "$sha:refs/heads/episode-live"

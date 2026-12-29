@@ -531,3 +531,5 @@ console.log('Verified direct saved grid, category filters, legacy anime, search,
  assert(playableEpisode(final)&&!final.date)
  console.log('Confirmed series aliases, all 177 episode positions, playback IDs, missing air dates and future locks.')
 }
+
+await import('./episode-test.mjs')
