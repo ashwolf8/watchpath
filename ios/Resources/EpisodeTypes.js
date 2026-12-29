@@ -26,14 +26,76 @@ const episodeTypes=(()=>{
   const r=data[k]
   return r?.recap.includes(n)?'Recap':r?.filler.includes(n)?'Filler':''
  }
- function path(f,n){return find(ids[f.im],(f.episodeOffset||0)+n)}
- function season(k,s,rows){
-  if(!data[k]||s<=0)return null
-  const parts=rows.filter(r=>r[0]>0&&r[0]<=s).sort((a,b)=>a[0]-b[0])
-  if(parts.length!==s||!parts.every(([num,,count],i)=>num===i+1&&Number.isInteger(count)&&count>0))return null
-  const before=parts.slice(0,-1).reduce((sum,r)=>sum+r[2],0)
-  if(before>=data[k].through)return null
-  return n=>n>0&&n<=parts[s-1][2]?find(k,before+n):''
+ // Watch paths with verified IMDb identity and matching season counts.
+ const aligned={"tt0168366":"t60572","tt6342474":"t70881","tt0088509":"t12609","tt0121220":"t12971","tt29485149":"t236994","tt4644488":"t62715","tt0139774":"t12697","tt9335498":"t85937","tt5626028":"t65930","tt2051178":"t45845","tt0774809":"t37858","tt3621796":"t61415","tt6424454":"t72304","tt2250192":"t45782","tt0426719":"t45952","tt3741634":"t61374","tt1528406":"t46261","tt15414478":"t248947","tt0421357":"t37863","tt1355642":"t31911","tt0112159":"t890","tt2301807":"t43168","tt12011442":"t110911","tt32864316":"t229858","tt9525238":"t90677","tt7954970":"t76047","tt2076817":"t43295","tt7978710":"t78204","tt19798344":"t195053","tt26346675":"t195923","tt4008500":"t68573","tt3218680":"t61295","tt6071336":"t67882","tt11547516":"t96420","tt15356258":"t132636","tt26916286":"t221301","tt19848562":"t199966"}
+ // Separate, sparse catalog feed. Each segment holds the TMDB season (0 means
+ // absolute regular numbering), starting offset, mapped size and MAL flags.
+ const url='https://raw.githubusercontent.com/ashwolf8/watchpath/anime-live/labels.json'
+ let feed=null
+ function install(input){
+  try{
+   if(!input||input.length>1000000)return false
+   const next=typeof input==='string'?JSON.parse(input):input
+   if(next?.version!==1||!Number.isSafeInteger(next.checked)||next.checked<1||next.checked>Date.now()+300000||next.checked<=(feed?.checked||0))return false
+   if(!next.shows||typeof next.shows!=='object')return false
+   const entries=Object.entries(next.shows)
+   if(!entries.length||entries.length>15000)return false
+   const number=n=>Number.isInteger(n)&&n>=0&&n<=5000
+   for(const [id,parts] of entries){
+    if(!/^t[1-9]\d{0,8}$/.test(id)||!Array.isArray(parts)||!parts.length||parts.length>150)return false
+    const ends=new Map()
+    for(const part of parts){
+     if(!Array.isArray(part)||part.length!==6)return false
+     const [s,start,count,through,filler,recap]=part
+     if(![s,start,count,through].every(number)||!through||count&&through>count||start<(ends.get(s)||0))return false
+     if(![filler,recap].every(a=>Array.isArray(a)&&a.length<=through&&a.every(n=>Number.isInteger(n)&&n>0&&n<=through)))return false
+     ends.set(s,start+(count||through))
+    }
+    if(ends.has(0)&&ends.size!==1)return false
+   }
+   feed=next
+   return true
+  }catch{return false}
  }
- return {data,update,path,season}
+ function mapped(id,s,n,count,absolute,total){
+  for(const [season,offset,length,through,filler,recap] of feed?.shows[id]||[]){
+   if(season&&season!==s)continue
+   const size=season?count:total
+   const local=(season?n:absolute)-offset
+   if(!size||offset+(length||through)>size||!(local>=1&&local<=through))continue
+   if(recap.includes(local))return 'Recap'
+   if(filler.includes(local))return 'Filler'
+  }
+  return ''
+ }
+ function combine(a,b){
+  return a==='Recap'||b==='Recap'?'Recap':a||b
+ }
+ function path(f,n){
+  if(f.season===0)return ''
+  const id=ids[f.im]||aligned[f.im]
+  if(!id)return ''
+  const absolute=(f.episodeOffset||0)+n
+  const prior=ids[f.im]?find(id,absolute):''
+  // Some legacy paths partition the same series differently from TMDB.
+  // Only use their verified absolute numbering, never the path season.
+  if(!aligned[f.im])return prior
+  return combine(prior,mapped(id,f.season,n,f.episodes,absolute,f.season===1?f.episodes:0))
+ }
+ function season(k,s,rows){
+  if(s<=0||(!data[k]&&!feed?.shows[k]))return null
+  const parts=rows.filter(r=>r[0]>0).sort((a,b)=>a[0]-b[0])
+  const current=parts.find(r=>r[0]===s)
+  if(!current||!Number.isInteger(current[2])||current[2]<1)return null
+  const prefix=parts.filter(r=>r[0]<=s)
+  const continuous=prefix.length===s&&prefix.every(([num,,count],i)=>num===i+1&&Number.isInteger(count)&&count>0)
+  const before=continuous?prefix.slice(0,-1).reduce((sum,r)=>sum+r[2],0):0
+  const total=continuous&&parts.every(([num,,count],i)=>num===i+1&&Number.isInteger(count)&&count>0)?parts.reduce((sum,r)=>sum+r[2],0):0
+  if(!feed?.shows[k]&&(!continuous||before>=data[k].through))return null
+  return n=>{
+   if(!Number.isInteger(n)||n<1||n>current[2])return ''
+   return combine(continuous?find(k,before+n):'',mapped(k,s,n,current[2],before+n,total))
+  }
+ }
+ return {data,update,path,season,install,url,get feed(){return feed}}
 })()

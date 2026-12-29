@@ -135,7 +135,7 @@ function appCandidates(row){
  }
  return [...candidates.values()].slice(0,4)
 }
-function setup({saved,kind,player,autoplay,animeLabels,paths,browse,selected,directory:pathsData}){
+function setup({saved,kind,player,autoplay,animeLabels,animeFeed,paths,browse,selected,directory:pathsData}){
  setupDirectory(pathsData)
  if(inline){
   mode=params.get('browse')
@@ -146,7 +146,7 @@ function setup({saved,kind,player,autoplay,animeLabels,paths,browse,selected,dir
   return
  }
  pathSeries=Array.isArray(paths)?paths:[]
- playback.setup({saved,player,autoplay});episodeTypes.update(animeLabels)
+ playback.setup({saved,player,autoplay});episodeTypes.update(animeLabels);episodeTypes.install(animeFeed)
  load(saved)
  if((titleOnly||app)&&selected&&valid(selected.row?.[0])){
   selection=selected;mode=kind;direct=true
@@ -264,6 +264,16 @@ async function seasonQueue(id,num,seasons){
  const {episodes}=await metadata('season',{id,season:num},lang)
  const tagged=episodeTypes.season(id,num,seasons)
  return episodeQueue(episodes,num,seasons,tagged)
+}
+// Existing app installs may not pass a catalog feed yet. Refresh in the
+// shared catalog too when needed, without delaying details or playback.
+let labelRequest
+function labelFeed(){
+ if(episodeTypes.feed&&Date.now()-episodeTypes.feed.checked<3600000)return Promise.resolve(false)
+ if(!labelRequest)labelRequest=fetch(episodeTypes.url,{cache:'no-cache',credentials:'omit',redirect:'error',signal:AbortSignal.timeout(15000)})
+  .then(r=>r.ok?r.text():null).then(text=>episodeTypes.install(text)).catch(()=>false)
+  .finally(()=>{labelRequest=null})
+ return labelRequest
 }
 const episodePageSize=100
 function guideTMDB(id,item,event){
@@ -431,7 +441,23 @@ function guideTMDB(id,item,event){
  const part=source?.s===0?plan.specials:plan.parts.find(p=>p.s===source?.s)
  if(part)special=part.s===0
  const initial=part?part.before+1:1
- queueMicrotask(()=>{if(box.isConnected&&dlg.open)select(initial,part?source:null)})
+ queueMicrotask(()=>{
+  if(!box.isConnected||!dlg.open)return
+  select(initial,part?source:null)
+  labelFeed().then(changed=>{
+   if(!changed||!box.isConnected||!dlg.open||!episodeTypes.feed.shows[id])return
+   tags.clear()
+   for(const [s,rows] of loaded){
+    const tag=episodeTypes.season(id,s,seasons)
+    const p=plan.parts.find(p=>p.s===s)
+    if(!p||!tag)continue
+    for(const row of rows)row.tag=tag(row.number-p.before)
+   }
+   paint()
+   const rows=loaded.get(locate(number).s)
+   if(rows&&panel.querySelector('.episode-caption'))displayRow(rows,rows.findIndex(r=>r.number===number))
+  })
+ })
  return {box,action}
 }
 

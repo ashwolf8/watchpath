@@ -497,6 +497,7 @@ function libraryUI(){
  }
 }
 
+function installAnimeLabels(text){return episodeTypes.install(text)?(screen==='Details'?2:1):0}
 function updateCatalog(text){
  const rev=feedRevision
  const changed=applyReleases(db.films,text)
@@ -514,7 +515,7 @@ function catalogState(kind){
  }
  const directory=pathDirectory()
  const paths=scheduledPaths(db.films,k=>state['p:'+k],f=>f.im)
- return JSON.stringify({kind,saved,paths,directory,selected,player:true,autoplay:state['p:auto']===1,animeLabels:episodeTypes.data})
+ return JSON.stringify({kind,saved,paths,directory,selected,player:true,autoplay:state['p:auto']===1,animeLabels:episodeTypes.data,animeFeed:episodeTypes.feed})
 }
 function catalogWrite(id,value){
  if(/^[mt][1-9]\d{0,9}-\d{1,4}-\d{1,5}$/.test(id)){

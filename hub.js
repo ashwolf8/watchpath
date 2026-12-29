@@ -39,10 +39,21 @@ function importFeed(text){
 importFeed(rawStore.getItem(feedCache))
 updateSizes()
 function startReleases(){
+ const tagCache='wp.animeLabels.v1'
+ try{episodeTypes.install(rawStore.getItem(tagCache))}catch{}
+ async function labels(){
+  try{
+   const res=await fetch(episodeTypes.url,{cache:'no-cache',credentials:'omit',redirect:'error',signal:AbortSignal.timeout(15000)})
+   if(!res.ok)return
+   const text=await res.text()
+   if(episodeTypes.install(text))rawStore.setItem(tagCache,text)
+  }catch{/* Keep the last verified labels. */}
+ }
  let running=false,checked=0
  async function refresh(){
   if(running||document.hidden||Date.now()-checked<3600000)return
   running=true
+  labels()
   try{
    const res=await fetch(feedURL,{cache:'no-store',credentials:'omit',redirect:'error',signal:AbortSignal.timeout(15000)})
    if(!res.ok)return
@@ -67,7 +78,7 @@ const destinations={home:'Discover',movies:'Movies',shows:'TV Shows',anime:'Anim
 let collectionBack='home',collectionOrder=deviceStore.getItem('wp:collectionOrder')==='release'?'release':'timeline'
 let browseTerm='',browseCategory='All',browseLimit=15,backPosition=0,pathFilter='all'
 // Category tabs show individual titles until the visitor chooses a watch path.
-const catalogURL='/catalog/?v=3230'
+const catalogURL='/catalog/?v=3240'
 const titleKinds={movies:'movie',shows:'tv',anime:'anime'}
 let showPaths=false,titleState={}
 function switchBrowse(paths){
@@ -442,7 +453,7 @@ function openCatalog(kind,selected=null){
    return
   }
   const saved=JSON.parse(deviceStore.getItem('wp:catalog')||'{}')
-  if(action==='ready'){close.hidden=true;frame.contentWindow.postMessage({action:'start',saved,kind,selected,paths:scheduledPaths(items,k=>deviceStore.getItem('wp:'+k),f=>f.im||guide[f.id]?.im?.[0]),player:new URLSearchParams(location.search).get('player')==='bingeapi',autoplay:deviceStore.getItem('wp:auto')==='1',animeLabels:episodeTypes.data},location.origin)}
+  if(action==='ready'){close.hidden=true;frame.contentWindow.postMessage({action:'start',saved,kind,selected,paths:scheduledPaths(items,k=>deviceStore.getItem('wp:'+k),f=>f.im||guide[f.id]?.im?.[0]),player:new URLSearchParams(location.search).get('player')==='bingeapi',autoplay:deviceStore.getItem('wp:auto')==='1',animeLabels:episodeTypes.data,animeFeed:episodeTypes.feed},location.origin)}
   if(action!=='save'||!/^([mt][1-9]\d{0,9})(?:-\d{1,4}-\d{1,5})?$/.test(id)||typeof value!=='string'||value.length>3200)return
   if(value)saved[id]=value;else delete saved[id]
   deviceStore.setItem('wp:catalog',JSON.stringify(saved))

@@ -113,6 +113,33 @@ for(const through of [1215,1225,1226]){
 }
 console.log('Verified reviewed Detective Conan episode flags across daily updates.')
 assert.equal(run("JSON.parse(playback('lib-0409591-season-1')).list[25].label"),'E26 · Recap')
+// Out-of-order, stale or malformed catalog batches cannot replace a good cache.
+await import('./anime-test.mjs')
+const mappedLabels={version:1,checked:Date.now()-100,shows:{
+ t9999:[[1,0,6,6,[3],[5]],[1,6,6,6,[3],[1]]],
+ t1111:[[0,0,6,6,[6],[]],[0,6,0,4,[4],[1]]],
+ t65930:[[2,0,25,25,[4],[1]]],
+ t30983:[[0,0,0,1215,[1183],[]]]
+}}
+const testTags=vm.runInNewContext(read('ios/Resources/EpisodeTypes.js')+';episodeTypes')
+assert(testTags.install(JSON.stringify(mappedLabels)))
+assert(!testTags.install({...mappedLabels,checked:1}))
+for(const bad of [[[1,0,6,6,[7],[]]],[[1,0,6,6,[],[2]],[1,3,5,5,[3],[]]],[[0,0,0,5,[1],[]],[1,0,6,6,[1],[]]]]){
+ assert(!testTags.install({version:1,checked:Date.now(),shows:{t9999:bad}}))
+}
+const partTag=testTags.season('t9999',1,[[0,'',20],[1,'',12]])
+assert.deepEqual([1,3,5,7,9,13].map(partTag),['','Filler','Recap','Recap','Filler',''])
+assert.equal(testTags.season('t9999',1,[[1,'',6]])(7),'')
+assert.equal(testTags.season('t9999',0,[[0,'',20]]),null)
+assert.equal(testTags.season('t1111',2,[[1,'',6],[2,'',4]])(1),'Recap')
+assert.equal(testTags.season('t1111',2,[[1,'',6],[2,'',4]])(4),'Filler')
+assert.equal(testTags.season('t30983',1,[[1,'',1225]])(1225),'Filler')
+assert.equal(testTags.path({im:'tt5626028',season:2,episodes:25},1),'Recap')
+assert.equal(testTags.path({im:'tt5626028',season:1,episodes:13},1),'')
+const phoneTags=vm.runInNewContext(lib+'\n'+read('ios/Resources/Plan.js')+'\nsetup(catalog,"","test");installAnimeLabels(text);catalogState("anime")',{catalog,text:JSON.stringify(mappedLabels)})
+assert.deepEqual(JSON.parse(phoneTags).animeFeed,mappedLabels)
+console.log('Verified cross-client label transport, season splits, specials, reviewed cases and stale updates.')
+
 const {appendPage}=await import('./anime.mjs')
 const flags={n:0,filler:[],recap:[]}
 appendPage([{number:1,filler:true,recap:true},{number:2,filler:true,recap:false}],flags)

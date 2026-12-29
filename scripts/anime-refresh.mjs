@@ -1,5 +1,6 @@
 // Refresh a rotating set of public MAL IDs. No user or library data is needed.
 import fs from 'node:fs'
+import vm from 'node:vm'
 import {pathToFileURL} from 'node:url'
 import {readSeries} from './anime.mjs'
 const day=86400000
@@ -67,13 +68,14 @@ export function pending(sources,cache,now){
 async function main(){
  const res=await fetch('https://getwatchpath.com/catalog/data/anime.json',{signal:AbortSignal.timeout(30000)})
  if(!res.ok)throw Error('Catalog unavailable')
- const {series,sources}=mappings(await res.json())
+ const index=await res.json()
+ const {series,sources}=mappings(index)
  if(Object.keys(series).length<3900||sources.size<4900||!series.t30983)throw Error('Incomplete anime index')
  const cache=fs.existsSync('cache.json')?JSON.parse(fs.readFileSync('cache.json','utf8')):{}
  const start=Date.now(),due=pending(sources,cache,start)
  const budget=process.env.GITHUB_EVENT_NAME==='push'?60:360
  let ok=0,failed=0
- for(const {mal,count} of due){
+ for(const {mal} of due){
   if(ok+failed>=budget||Date.now()-start>460000)break
   const prev=cache[mal]
   try{
@@ -92,7 +94,21 @@ async function main(){
  console.log('Mapped '+Object.keys(series).length+' series, '+sources.size+' sources. Updated '+ok+', deferred '+failed+', remaining '+(due.length-ok-failed))
  if(!ok&&!failed&&fs.existsSync('cache.json'))return
  const feed=buildLabels(series,cache,start)
+ const ids=[...sources.keys()]
+ const attempted=ids.filter(k=>cache[k]).length
+ const covered=ids.filter(k=>cache[k]?.through).length
+ const total=Object.keys(index).filter(tv).length
+ const report=[
+  '## Anime episode labels',
+  Object.keys(series).length+' of '+total+' series have usable guide mappings.',
+  attempted+' of '+ids.length+' source IDs tried, '+covered+' have validated episode lists.',
+  Object.keys(feed.shows).length+' series have published filler or recap flags.',
+  'This batch updated '+ok+' guides and deferred '+failed+' for retry.'
+ ].join('\n\n')
  const body=JSON.stringify(feed)
+ const client=vm.runInNewContext(fs.readFileSync('ios/Resources/EpisodeTypes.js','utf8')+';episodeTypes')
+ if(!client.install(body))throw Error('Client validation failed. Keeping the last published labels.')
+ if(process.env.GITHUB_STEP_SUMMARY)fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY,report+'\n')
  if(body.length>1000000||!Object.keys(feed.shows).length)throw Error('Unexpected label feed')
  console.log('Publishing '+Object.keys(feed.shows).length+' series with positive flags')
  fs.writeFileSync('labels.json',body)

@@ -141,3 +141,11 @@ My Library opens directly to Saved titles on the website and iPhone. Filter by M
 ## Episode picker in 3.13.1
 
 On the website and iPhone, series details show numbered episodes in groups of 100, with a shorter final page when needed. Enter a number to jump to it, or use the arrows to browse. Regular episodes count up across the series. Specials stay separate. The player and saved progress continue to use the original TMDB season and episode IDs. The guide opens to the linked episode or the most recent resume point when available.
+
+## Automatic anime labels in 3.14
+
+The hourly [anime workflow](.github/workflows/anime.yml) scans the public series mappings produced by the daily catalog build. New sources enter the rotation automatically. Each batch checks up to 360 MyAnimeList entries through [Jikan Edge](https://jikan.lucashdo.com/docs), stopping after about eight minutes or on a rate-limit response. Incomplete or open-ended guides are due daily and completed guides every 14 days. The first pass takes multiple runs. Failed requests retain prior valid labels. Run the workflow manually to advance the queue.
+
+The anime-live branch stores scan state in cache.json and publishes only positive episode flags in labels.json. The website and iPhone check that shared file at startup and hourly while active. Their last valid copy and the existing reviewed episode lists remain available if the source is down. No viewing or account data is needed by the updater.
+
+Regular parts use their mapped episode offsets. Absolute guides skip specials. Overlapping or unverified mappings stay unmarked. Recap takes precedence over filler. No label means there is no verified flag for that episode. The catalog uses TMDB series IDs. Curated paths use verified IMDb links where numbering agrees. Run node scripts/anime-test.mjs and node scripts/test.mjs to test the mapping and both clients.

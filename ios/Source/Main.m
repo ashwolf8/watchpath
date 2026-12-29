@@ -109,7 +109,7 @@ static NSString *readFile(NSString *n,NSString *type){
  [self loadCatalog];
 }
 - (void)loadCatalog {
- [self.web loadRequest:[NSURLRequest requestWithURL:[NSURL URLWithString:@"https://getwatchpath.com/catalog/?v=3230"] cachePolicy:NSURLRequestReloadIgnoringLocalCacheData timeoutInterval:25]];
+ [self.web loadRequest:[NSURLRequest requestWithURL:[NSURL URLWithString:@"https://getwatchpath.com/catalog/?v=3240"] cachePolicy:NSURLRequestReloadIgnoringLocalCacheData timeoutInterval:25]];
 }
 - (void)closeCatalog {
  [self.web.configuration.userContentController removeScriptMessageHandlerForName:@"catalog"];
@@ -311,6 +311,8 @@ static NSString *readFile(NSString *n,NSString *type){
  if(animeIDs)[js[@"libraryAnime"] callWithArguments:@[animeIDs]];
  NSString *feed=[[NSUserDefaults standardUserDefaults] stringForKey:@"watchpath.episodes.v1"];
  if(feed)[js[@"updateCatalog"] callWithArguments:@[feed]];
+ NSString *labels=[NSUserDefaults.standardUserDefaults stringForKey:@"wp.animeLabels.v1"];
+ if(labels)[js[@"installAnimeLabels"] callWithArguments:@[labels]];
  [self step:@"Preparing controls"];
  scroll=[UIScrollView new];scroll.contentInsetAdjustmentBehavior=2;[self.view addSubview:scroll];
  tabs=[UIView new];tabs.backgroundColor=rgb(0x15171e);[self.view addSubview:tabs];
@@ -399,6 +401,26 @@ static NSString *readFile(NSString *n,NSString *type){
   dispatch_async(dispatch_get_main_queue(),^{view.image=poster;});
  }] resume];
 }
+- (void)refreshAnimeLabels {
+ NSURL *url=[NSURL URLWithString:@"https://raw.githubusercontent.com/ashwolf8/watchpath/anime-live/labels.json"];
+ NSURLRequest *request=[NSURLRequest requestWithURL:url cachePolicy:NSURLRequestReloadIgnoringLocalCacheData timeoutInterval:15];
+ __weak WatchPathController *weakSelf=self;
+ [[[NSURLSession sharedSession] dataTaskWithRequest:request completionHandler:^(NSData *data,NSURLResponse *response,NSError *error){
+  if(error||![response.URL isEqual:url]||![response isKindOfClass:NSHTTPURLResponse.class]||
+     ((NSHTTPURLResponse *)response).statusCode!=200||data.length>1000000)return;
+  NSString *json=[[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding];
+  dispatch_async(dispatch_get_main_queue(),^{
+   WatchPathController *c=weakSelf;
+   if(!json||!c||!c->launched)return;
+   int result=[[c->js[@"installAnimeLabels"] callWithArguments:@[json]] toInt32];
+   if(result){
+    [NSUserDefaults.standardUserDefaults setObject:json forKey:@"wp.animeLabels.v1"];
+    if(result==2)[c draw:0];
+   }
+  });
+ }] resume];
+}
+
 - (void)refreshCatalog {
  if(!launched || checkingCatalog)return;
  if(NSDate.date.timeIntervalSince1970-lastInbox>=300)[self fetchInbox:NO];
@@ -407,6 +429,7 @@ static NSString *readFile(NSString *n,NSString *type){
  if(lastCheck>0 && now>=lastCheck && now-lastCheck<3600)return;
  lastCheck=now;
  requestedCards=nil;
+ [self refreshAnimeLabels];
  [self loadDiscover:YES];
  [self updateEpisodeAlerts];
  if([[self run:@"refreshDates"] toBool])[self draw:0];
