@@ -237,3 +237,15 @@ dialog.catalog-window{position:fixed;inset:0;background:#0c0e12;border:0;padding
 @media(max-width:680px){.headerActions{gap:6px}#signIn{padding-inline:13px}#wp-notifications{min-width:40px;width:40px;height:40px}#settings{width:32px}}
 @media(max-width:390px){header>div{padding-inline:10px!important;gap:4px}.headerActions{gap:4px}#signIn{padding-inline:10px;font-size:13px}header .brand{font-size:18px;gap:5px}header .brand svg{width:25px}#wp-inbox .wp-inbox-controls{padding-inline:12px;gap:5px}.wp-inbox-controls [data-view]{padding-inline:10px}}
 #wp-notifications span[hidden]{display:none}
+#wp-inbox .wp-notice-line{display:grid;grid-template-columns:minmax(0,1fr) 44px;gap:4px;align-items:center;border-radius:14px;padding-right:7px;margin:4px 0}
+#wp-inbox .wp-notice-line.fresh{background:#1e2824}
+#wp-inbox .wp-notice-line .wp-notice{margin:0;background:transparent;gap:10px}
+#wp-inbox .wp-notice-mark{width:44px;height:44px;display:grid;place-items:center;border:1px solid transparent;background:#272e39;color:#bbc6d6;border-radius:12px;padding:0}
+#wp-inbox .fresh .wp-notice-mark{background:#2b3b2a;color:var(--green)}
+#wp-inbox .wp-notice-mark:is(:hover,:focus-visible){color:var(--green);border-color:var(--green)}
+#wp-inbox .wp-notice-mark svg,.wp-notice-menu svg{width:20px;height:20px}
+dialog.wp-notice-menu{margin:0;padding:5px;width:max-content;background:#202630;border:1px solid #414a5b;border-radius:13px;box-shadow:0 10px 32px #0007}
+dialog.wp-notice-menu::backdrop{background:transparent}
+.wp-notice-menu button{display:flex;align-items:center;gap:10px;padding:10px 14px;color:#fff;background:transparent;border:0;font-size:14px}
+.wp-notice-menu button:is(:hover,:focus-visible){background:#32402c;color:var(--green)}
+@media(max-width:380px){#wp-inbox .wp-notice-line .wp-notice{grid-template-columns:34px minmax(0,1fr) 8px;gap:7px;padding:8px 5px}.wp-notice-art,.wp-notice-art img{width:34px;height:50px}}

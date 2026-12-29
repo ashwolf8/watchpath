@@ -288,6 +288,18 @@ static NSString *readFile(NSString *n,NSString *type){
 }
 - (UIButton*)button:(NSString*)title style:(NSString*)style size:(double)size tag:(NSInteger)tag {
  UIButton *b=[UIButton buttonWithType:0];b.tag=tag;
+ if([style isEqualToString:@"markRead"]||[style isEqualToString:@"markUnread"]){
+  BOOL read=[style isEqualToString:@"markRead"];
+  UIImageSymbolConfiguration *cfg=[UIImageSymbolConfiguration configurationWithPointSize:size weight:UIImageSymbolWeightMedium];
+  [b setImage:[UIImage systemImageNamed:read?@"checkmark":@"envelope.badge" withConfiguration:cfg] forState:UIControlStateNormal];
+  b.tintColor=rgb(read?0xc1fa65:0xb3bece);
+  b.backgroundColor=rgb(read?0x243123:0x202530);
+  b.layer.cornerRadius=13;
+  b.accessibilityLabel=title;
+  b.accessibilityHint=@"Updates this notification without opening the episode";
+  [b addTarget:self action:@selector(press:) forControlEvents:UIControlEventTouchUpInside];
+  return b;
+ }
  if([style hasPrefix:@"notice"]){
   BOOL unread=[style isEqualToString:@"noticeNew"];
   b.backgroundColor=rgb(unread?0x1c2420:0x181c23);
@@ -360,6 +372,18 @@ static NSString *readFile(NSString *n,NSString *type){
    v=[UIView new];v.backgroundColor=rgb([style isEqualToString:@"lime"]?0xc1fa65:0x2b2e36);v.layer.cornerRadius=3;
   }else v=[self button:s style:style size:size tag:tag];
   v.frame=frame;if([style hasPrefix:@"alertBell"])v.layer.cornerRadius=frame.size.height/2;[content addSubview:v];
+  if([style hasPrefix:@"notice"]&&r.count>9){
+   NSString *key=r[9];
+   BOOL unread=[style isEqualToString:@"noticeNew"];
+   __weak WatchPathController *weakSelf=self;
+   UIAction *change=[UIAction actionWithTitle:unread?@"Mark as read":@"Mark as unread" image:[UIImage systemImageNamed:unread?@"checkmark":@"envelope.badge"] identifier:nil handler:^(UIAction *action){
+    WatchPathController *c=weakSelf;
+    if(!c)return;
+    [c->js[@"markNotice"] callWithArguments:@[key,@(unread)]];
+    [c refresh:0];
+   }];
+   ((UIButton *)v).menu=[UIMenu menuWithChildren:@[change]];
+  }
   if([style hasPrefix:@"alertBell"]&&[s integerValue]>0){
    NSInteger n=[s integerValue];
    CGFloat w=n>99?30:n>9?23:19;

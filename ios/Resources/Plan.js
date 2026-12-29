@@ -438,9 +438,9 @@ function alertLibrary(zone){
 }
 
 // Reading a release notice leaves the watched and playback keys untouched.
-let inboxItems=[],inboxMessage='Checking for new episodes…',inboxFrom='Library'
+let inboxUnread=false,inboxItems=[],inboxMessage='Checking for new episodes…',inboxFrom='Library'
 function openInbox(){
- if(screen!=='Inbox')inboxFrom=screen
+ if(screen!=='Inbox'){inboxFrom=screen;inboxUnread=false}
  screen='Inbox'
  return 'inbox'
 }
@@ -460,29 +460,37 @@ function updateInbox(json,reset){
  }catch{inboxMessage='Unable to refresh. Check your connection.'}
 }
 function unreadEpisodes(){return inboxItems.filter(v=>!state['p:notice:'+v.key])}
+function markNotice(key,read){
+ if(typeof read==='boolean'&&inboxItems.some(v=>v.key===key))set('p:notice:'+key,read)
+}
 function inboxUI(){
  button('‹  Back',16,y,73,42,()=>go(inboxFrom),'link')
  button('Alert settings',114,y,139,42,()=> 'alerts','link')
  button('Refresh',265,y,94,42,()=> 'inboxRefresh','panel')
  y+=52
  head('New episodes')
- const count=unreadEpisodes().length
- label(count+' unread  ·  Last 30 days',16,y,191,44,14,'mut')
- if(count)button('Mark all as read',207,y,152,44,()=>{for(const v of unreadEpisodes())set('p:notice:'+v.key,true)},'link',14)
- y+=48
+ const unread=unreadEpisodes(),visible=inboxUnread?unread:inboxItems
+ label(unread.length+' unread  ·  Last 30 days',16,y,343,24,14,'mut')
+ y+=33
+ button('All',16,y,65,44,()=>{inboxUnread=false},inboxUnread?'panel':'lime',14)
+ button('Unread',89,y,96,44,()=>{inboxUnread=true},inboxUnread?'lime':'panel',14)
+ if(unread.length)button('Mark all as read',207,y,152,44,()=>{for(const v of unreadEpisodes())set('p:notice:'+v.key,true)},'link',14)
+ y+=54
  if(inboxMessage)para(inboxMessage)
- if(!inboxItems.length&&!inboxMessage)para('You’re all caught up. New episodes from saved shows, anime and followed paths will appear here.')
+ if(!visible.length&&!inboxMessage)para(inboxUnread?'You’re all caught up. Choose All to see episodes you’ve read.':'New episodes from saved shows, anime and followed paths will appear here.')
  let previous=''
- for(const v of inboxItems){
+ for(const v of visible){
   const when=v.time?new Date(v.time):new Date(v.day+'T12:00:00')
   const date=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][when.getMonth()]+' '+when.getDate()+', '+when.getFullYear()
   if(previous!==date){label(date,16,y,343,35,14,'mut');y+=37;previous=date}
-  const read=state['p:notice:'+v.key]
-  const text=v.title+'\nS'+v.s+' E'+v.n+(v.name?'  ·  '+v.name:'')
-  button(text,16,y,343,76,()=>{
-   set('p:notice:'+v.key,true)
+  const read=!!state['p:notice:'+v.key]
+  const code='S'+v.s+' E'+v.n
+  button(v.title+'\n'+code+(v.name?'  ·  '+v.name:''),16,y,285,76,()=>{
+   markNotice(v.key,true)
    return 'episode:'+v.id+':'+v.s+':'+v.n
   },read?'noticeRead':'noticeNew',15)
+  elements[elements.length-1].push(v.key)
+  button((read?'Mark as unread':'Mark as read')+' · '+v.title+' '+code,309,y+13,50,50,()=>markNotice(v.key,!read),read?'markUnread':'markRead',19)
   y+=85
  }
 }

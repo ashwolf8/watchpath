@@ -105,6 +105,8 @@ function wpIcon(key){
  const paths={
   bell:'M18 9a6 6 0 0 0-12 0c0 6-3 6-3 8h18c0-2-3-2-3-8Z M10 21a3 3 0 0 0 4 0',
   bellMuted:'M4 3l16 18 M9 3.8A6 6 0 0 1 18 9c0 2 .35 3.3 1 4.5 M6 8c0 7-3 7-3 9h13 M10 21a3 3 0 0 0 4 0',
+  read:'M4 12.5l5 5L20 6.5',
+  unread:'M13 5H4a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-7 M3 7l9 6 4-3 M22 5a3 3 0 1 1-6 0 3 3 0 1 1 6 0Z',
   calendar:'M4 5h16v16H4z M4 10h16 M8 3v4 M16 3v4 M8 14h2 M14 14h2 M8 17h2',
   home:'M12 2a10 10 0 1 0 .01 0 M16 8l-2.5 5.5L8 16l2.5-5.5Z',
   movies:'M3 9h18v11H3z M3 9L2 5l18-3 1 4L3 9M7 5l3 3m3-4 3 3',
@@ -315,7 +317,8 @@ const episodeInbox=(()=>{
    const day=(v.time?new Date(v.time):new Date(v.day+'T12:00:00')).toLocaleDateString(undefined,{weekday:'short',month:'short',day:'numeric'})
    if(date!==day){date=day;add(list,'h3',day)}
    const fresh=!seen.has(v.key)
-   const b=add(list,'button','',fresh?'wp-notice fresh':'wp-notice')
+   const line=add(list,'div','',fresh?'wp-notice-line fresh':'wp-notice-line')
+   const b=add(line,'button','',fresh?'wp-notice fresh':'wp-notice')
    b.type='button';b.setAttribute('aria-label',(fresh?'Unread · ':'')+v.title+' · Season '+v.s+' episode '+v.n+' · '+(v.name||''))
    const art=add(b,'span','','wp-notice-art')
    if(/^\/[\w-]+\.(jpg|png|webp)$/.test(v.poster)){
@@ -326,17 +329,48 @@ const episodeInbox=(()=>{
    add(copy,'strong',v.title).dir='auto'
    add(copy,'span','S'+v.s+' E'+v.n+(v.name?' · '+v.name:'')).dir='auto'
    add(b,'span','','wp-notice-dot')
+   const action=add(line,'button','','wp-notice-mark')
+   const label=fresh?'Mark as read':'Mark as unread'
+   action.type='button'
+   action.title=label
+   action.setAttribute('aria-label',label+' · '+v.title+' S'+v.s+' E'+v.n)
+   action.innerHTML=wpIcon(fresh?'read':'unread')
+   const change=()=>{
+    const index=[...list.querySelectorAll('.wp-notice-mark')].indexOf(action)
+    mark([v],fresh)
+    const buttons=list.querySelectorAll('.wp-notice-mark')
+    const next=buttons[index]||buttons[index-1]||box.querySelector('[data-view="all"]')
+    next.focus({preventScroll:true})
+   }
+   action.onclick=change
+   b.oncontextmenu=e=>{
+    e.preventDefault()
+    const menu=document.createElement('dialog')
+    menu.className='wp-notice-menu'
+    menu.setAttribute('aria-label','Notification actions')
+    const option=add(menu,'button',label)
+    option.type='button'
+    option.insertAdjacentHTML('afterbegin',action.innerHTML)
+    box.append(menu)
+    menu.onclose=()=>menu.remove()
+    menu.onclick=ev=>{if(ev.target===menu)menu.close()}
+    option.onclick=()=>{menu.close();if(rows.some(row=>row.key===v.key))change()}
+    menu.showModal()
+    const rect=b.getBoundingClientRect()
+    menu.style.left=Math.max(8,Math.min(e.clientX||rect.left,innerWidth-menu.offsetWidth-8))+'px'
+    menu.style.top=Math.max(8,Math.min(e.clientY||rect.top,innerHeight-menu.offsetHeight-8))+'px'
+   }
    b.onclick=()=>{mark([v]);openCatalog('episode:'+v.id+':'+v.s+':'+v.n)}
   }
   list.scrollTop=previous
  }
- function mark(entries){
+ function mark(entries,read=true){
   for(const v of entries){
-   if(seen.has(v.key))continue
-   seen.add(v.key)
+   if(seen.has(v.key)===read)continue
+   if(read)seen.add(v.key);else seen.delete(v.key)
    if(accountId){
     clock=Math.max(clock+1,Date.now())
-    outbox['p:notice:'+v.key]=[clock,crypto.randomUUID(),true]
+    outbox['p:notice:'+v.key]=[clock,crypto.randomUUID(),read]
    }
   }
   deviceStore.setItem(storage,JSON.stringify([...seen]))
@@ -346,8 +380,9 @@ const episodeInbox=(()=>{
  function restore(records){
   let changed=false
   for(const [k,row] of Object.entries(records)){
-   if(!/^p:notice:t[1-9]\d{0,8}-\d{1,4}-\d{1,5}$/.test(k)||row[2]!==true||seen.has(k.slice(9)))continue
-   seen.add(k.slice(9));changed=true
+   if(!/^p:notice:t[1-9]\d{0,8}-\d{1,4}-\d{1,5}$/.test(k)||typeof row[2]!=='boolean'||seen.has(k.slice(9))===row[2])continue
+   if(row[2])seen.add(k.slice(9));else seen.delete(k.slice(9))
+   changed=true
   }
   if(changed){deviceStore.setItem(storage,JSON.stringify([...seen]));paint()}
   refresh()
