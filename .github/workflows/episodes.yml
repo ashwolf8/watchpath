@@ -1,9 +1,13 @@
 name: WatchPath full catalog episode check
 on:
   schedule:
-    - cron: '9 * * * *'
+    - cron: '11,26,41,56 * * * *'
   workflow_dispatch:
     inputs:
+      benchmark:
+        description: Time 48 previous titles and scan 120 new titles
+        type: boolean
+        default: false
       pilot:
         description: Run a short verification batch
         type: boolean
@@ -23,9 +27,17 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: 22
+      - uses: actions/cache/restore@v5
+        continue-on-error: true
+        with:
+          path: episode-index.json
+          key: watchpath-tvmaze-v1-latest
+          restore-keys: |
+            watchpath-tvmaze-v1-
       - name: Verify matching rules and restore scan progress
         run: |
           node scripts/episode-test.mjs
+          node scripts/episode-speed-test.mjs
           ref=$(git ls-remote origin refs/heads/episode-live)
           if [ -n "$ref" ]; then
             git fetch --depth=1 origin refs/heads/episode-live
@@ -36,15 +48,20 @@ jobs:
             git rev-parse FETCH_HEAD > previous-commit
           fi
       - name: Compare public episode guides
+        id: scan
         env:
+          BENCHMARK: ${{ inputs.benchmark }}
           PILOT: ${{ inputs.pilot }}
         run: |
-          if [ "$PILOT" = "true" ]; then
+          if [ "$BENCHMARK" = "true" ]; then
+            node scripts/episode-scan.mjs --benchmark
+          elif [ "$PILOT" = "true" ]; then
             node scripts/episode-scan.mjs --pilot
           else
             node scripts/episode-scan.mjs
           fi
       - name: Publish the validated corrections and progress together
+        if: steps.scan.outputs.publish == 'true'
         run: |
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'

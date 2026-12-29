@@ -112,6 +112,18 @@ export function workList(ids,state,day,budget){
   else if(Math.abs(when)<=day)due.push(id)
  }
  due.sort((a,b)=>Math.abs(state[a])-Math.abs(state[b]))
- const urgent=due.splice(0,Math.floor(budget/5))
- return [...urgent,...fresh.slice(0,budget-urgent.length),...due].slice(0,budget)
+ // Interleave rechecks so a time-limited run still advances the first pass.
+ const jobs=[]
+ let i=0,j=0
+ while(jobs.length<budget&&(i<fresh.length||j<due.length)){
+  if(j<due.length&&(i===fresh.length||jobs.length%5===0))jobs.push(due[j++])
+  else jobs.push(fresh[i++])
+ }
+ return jobs
+}
+
+// Fixed strata give a repeatable sample across the popularity-ordered queue.
+export function sample(ids,size){
+ if(size>=ids.length)return ids.slice()
+ return Array.from({length:size},(_,i)=>ids[Math.floor((i+0.5)*ids.length/size)])
 }
