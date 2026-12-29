@@ -308,7 +308,11 @@ const hubScript=read('hub.js')
 const catalogVersion=read('catalog/index.html').match(/src="catalog\.mjs\?v=(\d+)"/)[1]
 assert(html.includes('src="hub.js?v='+catalogVersion+'"'),'Refresh the hub URL when changing the catalog version')
 assert(hubScript.includes("const catalogURL='/catalog/?v="+catalogVersion+"'"),'Refresh the catalog frame URL too')
-assert.doesNotMatch(read('catalog/catalog.mjs'),/afterframe\.my\/title\//i)
+const nativeCatalog=read('ios/Source/Main.m')
+assert(nativeCatalog.includes('@"https://getwatchpath.com/catalog/?v='+catalogVersion+'"'),'Refresh the iPhone catalog URL too')
+assert.doesNotMatch(nativeCatalog,/afterframe\.my/i,'Keep Afterframe out of the app’s external link list')
+assert.doesNotMatch(read('catalog/catalog.mjs'),/afterframe\.my\/title\/|open on afterframe/i)
+console.log('Verified website and iPhone catalog versions and removed title links.')
 const browserShell=hubScript.slice(hubScript.indexOf('const destinations='),hubScript.indexOf('const initialBrowse='))
 run(`
 let section='home'
