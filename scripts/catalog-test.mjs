@@ -3,6 +3,12 @@ import {join} from 'node:path'
 import assert from 'node:assert/strict'
 import {words,rank,bucket,normal} from '../catalog/search.mjs'
 const read=n=>JSON.parse(readFileSync(join(process.argv[2],n+'.json'),'utf8'))
+const tr=read('turkish')
+assert(tr.checked&&tr.rows.length>=2200&&tr.rows.length===new Set(tr.rows.map(r=>r[0])).size)
+assert(tr.rows.some(r=>r[0]==='t74823'))
+const indexed=new Set()
+for(let i=0;i<256;i++)for(const [id] of read('id-'+i))if(id.startsWith('t'))indexed.add(id)
+for(const [id] of tr.rows)assert(indexed.has(id),id)
 const m=read('manifest'),a=read('anime')
 assert.deepEqual(read('anime-ids'),Object.keys(a))
 for(const [kind,total] of Object.entries(m.counts)){

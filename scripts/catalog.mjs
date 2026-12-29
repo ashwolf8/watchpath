@@ -57,6 +57,13 @@ for(const [type,prefix] of [['movie','m'],['tv_series','t']]){
  }
  console.log(type,entries.length)
 }
+const turkish=JSON.parse(fs.readFileSync(join(src,'turkish.json'),'utf8'))
+for(const [id,title,,,,,popularity] of turkish.rows){
+ if(seen.has(id))continue
+ seen.add(id)
+ entries.push({row:[id,title],p:popularity||0})
+}
+write('turkish',turkish)
 entries.sort((a,b)=>b.p-a.p||Number(a.row[0].slice(1))-Number(b.row[0].slice(1)))
 const lookup=Array.from({length:256},()=>[])
 const lists={movie:[],tv:[],anime:[]},bins=Array.from({length:1024},()=>[])

@@ -35,6 +35,7 @@ function get(path:string,lang:string,params:Record<string,string>={}):Promise<an
 }
 function basic(d:any,kind:string){
  return {id:kind[0]+d.id,title:d.title||d.name||d.original_title||d.original_name,original:d.original_title||d.original_name,
+ origin:d.origin_country,language:d.original_language,popularity:d.popularity,
  date:d.release_date||d.first_air_date,poster:d.poster_path,backdrop:d.backdrop_path,
  rating:d.vote_average,votes:d.vote_count,overview:d.overview||''}
 }
@@ -105,6 +106,29 @@ Deno.serve(async req=>{
    const route=arg('op'),p=arg('page')||'1'
    if(/^[1-9]\d{0,2}$/.test(p)&&Number(p)<=500){
     const params:Record<string,string>={page:p}
+    if(route==='origin'){
+     const group=arg('group')
+     const filters:Record<string,Record<string,string>>={
+      jp:{with_origin_country:'JP'},kr:{with_origin_country:'KR'},in:{with_origin_country:'IN'},
+      ar:{with_original_language:'ar'},tr:{with_origin_country:'TR'},turkish:{with_original_language:'tr'}
+     }
+     if(!Object.hasOwn(filters,group))return reply({error:'unknown_group'},400)
+     const params:Record<string,string>={...filters[group],page:p,include_adult:'false',sort_by:'popularity.desc'}
+     if(arg('order')==='top'){
+      params.sort_by='vote_average.desc'
+      params['vote_count.gte']='10'
+     }
+     if(kind==='tv'&&!arg('gte')&&!arg('lte'))params.include_null_first_air_dates='true'
+     const date=kind==='tv'?'first_air_date':'primary_release_date'
+     for(const key of ['gte','lte']){
+      const v=arg(key)
+      if(!v)continue
+      if(!/^(18|19|20|21)\d\d-\d\d-\d\d$/.test(v)||!Number.isFinite(Date.parse(v)))return reply({error:'bad_date'},400)
+      params[date+'.'+key]=v
+     }
+     const data=await get('discover/'+kind,lang,params)
+     return reply({items:data.results.filter((a:any)=>!a.adult).map((a:any)=>basic(a,kind)),page:data.page,pages:data.total_pages,total:data.total_results},200,3600)
+    }
     let path=''
     if(route==='search'&&arg('query').trim()&&arg('query').length<=120){
      params.query=arg('query').trim();params.include_adult='false';path='search/'+kind

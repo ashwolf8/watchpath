@@ -1,3 +1,4 @@
+import {buildTurkish} from './turkish.mjs'
 import {packSchedule} from './schedule.mjs'
 import {mkdirSync,cpSync,writeFileSync} from 'node:fs'
 import {execFileSync} from 'node:child_process'
@@ -31,6 +32,12 @@ const license=await get('https://www.afterframe.my/anime-data.txt',b=>b.includes
 writeFileSync(dst+'/catalog/credits.txt',license)
 writeFileSync(source+'/anime-index.json',await get('https://www.afterframe.my/anime-index.json',b=>b.length>100000&&JSON.parse(b).credit.includes('ODbL')))
 writeFileSync(source+'/anime.jsonl',await get('https://github.com/cedya77/anime-offline-database/releases/latest/download/anime-offline-database.jsonl',b=>b.length>30000000))
+const turkish=source+'/turkish.json'
+try{await buildTurkish(turkish)}
+catch(e){
+ console.warn('::warning::Turkish series refresh failed. Reusing last verified list.',e.message)
+ writeFileSync(turkish,await get('https://getwatchpath.com/catalog/data/turkish.json',b=>JSON.parse(b).rows?.length>=2200))
+}
 execFileSync(process.execPath,['--max-old-space-size=4608','scripts/catalog.mjs',source],{stdio:'inherit'})
 execFileSync(process.execPath,['scripts/catalog-test.mjs',dst+'/catalog/data'],{stdio:'inherit'})
 // Keep the catalog deployable even during a schedule outage.

@@ -78,7 +78,7 @@ const destinations={home:'Discover',movies:'Movies',shows:'TV Shows',anime:'Anim
 let collectionBack='home',collectionOrder=deviceStore.getItem('wp:collectionOrder')==='release'?'release':'timeline'
 let browseTerm='',browseCategory='All',browseLimit=15,backPosition=0,pathFilter='all'
 // Category tabs show individual titles until the visitor chooses a watch path.
-const catalogURL='/catalog/?v=3240'
+const catalogURL='/catalog/?v=3250'
 const titleKinds={movies:'movie',shows:'tv',anime:'anime'}
 let showPaths=false,titleState={}
 function switchBrowse(paths){
@@ -120,7 +120,7 @@ function updateBrowseSaved(){
 addEventListener('message',e=>{
  const frame=$('wp-title-grid')
  if(!frame||e.origin!==location.origin||e.source!==frame.contentWindow)return
- const {action,height,row,display,alias,query,page,sort}=e.data||{}
+ const {action,height,row,display,alias,query,page,sort,region,regionYear}=e.data||{}
  const kind=frame.dataset.kind
  if(action==='ready'){
   frame.contentWindow.postMessage({action:'start',kind,saved:browseSaved(),browse:titleState},location.origin)
@@ -129,7 +129,7 @@ addEventListener('message',e=>{
  }else if(action==='pageTop'){
   scrollTo(0,0)
  }else if(action==='browseState'&&typeof query==='string'&&Number.isSafeInteger(page)&&page>=0){
-  titleState={query:query.slice(0,120),page,sort}
+  titleState={query:query.slice(0,120),page,sort,region,regionYear}
  }else if(action==='title'&&Array.isArray(row)&&/^[mt][1-9]\d{0,9}$/.test(row[0])&&typeof row[1]==='string'){
   openCatalog(kind,{row,alias,candidates:titlePaths(row,display,alias)})
  }

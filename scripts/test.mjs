@@ -471,3 +471,29 @@ libraryTap('Show more titles')
 assert.equal(libraryRun("render()[0].filter(r=>r[7]==='remote').length"),33)
 assert.equal(libraryRun("discoverMissing().split(',').length"),6)
 console.log('Verified direct saved grid, category filters, legacy anime, search, pagination, removal, playback and path tabs.')
+
+{
+ const {regionalPage,turkishMatches}=await import('../catalog/origins.mjs')
+ const {turkishSeries}=await import('./turkish.mjs')
+ const sample=await turkishSeries(async group=>({page:1,pages:1,total:2,items:[
+  {id:'t74823',original:'Çukur',title:'The Pit',date:'2017-10-23',rating:8,votes:20},
+  {id:group==='tr'?'t1':'t2',original:'Kısa',title:'Short'}]}))
+ assert.equal(sample.rows.length,3)
+ for(const term of ['cukur','Çukur','the pit','74823'])assert.equal(turkishMatches(sample.rows,term,'2017','popular')[0][0],'t74823')
+ assert.equal(turkishMatches(sample.rows,'kisa','','popular').length,2)
+ assert.equal(turkishMatches(sample.rows,'','','top').length,1)
+ await assert.rejects(turkishSeries(async()=>({page:1,pages:2,total:40,items:[]})))
+ const result=await regionalPage({kind:'movie',group:'in',term:'film',page:0,active:()=>true,metadata:async op=>op==='search'?
+  {items:[{id:'m1'},{id:'m2'}],pages:1}:{items:[{id:'m1',origin:['IN'],language:'ta',title:'Film'},{id:'m2',origin:['JP']}]}})
+ assert.deepEqual(result.rows,[['m1','Film']])
+ let final
+ await loadSchedule({store:{t1:{title:'Show'},t2:{title:'Ended'},t3:{title:'Offline'},t4:{title:'Waiting'},m1:{}},paths:[],lang:'en',active:()=>true,
+  json:async()=>({checked:1,rows:[],shows:{}}),metadata:async(op,{id,season})=>{
+   if(id==='t3')throw Error()
+   if(op==='season')return {episodes:season===2?[[3,'New','2098-01-01']]:[]}
+   return {status:id==='t2'?'Ended':'Returning Series',seasons:id==='t1'?[[1,'2020-01-01'],[2,null]]:[]}
+  },report:r=>final=r})
+ assert.deepEqual(final.rows.map(e=>e.id),['t1'])
+ assert.deepEqual(final.missing.map(e=>[e.title,e.group]),[['Ended','Finished series'],['Offline','Could not check'],['Waiting','Awaiting a date']])
+ console.log('Verified undated anime, season dates, regional searches and Turkish title merging.')
+}

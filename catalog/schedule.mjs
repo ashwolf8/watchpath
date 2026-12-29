@@ -55,11 +55,25 @@ export async function loadSchedule({store,paths,lang,metadata,json,active,report
  const ids=Object.keys(store).filter(id=>/^t[1-9]\d{0,8}$/.test(id))
  const series=[],today=localDay(new Date())
  let feed=null,errors=0,done=0
- const emit=()=>{if(active())report({rows:combineSchedule(paths,series,feed),feed,errors,done,total:ids.length})}
+ const emit=(complete=false)=>{
+  if(!active())return
+  const rows=combineSchedule(paths,series,feed),missing=[]
+  if(complete){
+   const scheduled=new Set(rows.map(r=>r.id)),byId=new Map(series.map(r=>[r.id,r]))
+   for(const id of ids){
+    if(scheduled.has(id))continue
+    const item=byId.get(id)
+    const group=!item||item.partial?'Could not check':finished(item)?'Finished series':'Awaiting a date'
+    missing.push({id,title:item?.title||store[id]?.title||id,poster:item?.poster||store[id]?.poster,group,status:item?.status,last:item?.last})
+   }
+  }
+  report({rows,missing,feed,errors,done,total:ids.length,complete})
+ }
+ const finished=show=>['Ended','Canceled'].includes(show.status)
  const broadcasts=json('premieres.json?v='+Math.floor(Date.now()/3600000)).then(data=>{
   if(!data?.checked||!Array.isArray(data.rows)||!data.shows)throw Error('Invalid schedule')
   feed=data
- }).catch(()=>{errors++}).then(emit)
+ }).catch(()=>{errors++}).then(()=>emit())
  const queue=ids.slice()
  async function worker(){
   while(queue.length&&active()){
@@ -72,13 +86,18 @@ export async function loadSchedule({store,paths,lang,metadata,json,active,report
     const seasons=(show.seasons||[]).filter(r=>r[0]>0).sort((a,b)=>b[0]-a[0])
     const wanted=new Set([show.next?.[3]])
     for(const [num,date] of seasons)if(date>=today)wanted.add(num)
-    if(!['Ended','Canceled'].includes(show.status))wanted.add(seasons.find(r=>r[1]&&r[1]<=today)?.[0])
+    if(!finished(show)){
+     wanted.add(seasons.find(r=>r[1]&&r[1]<=today)?.[0])
+     // Anime seasons sometimes have dated episodes before a season start is listed.
+     if(!seasons[0]?.[1])wanted.add(seasons[0]?.[0])
+     if(show.last?.[3]&&show.last[3]>0)wanted.add(show.last[3])
+    }
     for(const season of wanted){
      if(!season||!active())continue
      try{
       const data=await metadata('season',{id,season},lang)
       for(const [n,name,date] of data.episodes)if(date>=today)item.episodes.push([n,name,date,season])
-     }catch{errors++}
+     }catch{item.partial=true;errors++}
     }
    }catch{errors++}
    done++
@@ -86,7 +105,7 @@ export async function loadSchedule({store,paths,lang,metadata,json,active,report
   }
  }
  await Promise.all([broadcasts,worker(),worker()])
- if(active())report({rows:combineSchedule(paths,series,feed),feed,errors,done,total:ids.length,complete:true})
+ emit(true)
 }
 export function scheduleView({box,store,paths,lang,metadata,json,active,el,btn,picture,select,refresh,range,setRange}){
  const today=localDay(new Date()),tomorrow=new Date()
@@ -98,7 +117,7 @@ export function scheduleView({box,store,paths,lang,metadata,json,active,el,btn,p
  status.setAttribute('role','status')
  const zone=Intl.DateTimeFormat().resolvedOptions().timeZone?.replaceAll('_',' ')||'local time'
  const note=el('p','Times shown in '+zone+'. Dates without a time follow the original listing. Streaming availability may vary.','hint')
- const tabs=[[0,'All upcoming'],[1,'Today'],[7,'Next 7 days']]
+ const tabs=[[0,'All upcoming'],[-1,'Undated'],[1,'Today'],[7,'Next 7 days']]
  let data
  const filters=tabs.map(([days,label])=>{
   const b=btn(label,()=>{range=days;setRange(days);paint()})
@@ -109,13 +128,19 @@ export function scheduleView({box,store,paths,lang,metadata,json,active,el,btn,p
  box.replaceChildren(tools,note,status,results)
  function paint(){
   if(!data||!active())return
-  const {rows,feed,errors,done,total,complete}=data
-  const visible=inRange(rows,range)
+  const {rows,missing,feed,errors,done,total,complete}=data
+  const visible=range<0?[]:inRange(rows,range)
   filters.forEach((b,i)=>b.setAttribute('aria-pressed',String(range===tabs[i][0])))
   status.textContent=complete?visible.length+' episode'+(visible.length===1?'':'s')+' · '+new Set(visible.map(e=>e.id||e.im)).size+' series':'Checking saved shows · '+done+' / '+total
+  if(complete&&range<=0){
+   const extra=missing.length+' saved series without a date'
+   status.textContent=range<0||!visible.length&&missing.length?extra:status.textContent+(missing.length?' · '+extra:'')
+  }
   results.replaceChildren()
   if(errors&&complete)results.append(el('p','Some listings could not load. Refresh to try again.','cal-warning'))
-  if(!visible.length&&complete){
+  if(!visible.length&&complete&&range<0&&!missing.length){
+   results.append(el('p','No saved series without dates.','hint'))
+  }else if(!visible.length&&complete&&range>=0&&(range||!missing.length)){
    const empty=el('div',null,'cal-empty')
    empty.append(el('h2',range?'No premieres in this period':'No premieres announced yet'),
     el('p',range?'Choose All upcoming to see later dates.':'Save a TV show or anime, or follow a watch path. Episodes appear here automatically when dates are announced.','hint'))
@@ -141,6 +166,25 @@ export function scheduleView({box,store,paths,lang,metadata,json,active,el,btn,p
    if(v.alternate)words.append(el('small',v.alternate.source+' lists '+dateLabel(v.alternate.date),'cal-warning'))
    row.append(time,art,words,el('span','›','cal-open'))
    results.append(row)
+  }
+  if(complete&&range<=0){
+   for(const group of ['Awaiting a date','Could not check','Finished series']){
+    const items=missing.filter(v=>v.group===group).sort((a,b)=>a.title.localeCompare(b.title))
+    if(!items.length)continue
+    results.append(el('h2',group+' · '+items.length,'cal-date'))
+    if(group==='Awaiting a date')results.append(el('p','These saved shows will move into the calendar when a premiere date is listed.','hint'))
+    for(const v of items){
+     const row=btn('',()=>select(v),'cal-row')
+     const art=el('span',null,'cal-art'),image=picture(v.poster,'w185')
+     if(image){const img=el('img');img.alt='';img.loading='lazy';img.src=image;art.append(img)}
+     const title=el('b',v.title);title.dir='auto'
+     const info=el('span',null,'cal-info')
+     const last=v.last?.[3]>0&&validDay(v.last[2])?'Last aired · S'+v.last[3]+' E'+v.last[0]+' · '+dateLabel(v.last[2]):''
+     info.append(title,el('span',group==='Could not check'?'Refresh to check episode dates':last||v.status||'Next date unknown'))
+     row.append(el('span',group==='Could not check'?'Retry':group==='Finished series'?v.status:'Date TBA','cal-time'),art,info,el('span','›','cal-open'))
+     results.append(row)
+    }
+   }
   }
   if(complete&&feed?.checked)results.append(el('p','Broadcast schedule from TVmaze · Updated '+new Date(feed.checked).toLocaleDateString(),'hint'))
  }

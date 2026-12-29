@@ -149,3 +149,11 @@ The hourly [anime workflow](.github/workflows/anime.yml) scans the public series
 The anime-live branch stores scan state in cache.json and publishes only positive episode flags in labels.json. The website and iPhone check that shared file at startup and hourly while active. Their last valid copy and the existing reviewed episode lists remain available if the source is down. No viewing or account data is needed by the updater.
 
 Regular parts use their mapped episode offsets. Absolute guides skip specials. Overlapping or unverified mappings stay unmarked. Recap takes precedence over filler. No label means there is no verified flag for that episode. The catalog uses TMDB series IDs. Curated paths use verified IMDb links where numbering agrees. Run node scripts/anime-test.mjs and node scripts/test.mjs to test the mapping and both clients.
+
+## Schedule and country filters in WatchPath 3.15
+
+The shared catalog keeps saved series without a known future episode under All upcoming and Undated. It distinguishes returning shows, finished series and failed lookups. The latest season can have dated episodes even if its own first air date is missing. Movies have no episode calendar.
+
+Movies and TV Shows use TMDB country of origin for Japan, South Korea, India and Türkiye. Arabic uses original language. Turkish TV includes both series from Türkiye and Turkish-language series from elsewhere. Select a year to narrow large lists. Outside the Turkish TV index, search applies the filter to each page of TMDB matches.
+
+Deploy watchpath-metadata before the Pages build. The daily build runs scripts/turkish.mjs through the existing public metadata endpoint, checks both result sets, merges by series ID and includes any missing titles in the main index. If a refresh is incomplete the build requests the previous published list. No private API key is needed in Actions.

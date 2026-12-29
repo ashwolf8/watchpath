@@ -171,3 +171,15 @@ nav{flex-wrap:wrap}
 #browseChoice button{flex:1;font-size:14px;border:none}
 .app-browse.path-view #list{display:grid;grid-template-columns:1fr;gap:9px}
 .app-path{min-height:54px;text-align:left;padding:12px 16px}
+
+#origins:not([hidden]){display:flex;gap:7px;flex-wrap:wrap;margin-top:14px}
+#origins button{font-size:14px;padding:9px 17px;border-radius:24px}
+.bar{flex-wrap:wrap}
+.bar #status{margin-right:auto}
+.bar select{margin-left:0}
+@media(max-width:660px){
+ #origins:not([hidden]){display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+ #origins button{padding:9px 2px;font-size:13px}
+ #origins:not([hidden]):has([aria-pressed=true]:not(:first-child))+.bar #status{flex:0 0 100%}
+ .bar select{min-width:0;padding:8px 6px}
+}

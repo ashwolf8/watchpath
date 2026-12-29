@@ -1,4 +1,5 @@
-import {scheduleView} from './schedule.mjs?v=380'
+import {regions,regionalPage} from './origins.mjs?v=3250'
+import {scheduleView} from './schedule.mjs?v=3250'
 import {makePlayer,playableDate,episodeQueue,episodePlan} from './playback.mjs?v=3220'
 import {metadata,clearScheduleCache,cardData,hydrate,rating,runtime,picture} from './metadata.mjs?v=380'
 import {normal,words,bucket,rank} from './search.mjs'
@@ -57,7 +58,7 @@ function change(id,obj){
 let pathSeries=[],calendarRange=0
 async function showPremiere(event){
  const seq=generation
- if(event.id){open([event.id,event.title],event);return}
+ if(event.id){open([event.id,event.title],event.n?event:undefined);return}
  try{
   const item=await metadata('find',{kind:'tv',imdb:event.im},lang)
   if(seq===generation&&!dlg.open)open([item.id,item.title||event.title],event)
@@ -141,6 +142,8 @@ function setup({saved,kind,player,autoplay,animeLabels,animeFeed,paths,browse,se
   mode=params.get('browse')
   load(saved)
   q.value=browse?.query||''
+  region=Object.hasOwn(regions,browse?.region)?browse.region:''
+  regionYear=region&&/^\d{4}$/.test(browse?.regionYear)?browse.regionYear:''
   page=browse?.page||0;sort=browse?.sort||'popular'
   if(meta)display()
   return
@@ -605,6 +608,42 @@ function open(row,event){
  refresh()
 }
 
+let region='',regionYear=''
+const origins=$('#origins'),yearPick=$('#origin-year')
+for(const [key,label] of Object.entries(regions)){
+ const b=btn(label,()=>{region=key;if(!key)regionYear='';page=0;sort='popular';display()})
+ b.dataset.region=key
+ origins.append(b)
+}
+for(let n=new Date().getFullYear()+2;n>=1880;n--)yearPick.append(new Option(String(n),String(n)))
+yearPick.onchange=()=>{regionYear=yearPick.value;page=0;display()}
+function filterControls(){
+ const enabled=(mode==='tv'||mode==='movie')&&!pathView
+ origins.hidden=!enabled
+ for(const b of origins.children)b.setAttribute('aria-pressed',String(b.dataset.region===region))
+ yearPick.hidden=!enabled||!region
+ yearPick.value=regionYear
+}
+async function displayRegion(seq){
+ const term=q.value.trim(),kind=mode
+ $('#sort').hidden=!!term
+ if(term||sort!=='top')sort='popular'
+ for(const opt of $('#sort').options)opt.hidden=!['top','popular'].includes(opt.value)
+ $('#sort').value=sort
+ if(inline)send({action:'browseState',query:q.value,page,sort,region,regionYear})
+ try{
+  const data=await regionalPage({kind,group:region,year:regionYear,term,order:sort,page,size:pageSize,lang,part,metadata,active:()=>seq===generation})
+  if(seq!==generation)return
+  const {rows,pages,count}=data
+  const limit=Math.min(500,pages)
+  if(page>0&&page>=limit){page=0;return display()}
+  showCards(rows,seq)
+  const label=regions[region]+' '+modes[kind]
+  $('#status').textContent=rows.length?((count!=null&&pages<=500?count.toLocaleString()+' ':'')+label+(pages>500?' · Choose a year for more':'')):limit>1?'No matches on this page. Try another page.':'No matches. Try another title or year.'
+  $('#page').textContent=limit?'Page '+(page+1)+' of '+limit:''
+  $('#prev').disabled=!page;$('#next').disabled=page+1>=limit
+ }catch{if(seq===generation)problem()}
+}
 async function results(query){
  if(mode==='saved')return Object.entries(store).reverse().map(([id,v])=>[id,v.title])
  if(!query){
@@ -641,6 +680,7 @@ async function display(){
  $('#calendar').hidden=!schedule
  $('h1').textContent=schedule?'Episode schedule':'Full catalog'
  appBrowseControls()
+ filterControls()
  if(schedule)return showSchedule(seq)
  $('#summary').textContent=meta?Object.entries(meta.counts).map(([k,n])=>n.toLocaleString()+' '+modes[k]).join(' · '):'Checking the latest library…'
  $('#retry').hidden=true;$('#prev').disabled=$('#next').disabled=true
@@ -648,6 +688,7 @@ async function display(){
  if(directory&&pathView)return appPathList(term)
  $('#status').textContent='Loading…'
  const discover=mode==='tv'||mode==='movie'
+ if(discover&&region)return displayRegion(seq)
  $('#sort').hidden=!discover
  const searching=term.length>=2&&!/^\d+$/.test(term)
  for(const opt of $('#sort').options)opt.hidden=searching?!['search','index'].includes(opt.value):['search','index'].includes(opt.value)
@@ -762,6 +803,7 @@ $('#retry').onclick=init
 q.oninput=()=>{page=0;generation++;clearTimeout(delay);delay=setTimeout(display,260)}
 document.querySelectorAll('[data-k]').forEach(b=>b.onclick=()=>{
  if(directory){if(mode!==b.dataset.k||pathView)q.value='';pathView=false}
+ if(mode!==b.dataset.k){region='';regionYear=''}
  mode=b.dataset.k;page=0;display()
 })
 if(inline){
