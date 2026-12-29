@@ -262,3 +262,9 @@ dialog.wp-notice-menu::backdrop{background:transparent}
  #wp-inbox .wp-notice-line{grid-template-columns:minmax(0,1fr) 44px;padding-block:4px}
  #wp-inbox .wp-notice-line .wp-notice{grid-row:1 / 3}
 }
+#wp-title-grid{display:block;width:100%;height:75vh;min-height:280px;border:0;color-scheme:dark;background:#0c0e12}
+.wp-browse-switch button{gap:7px;min-height:42px;white-space:nowrap}
+.wp-browse-switch button[aria-pressed=true]{background:var(--green);color:#101410}
+.wp-browse-switch button:focus-visible{outline:2px solid white;outline-offset:2px}
+@media(max-width:440px){.wp-browse-switch button{padding:9px 12px}#library .wp-heading:has(.wp-browse-switch){margin-bottom:18px;gap:12px}}
+@media(max-width:375px){.wp-browse-switch{width:100%}.wp-browse-switch button{flex:auto}}

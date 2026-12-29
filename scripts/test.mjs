@@ -301,3 +301,33 @@ assert.equal(run("state['p:dismiss:'+deleteKey]"),true)
 assert.equal(run('unreadEpisodes().length'),1)
 assert(!run("state['p:catalog:'+deleteKey]"))
 console.log('Verified Clear all across filters, scoped undo, earlier deletions and later arrivals.')
+
+// Website categories default to titles. Watch paths remain an explicit choice.
+const hubScript=read('hub.js')
+const browserShell=hubScript.slice(hubScript.indexOf('const destinations='),hubScript.indexOf('const initialBrowse='))
+run(`
+let section='home'
+const nodes={},$=id=>nodes[id]??=(id==='wp-title-grid'?null:{})
+const document={querySelector:s=>s==='nav'?$('nav'):null}
+function draw(){showHub()}
+function scrollTo(){}
+function addEventListener(){}
+function posterURL(){return ''}
+function icon(){return ''}
+function recentLabel(){return ''}
+`+html.slice(html.indexOf('function displayTitle('),html.indexOf('function matchesTitle('))+browserShell,web)
+for(const [tab,kind] of Object.entries({movies:'movie',shows:'tv',anime:'anime'})){
+ const grid=run("hub('"+tab+"');$('library').innerHTML",web)
+ assert(grid.includes('data-kind="'+kind+'"'))
+ assert(!grid.includes('exploreResults'))
+ assert(grid.includes('Watch paths'))
+ const paths=run("switchBrowse(true);$('library').innerHTML",web)
+ assert(paths.includes('exploreResults'))
+ assert(!paths.includes('wp-title-grid'))
+ assert(run("$('exploreResults').innerHTML.includes('wp-open')",web))
+ assert(run("switchBrowse(false);$('library').innerHTML.includes('wp-title-grid')",web))
+}
+assert(run("titlePaths(['m1726','Iron Man']).some(c=>c.imdb==='tt0371746'&&c.groups.some(g=>g.key==='marvel'))",web))
+assert(run("titlePaths(['t84958','Loki']).some(c=>c.groups.some(g=>g.key==='marvel'))",web))
+assert.equal(run("titlePaths(['m123','No such watch path 12345678']).length",web),0)
+console.log('Verified title-first category navigation, opt-in path lists and candidate matching.')

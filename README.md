@@ -125,3 +125,7 @@ On iPhone in 3.10.2, swipe left across a notification to toggle its read status.
 In 3.10.3, swipe right until Delete lights up on iPhone, or press and hold and choose Delete notification. On the website, use the trash button or right-click a notification. Undo is available for eight seconds after the most recent deletion. Deleting hides the notification in All and Unread and syncs across signed-in devices. It preserves the original read status for Undo and leaves the library, playback, and future alerts unchanged.
 
 In 3.10.4, Clear all beside New episodes clears all current read and unread notifications, including those hidden by the Unread filter. Use Undo within eight seconds to restore that batch. Earlier deletions stay hidden and new notifications still arrive.
+
+## Browsing the website
+
+Movies, TV Shows and Anime open with individual titles. The Watch paths switch shows curated collections for that section. Selecting Titles returns to the catalog search. On a title with a confirmed match, expand Watch in order to open a related collection. A title match alone cannot establish membership, so the website checks the TMDB ID against each candidate’s IMDb ID. The section links are /?browse=movies, /?browse=shows and /?browse=anime.

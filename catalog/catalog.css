@@ -108,3 +108,16 @@ nav{flex-wrap:wrap}
  .calendar-tools{gap:3px}
  nav button{font-size:12px;padding-inline:4px}
 }
+/* Category grids use the site heading and navigation. */
+.inline-grid{overflow:hidden;background:#0c0e12}
+.inline-grid main{width:100%;padding:0 2px 16px}
+.inline-grid main>header,.inline-grid main>nav,.inline-grid main>h1,.inline-grid #summary,.title-only main{display:none}
+.inline-grid .search{margin:0}
+.inline-grid .bar{margin:18px 0;flex-wrap:wrap;justify-content:flex-end}
+.inline-grid .bar #status{margin-right:auto}
+.inline-grid .bar select{margin:0}
+.inline-grid .row:focus-visible{outline-offset:0}
+.related-paths{margin:14px 0;color:var(--accent)}
+.related-paths summary{font-weight:650;min-height:36px;line-height:36px}
+.related-paths button{display:block;width:100%;text-align:left;margin-top:6px}
+@media(max-width:440px){.inline-grid .bar{margin:12px 0;gap:6px}.inline-grid .bar #status{flex:1}.inline-grid select{font-size:13px;max-width:40%}}
