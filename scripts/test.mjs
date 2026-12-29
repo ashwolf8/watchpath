@@ -248,3 +248,28 @@ for(const expected of ['noticeRead','noticeNew']){
 }
 assert.equal(swipeRow()[7],'noticeRead')
 console.log('Verified notification row pairing and both swipe state transitions.')
+
+// Deletion is independent of the read flag. Background refresh must not revive a row.
+phone.deleteKey=swipeKey
+assert.equal(run("deleteNotice('t123-1-9')"),false)
+assert.equal(run('deleteNotice(deleteKey)'),true)
+assert.equal(run('deleteNotice(deleteKey)'),false)
+assert.equal(run('unreadEpisodes().length'),0)
+assert.equal(run("render()[0].filter(r=>r[7]==='noticeRead').length"),1)
+assert.equal(run("undoNoticeDeletion(deleteKey,'wrong-owner')"),false)
+assert.equal(run('undoNoticeDeletion(deleteKey,accountOwner())'),true)
+assert.equal(swipeRow()[7],'noticeRead')
+run('markNotice(deleteKey,false)')
+assert.equal(run('unreadEpisodes().length'),1)
+run("act(render()[0].find(r=>r[1]==='Unread')[8])")
+assert.equal(run('deleteNotice(deleteKey)'),true)
+run('updateInbox(notices,true)')
+assert.equal(run('unreadEpisodes().length'),0)
+assert(run("render()[0].some(r=>r[1].includes('caught up'))"))
+assert.equal(run("JSON.parse(save()).state['p:dismiss:'+deleteKey]"),true)
+assert.equal(run("state['p:notice:'+deleteKey]"),false)
+assert(!run("state['p:catalog:'+deleteKey]"))
+assert.equal(run('undoNoticeDeletion(deleteKey,accountOwner())'),true)
+assert.equal(run("state['p:dismiss:'+deleteKey]"),false)
+assert.equal(swipeRow()[7],'noticeNew')
+console.log('Verified notification deletion, badge, account separation, refresh and undo.')

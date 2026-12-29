@@ -105,6 +105,7 @@ function wpIcon(key){
  const paths={
   bell:'M18 9a6 6 0 0 0-12 0c0 6-3 6-3 8h18c0-2-3-2-3-8Z M10 21a3 3 0 0 0 4 0',
   bellMuted:'M4 3l16 18 M9 3.8A6 6 0 0 1 18 9c0 2 .35 3.3 1 4.5 M6 8c0 7-3 7-3 9h13 M10 21a3 3 0 0 0 4 0',
+  trash:'M3 6h18M9 6V3h6v3M5 6l1 14a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1l1-14M10 10v7m4-7v7',
   read:'M4 12.5l5 5L20 6.5',
   unread:'M13 5H4a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-7 M3 7l9 6 4-3 M22 5a3 3 0 1 1-6 0 3 3 0 1 1 6 0Z',
   calendar:'M4 5h16v16H4z M4 10h16 M8 3v4 M16 3v4 M8 14h2 M14 14h2 M8 17h2',
@@ -278,12 +279,13 @@ if(new URLSearchParams(location.search).has('alerts'))addEventListener('DOMConte
 
 // In-app notices are independent from push permission and watch progress.
 const episodeInbox=(()=>{
- const storage='wp:read-episodes:1'
+ const storage='wp:read-episodes:1',deletedStorage='wp:deleted-episodes:1'
  const bell=$('wp-notifications')
- const readSet=()=>{try{return new Set(JSON.parse(deviceStore.getItem(storage)||'[]'))}catch{return new Set()}}
- let seen=readSet(),rows=[],identity='',checked=0,epoch=0,message='',loading=false
+ const readSet=key=>{try{return new Set(JSON.parse(deviceStore.getItem(key)||'[]'))}catch{return new Set()}}
+ let seen=readSet(storage),dismissed=readSet(deletedStorage),undoTimer,rows=[],identity='',checked=0,epoch=0,message='',loading=false
  let box=null,filter='all'
- const unread=()=>rows.filter(v=>!seen.has(v.key))
+ const active=()=>rows.filter(v=>!dismissed.has(v.key))
+ const unread=()=>active().filter(v=>!seen.has(v.key))
  function paint(){
   const count=unread().length
   const title='Notifications · '+count+' unread'
@@ -293,7 +295,7 @@ const episodeInbox=(()=>{
   badge.hidden=!count;badge.textContent=count>99?'99+':String(count)
   if(!box)return
   const list=box.querySelector('.wp-notices'),previous=list.scrollTop
-  const visible=filter==='all'?rows:unread()
+  const visible=filter==='all'?active():unread()
   box.querySelector('.wp-notice-info').textContent=count+' unread · Last 30 days'
   box.querySelector('.wp-read-all').disabled=!count
   box.querySelector('.wp-reload').disabled=loading
@@ -343,6 +345,11 @@ const episodeInbox=(()=>{
     next.focus({preventScroll:true})
    }
    action.onclick=change
+   const trash=add(line,'button','','wp-notice-delete')
+   trash.type='button';trash.title='Delete notification'
+   trash.setAttribute('aria-label',trash.title+' · '+v.title+' S'+v.s+' E'+v.n)
+   trash.innerHTML=wpIcon('trash')
+   trash.onclick=()=>deleteNotice(v)
    b.oncontextmenu=e=>{
     e.preventDefault()
     const menu=document.createElement('dialog')
@@ -351,10 +358,14 @@ const episodeInbox=(()=>{
     const option=add(menu,'button',label)
     option.type='button'
     option.insertAdjacentHTML('afterbegin',action.innerHTML)
+    const remove=add(menu,'button',trash.title,'wp-menu-delete')
+    remove.type='button'
+    remove.insertAdjacentHTML('afterbegin',trash.innerHTML)
+    remove.onclick=()=>{menu.close();deleteNotice(v)}
     box.append(menu)
     menu.onclose=()=>menu.remove()
     menu.onclick=ev=>{if(ev.target===menu)menu.close()}
-    option.onclick=()=>{menu.close();if(rows.some(row=>row.key===v.key))change()}
+    option.onclick=()=>{menu.close();if(active().some(row=>row.key===v.key))change()}
     menu.showModal()
     const rect=b.getBoundingClientRect()
     menu.style.left=Math.max(8,Math.min(e.clientX||rect.left,innerWidth-menu.offsetWidth-8))+'px'
@@ -364,28 +375,59 @@ const episodeInbox=(()=>{
   }
   list.scrollTop=previous
  }
- function mark(entries,read=true){
+ function mark(entries,read=true){updateFlags('notice',entries,read)}
+ function updateFlags(kind,entries,value){
+  const flags=kind==='notice'?seen:dismissed
   for(const v of entries){
-   if(seen.has(v.key)===read)continue
-   if(read)seen.add(v.key);else seen.delete(v.key)
+   if(flags.has(v.key)===value)continue
+   if(value)flags.add(v.key);else flags.delete(v.key)
    if(accountId){
     clock=Math.max(clock+1,Date.now())
-    outbox['p:notice:'+v.key]=[clock,crypto.randomUUID(),read]
+    outbox['p:'+kind+':'+v.key]=[clock,crypto.randomUUID(),value]
    }
   }
-  deviceStore.setItem(storage,JSON.stringify([...seen]))
+  deviceStore.setItem(kind==='notice'?storage:deletedStorage,JSON.stringify([...flags]))
   paint()
   if(accountId){deviceStore.setItem(pendingKey,JSON.stringify(outbox));exchange()}
  }
  function restore(records){
-  let changed=false
+  const changed=new Set()
   for(const [k,row] of Object.entries(records)){
-   if(!/^p:notice:t[1-9]\d{0,8}-\d{1,4}-\d{1,5}$/.test(k)||typeof row[2]!=='boolean'||seen.has(k.slice(9))===row[2])continue
-   if(row[2])seen.add(k.slice(9));else seen.delete(k.slice(9))
-   changed=true
+   const match=/^p:(notice|dismiss):(t[1-9]\d{0,8}-\d{1,4}-\d{1,5})$/.exec(k)
+   if(!match||typeof row[2]!=='boolean')continue
+   const [,kind,key]=match,flags=kind==='notice'?seen:dismissed
+   if(flags.has(key)===row[2])continue
+   if(row[2])flags.add(key);else flags.delete(key)
+   changed.add(flags)
   }
-  if(changed){deviceStore.setItem(storage,JSON.stringify([...seen]));paint()}
+  if(changed.has(seen))deviceStore.setItem(storage,JSON.stringify([...seen]))
+  if(changed.has(dismissed))deviceStore.setItem(deletedStorage,JSON.stringify([...dismissed]))
+  if(changed.size)paint()
   refresh()
+ }
+ function deleteNotice(v){
+  if(!box||!active().some(row=>row.key===v.key))return
+  const panel=box,bar=panel.querySelector('.wp-deleted'),undo=bar.querySelector('button')
+  const index=(filter==='all'?active():unread()).findIndex(row=>row.key===v.key)
+  updateFlags('dismiss',[v],true)
+  clearTimeout(undoTimer)
+  bar.hidden=false
+  const finish=restore=>{
+   if(box!==panel)return
+   clearTimeout(undoTimer)
+   const focused=document.activeElement===undo
+   bar.hidden=true
+   undo.onclick=null
+   if(restore)updateFlags('dismiss',[v],false)
+   if(focused){
+    const buttons=panel.querySelectorAll('.wp-notice-delete')
+    const next=buttons[Math.min(index,buttons.length-1)]||panel.querySelector('[data-view="all"]')
+    next.focus({preventScroll:true})
+   }
+  }
+  undo.onclick=()=>finish(true)
+  undo.focus({preventScroll:true})
+  undoTimer=setTimeout(()=>finish(false),8000)
  }
  async function refresh(force=false){
   const lib=episodeAlerts.library()
@@ -415,19 +457,23 @@ const episodeInbox=(()=>{
   d.id='wp-inbox';d.setAttribute('aria-labelledby','wp-inbox-title')
   d.innerHTML='<div class="wp-inbox-top"><div><h2 id="wp-inbox-title">New episodes</h2><small class="wp-notice-info" role="status"></small></div><button type="button" class="plain wp-bell-close" aria-label="Close notifications">×</button></div>'+
    '<div class="wp-inbox-controls"><button data-view="all">All</button><button data-view="unread">Unread</button><button class="plain wp-read-all">Mark all as read</button></div>'+
-   '<div class="wp-notices"></div><div class="wp-inbox-bottom"><button class="plain wp-manage">Alert settings</button><button class="plain wp-reload">Refresh</button></div>'
+   '<div class="wp-notices"></div><div class="wp-deleted" hidden><span role="status">Notification deleted</span><button type="button" class="plain">Undo</button></div><div class="wp-inbox-bottom"><button class="plain wp-manage">Alert settings</button><button class="plain wp-reload">Refresh</button></div>'
   d.querySelector('.wp-bell-close').onclick=()=>d.close()
   d.querySelector('.wp-manage').onclick=episodeAlerts.open
   d.querySelector('.wp-read-all').onclick=()=>mark(unread())
   d.querySelector('.wp-reload').onclick=()=>refresh(true)
   d.querySelectorAll('[data-view]').forEach(b=>b.onclick=()=>{filter=b.dataset.view;paint();d.querySelector('.wp-notices').scrollTop=0})
-  d.onclose=()=>{d.remove();box=null;bell.focus()}
+  d.onclose=()=>{clearTimeout(undoTimer);d.remove();box=null;bell.focus()}
   document.body.append(d)
   paint();d.showModal();refresh()
  }
  bell.innerHTML=wpIcon('bell')+'<span hidden aria-hidden="true"></span>'
  bell.onclick=open
- addEventListener('storage',e=>{if(e.key?.endsWith(storage)){seen=readSet();paint()}else refresh()})
+ addEventListener('storage',e=>{
+  if(e.key?.endsWith(storage)||e.key?.endsWith(deletedStorage)){
+   seen=readSet(storage);dismissed=readSet(deletedStorage);paint()
+  }else refresh()
+ })
  addEventListener('online',()=>refresh(true))
  document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh()})
  setInterval(()=>{if(!document.hidden)refresh()},60000)

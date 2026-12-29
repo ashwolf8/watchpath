@@ -147,6 +147,7 @@ static NSString *readFile(NSString *n,NSString *type){
 // A horizontal drag belongs to this row. Vertical drags stay with the inbox.
 @interface WPNoticeRow : UIView <UIGestureRecognizerDelegate>
 @property(nonatomic,copy) void (^change)(void);
+@property(nonatomic,copy) void (^removeNotice)(void);
 - (instancetype)initWithFrame:(CGRect)frame unread:(BOOL)unread;
 - (void)addControl:(UIView *)control;
 @end
@@ -155,6 +156,8 @@ static NSString *readFile(NSString *n,NSString *type){
  UIView *front;
  UILabel *actionLabel;
  UIColor *accent;
+ NSString *readAction;
+ BOOL deleting;
 }
 - (instancetype)initWithFrame:(CGRect)frame unread:(BOOL)unread {
  if((self=[super initWithFrame:frame])){
@@ -164,7 +167,7 @@ static NSString *readFile(NSString *n,NSString *type){
   [self addSubview:front];
   accent=rgb(unread?0xc1fa65:0xb6cbff);
   actionLabel=[[UILabel alloc] initWithFrame:CGRectZero];
-  actionLabel.text=unread?@"Mark as\nread":@"Mark as\nunread";
+  readAction=unread?@"Mark as\nread":@"Mark as\nunread";
   actionLabel.numberOfLines=2;
   actionLabel.font=[UIFont systemFontOfSize:13 weight:UIFontWeightSemibold];
   actionLabel.textAlignment=NSTextAlignmentCenter;
@@ -189,7 +192,7 @@ static NSString *readFile(NSString *n,NSString *type){
  UIPanGestureRecognizer *pan=(UIPanGestureRecognizer *)gesture;
  CGPoint delta=[pan translationInView:self];
  if(CGPointEqualToPoint(delta,CGPointZero))delta=[pan velocityInView:self];
- return wpNoticeLeft(delta.x,delta.y);
+ return wpNoticeHorizontal(delta.x,delta.y);
 }
 - (BOOL)gestureRecognizer:(UIGestureRecognizer *)gesture shouldBeRequiredToFailByGestureRecognizer:(UIGestureRecognizer *)other {
  return [other.view isKindOfClass:UIScrollView.class] && other==((UIScrollView *)other.view).panGestureRecognizer;
@@ -197,25 +200,31 @@ static NSString *readFile(NSString *n,NSString *type){
 - (void)drag:(UIPanGestureRecognizer *)pan {
  CGPoint delta=[pan translationInView:self];
  CGFloat width=self.bounds.size.width;
- CGFloat distance=MIN(MAX(0,-delta.x),112);
+ if(pan.state==UIGestureRecognizerStateBegan){
+  deleting=(delta.x!=0?delta.x:[pan velocityInView:self].x)>0;
+  actionLabel.text=deleting?@"Delete":readAction;
+ }
+ CGFloat distance=MIN(MAX(0,deleting?delta.x:-delta.x),112);
+ CGFloat labelWidth=MAX(deleting?92:72,distance);
  if(pan.state==UIGestureRecognizerStateBegan || pan.state==UIGestureRecognizerStateChanged){
-  BOOL ready=wpNoticeCommit(delta.x,delta.y,0);
-  front.transform=CGAffineTransformMakeTranslation(-distance,0);
-  actionLabel.frame=box(width-distance,0,MAX(72,distance),self.bounds.size.height);
-  actionLabel.backgroundColor=ready?accent:rgb(0x303947);
-  actionLabel.textColor=ready?rgb(0x101720):UIColor.whiteColor;
+  BOOL ready=deleting?wpNoticeDelete(delta.x,delta.y,0):wpNoticeCommit(delta.x,delta.y,0);
+  front.transform=CGAffineTransformMakeTranslation(deleting?distance:-distance,0);
+  actionLabel.frame=box(deleting?distance-labelWidth:width-distance,0,labelWidth,self.bounds.size.height);
+  actionLabel.backgroundColor=deleting?rgb(ready?0xc83946:0x592d35):(ready?accent:rgb(0x303947));
+  actionLabel.textColor=ready&&!deleting?rgb(0x101720):UIColor.whiteColor;
   return;
  }
- if(pan.state==UIGestureRecognizerStateEnded && self.window && self.change &&
-    wpNoticeCommit(delta.x,delta.y,[pan velocityInView:self].x)){
+ CGFloat velocity=[pan velocityInView:self].x;
+ if(pan.state==UIGestureRecognizerStateEnded && self.window &&
+    (deleting?wpNoticeDelete(delta.x,delta.y,velocity):wpNoticeCommit(delta.x,delta.y,velocity))){
   [[[UISelectionFeedbackGenerator alloc] init] selectionChanged];
-  self.change();
+  if(deleting)self.removeNotice();else self.change();
   return;
  }
  [UIView animateWithDuration:UIAccessibilityIsReduceMotionEnabled()?0:0.18 delay:0
    options:UIViewAnimationOptionBeginFromCurrentState|UIViewAnimationOptionAllowUserInteraction animations:^{
     self->front.transform=CGAffineTransformIdentity;
-    self->actionLabel.frame=box(width,0,72,self.bounds.size.height);
+    self->actionLabel.frame=box(self->deleting?-labelWidth:width,0,labelWidth,self.bounds.size.height);
    } completion:nil];
 }
 @end
@@ -228,7 +237,7 @@ static NSString *readFile(NSString *n,NSString *type){
  UIView *content,*tabs;
  WKWebView *auth;
  ASWebAuthenticationSession *oauth;
- UIButton *cancel,*checkLogin;
+ UIButton *cancel,*checkLogin,*noticeUndo;
  BOOL probing, retriedLoad, handingOff;
  BOOL ready,loading,working,syncAgain,visible,reconnect,initialPull;
  BOOL launched,failed,checkingCatalog;
@@ -360,6 +369,7 @@ static NSString *readFile(NSString *n,NSString *type){
  start.frame=box(34,e.top+h*0.31+148,w-68,52);
  if(!launched||w<=0||h<100)return;
  scroll.frame=box(0,e.top,w,h-57);tabs.frame=box(0,e.top+h-57,w,57);
+ noticeUndo.frame=box(16,CGRectGetMaxY(scroll.frame)-56,w-32,48);
  cancel.frame=box(8,e.top,w*0.5-12,42);checkLogin.frame=box(4+w*0.5,e.top,w*0.5-12,42);auth.frame=box(0,e.top+46,w,h-46);
  if(w!=lastWidth&&w>0){lastWidth=w;[self draw:0];}
 }
@@ -427,8 +437,9 @@ static NSString *readFile(NSString *n,NSString *type){
 - (void)paint:(BOOL)top {
  NSArray *model=[[self run:@"render"] toArray];
  if(js.exception||model.count<4){[self problem:@"Planner returned an invalid screen"];return;}
+ if(![model[2] isEqualToString:@"Inbox"])[self clearNoticeUndo];
  NSArray *items=model[0];
- double scale=lastWidth/375.0,height=[model[1] doubleValue]*scale;
+ double scale=lastWidth/375.0,height=[model[1] doubleValue]*scale+(noticeUndo?56:0);
  CGPoint offset=scroll.contentOffset;
  [content removeFromSuperview];content=[[UIView alloc] initWithFrame:box(0,0,lastWidth,height)];
  WPNoticeRow *noticeRow=nil;
@@ -461,10 +472,14 @@ static NSString *readFile(NSString *n,NSString *type){
     [c refresh:0];
    };
    UIAction *change=[UIAction actionWithTitle:unread?@"Mark as read":@"Mark as unread" image:[UIImage systemImageNamed:unread?@"checkmark":@"envelope.badge"] identifier:nil handler:^(UIAction *action){toggle();}];
-   ((UIButton *)v).menu=[UIMenu menuWithChildren:@[change]];
+   void (^remove)(void)=^{[weakSelf deleteNotice:key];};
+   UIAction *trash=[UIAction actionWithTitle:@"Delete notification" image:[UIImage systemImageNamed:@"trash"] identifier:nil handler:^(UIAction *action){remove();}];
+   trash.attributes=UIMenuElementAttributesDestructive;
+   ((UIButton *)v).menu=[UIMenu menuWithChildren:@[change,trash]];
    CGRect rowFrame=box(frame.origin.x,frame.origin.y,lastWidth-2*frame.origin.x,frame.size.height);
    noticeRow=[[WPNoticeRow alloc] initWithFrame:rowFrame unread:unread];
    noticeRow.change=toggle;
+   noticeRow.removeNotice=remove;
    [noticeRow addControl:v];
    [content addSubview:noticeRow];
   }else if(noticeRow && ([style isEqualToString:@"markRead"] || [style isEqualToString:@"markUnread"])){
@@ -696,6 +711,37 @@ static NSString *readFile(NSString *n,NSString *type){
  [self run:@"openInbox"];[self fetchInbox:YES];[self draw:1];
 }
 - (void)receivedEpisodeTap:(NSNotification *)note {[self episodeTap];}
+- (void)clearNoticeUndo {
+ [noticeUndo removeFromSuperview];
+ noticeUndo=nil;
+}
+- (void)deleteNotice:(NSString *)key {
+ NSString *account=[[self run:@"accountOwner"] toString];
+ if(![[js[@"deleteNotice"] callWithArguments:@[key]] toBool])return;
+ [self clearNoticeUndo];
+ __weak WatchPathController *weakSelf=self;
+ UIAction *undo=[UIAction actionWithTitle:@"Notification deleted    •    Undo" image:[UIImage systemImageNamed:@"arrow.uturn.backward"] identifier:nil handler:^(UIAction *action){
+  WatchPathController *c=weakSelf;
+  if(!c)return;
+  [c clearNoticeUndo];
+  [c->js[@"undoNoticeDeletion"] callWithArguments:@[key,account]];
+  [c refresh:0];
+ }];
+ noticeUndo=[UIButton buttonWithType:UIButtonTypeSystem primaryAction:undo];
+ noticeUndo.frame=box(16,CGRectGetMaxY(scroll.frame)-56,lastWidth-32,48);
+ noticeUndo.layer.cornerRadius=14;
+ noticeUndo.backgroundColor=rgb(0x303947);
+ noticeUndo.tintColor=rgb(0xc1fa65);
+ noticeUndo.titleLabel.font=[UIFont boldSystemFontOfSize:15];
+ [self.view addSubview:noticeUndo];
+ [self refresh:0];
+ UIAccessibilityPostNotification(UIAccessibilityAnnouncementNotification,@"Notification deleted. Undo available.");
+ __weak UIButton *button=noticeUndo;
+ dispatch_after(dispatch_time(DISPATCH_TIME_NOW,8*NSEC_PER_SEC),dispatch_get_main_queue(),^{
+  WatchPathController *c=weakSelf;
+  if(c && button && c->noticeUndo==button){[c clearNoticeUndo];[c draw:0];}
+ });
+}
 - (void)refresh:(BOOL)top {
  [self persist];[self fetchInbox:NO];[self updateEpisodeAlerts];[self draw:top];if([[self run:@"dirty"] toBool])[self sync];
 }

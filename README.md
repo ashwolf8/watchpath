@@ -121,3 +121,5 @@ The daily Pages build prepares catalog/recent.json for the watch-path series in 
 In 3.10.1, both clients have All and Unread filters. Choose the checkmark to mark a single item as read without opening it. Use the envelope in All to mark it unread again. Right-click a website row or press and hold an iPhone row for the same action. Read and unread changes sync between signed-in devices.
 
 On iPhone in 3.10.2, swipe left across a notification to toggle its read status. Drag back before releasing to cancel. In Unread, marking a notification as read removes it from the list. To undo, switch to All and swipe it left again.
+
+In 3.10.3, swipe right until Delete lights up on iPhone, or press and hold and choose Delete notification. On the website, use the trash button or right-click a notification. Undo is available for eight seconds after the most recent deletion. Deleting hides the notification in All and Unread and syncs across signed-in devices. It preserves the original read status for Undo and leaves the library, playback, and future alerts unchanged.

@@ -459,9 +459,20 @@ function updateInbox(json,reset){
   inboxMessage=result.partial?'Some listings could not refresh.':''
  }catch{inboxMessage='Unable to refresh. Check your connection.'}
 }
-function unreadEpisodes(){return inboxItems.filter(v=>!state['p:notice:'+v.key])}
+function inboxEpisodes(){return inboxItems.filter(v=>state['p:dismiss:'+v.key]!==true)}
+function unreadEpisodes(){return inboxEpisodes().filter(v=>!state['p:notice:'+v.key])}
+function deleteNotice(key){
+ if(screen!=='Inbox'||!inboxEpisodes().some(v=>v.key===key))return false
+ set('p:dismiss:'+key,true)
+ return true
+}
+function undoNoticeDeletion(key,account){
+ if(owner!==account||screen!=='Inbox'||state['p:dismiss:'+key]!==true)return false
+ set('p:dismiss:'+key,false)
+ return true
+}
 function markNotice(key,read){
- if(typeof read==='boolean'&&inboxItems.some(v=>v.key===key))set('p:notice:'+key,read)
+ if(typeof read==='boolean'&&inboxEpisodes().some(v=>v.key===key))set('p:notice:'+key,read)
 }
 function inboxUI(){
  button('‹  Back',16,y,73,42,()=>go(inboxFrom),'link')
@@ -469,7 +480,7 @@ function inboxUI(){
  button('Refresh',265,y,94,42,()=> 'inboxRefresh','panel')
  y+=52
  head('New episodes')
- const unread=unreadEpisodes(),visible=inboxUnread?unread:inboxItems
+ const unread=unreadEpisodes(),visible=inboxUnread?unread:inboxEpisodes()
  label(unread.length+' unread  ·  Last 30 days',16,y,343,24,14,'mut')
  y+=33
  button('All',16,y,65,44,()=>{inboxUnread=false},inboxUnread?'panel':'lime',14)
