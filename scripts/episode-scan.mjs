@@ -27,6 +27,15 @@ if(!Array.isArray(list)||list.length<200000||list.some(id=>!/^t[1-9]\d{0,8}$/.te
 const state=read('state.json',{}),review=read('review.json',{})
 const shards=Array.from({length:64},(_,i)=>read('fix-'+i+'.json',{version:1,shows:{}}))
 const previousIds=new Set(Object.keys(state))
+// Revalidate previously imported whole seasons once under the stricter
+// identity rule. Keep the existing dates and within-season repairs.
+for(const shard of shards)for(const [id,f] of Object.entries(shard.shows)){
+ if(f.maze&&!f.seasonCheck&&f.parts.some(p=>p.base===0)){
+  f.parts=f.parts.filter(p=>p.base!==0)
+  if(!f.parts.length)delete shard.shows[id]
+  state[id]=1
+ }
+}
 const pending=benchmark?sample(list.filter(id=>state[id]==null),budget):workList(list,state,day,budget)
 if(!pending.length&&!benchmark){
  console.log('No titles due. Keeping previous publication.')

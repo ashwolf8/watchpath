@@ -67,8 +67,11 @@ export function compare(show,lists,other,episodes,now){
   // dates. An entire subsequent season needs a matched prior finale.
   const linked=aligned&&new Set(matches.map(e=>e.airdate)).size>=2&&
    matches[0].number<=2&&matches.at(-1).number>=Math.max(...byN.keys(),0)-1
-  const follows=aligned&&s>=lastSeason&&!rows.length&&previous?.s===s-1&&previous.day<source[0].airdate&&
-   (!seasons.has(s)||show.seasons.find(r=>r[0]===s)?.[2]===source[0].airdate)
+  // A guide can put a separately catalogued sequel after the original's
+  // finale. Require evidence on the new season itself before importing it.
+  const corroborated=source.length&&(show.seasons.some(r=>r[0]===s&&r[2]===source[0].airdate)||
+   [last,show.next].some(e=>e?.[0]===s&&dayOK(e[2])&&source[e[1]-1]?.airdate===e[2]))
+  const follows=aligned&&corroborated&&s>=lastSeason&&!rows.length&&previous?.s===s-1&&previous.day<source[0].airdate
   if(linked||follows){
    if(linked)for(const e of [matches[0],matches.at(-1)])anchors.push([e.number,e.airdate])
    for(const e of source){
@@ -100,7 +103,7 @@ export function compare(show,lists,other,episodes,now){
   if((declared>rows.length+Array.from(fixes.keys()).filter(n=>!byN.has(n)).length)||
      source.some(e=>eligible(e)&&!byN.has(e.number)&&!fixes.has(e.number))||(!aligned&&source.length&&rows.length!==source.length))issues.push(s)
  }
- const fix={at:now,parts,...(fromMaze?{maze}:{})}
+ const fix={at:now,seasonCheck:1,parts,...(fromMaze?{maze}:{})}
  if(parts.length&&!validFix(fix,now))throw Error('Invalid correction')
  return {fix:parts.length?fix:null,issues}
 }

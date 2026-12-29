@@ -32,7 +32,12 @@ assert(!run(split,full).fix)
 assert(!run({...show,next:[1,4,'2099-01-01']},full).fix)
 assert.equal(run({...show,seasons:[[1,2]]},full,[],null).fix.parts[0].rows[0][0],3)
 assert.equal(run(show,[[1,a],[2,null],[3,c]]).fix.parts[0].rows[0][1],b)
-const second=run(show,full,[...eps.slice(0,3),row(1,d,2)]).fix
+const followup=[...eps.slice(0,3),row(1,d,2)]
+const sequel=run({...show,status:'Ended',last:[1,3,c]},full,followup)
+assert(!sequel.fix&&sequel.issues.includes(2))
+assert(!run(show,full,followup).fix)
+assert(!run({...show,seasons:[[1,3,a],[2,0,b]]},full,followup).fix)
+const second=run({...show,seasons:[[1,3,a],[2,0,d]]},full,followup).fix
 assert.equal(second.parts[0].s,2)
 assert.equal(withRepairs({seasons:[[1,'',3]]},second).seasons.length,2)
 assert(!run(show,full,[...eps.slice(0,3),row(1,d,3)]).fix)
