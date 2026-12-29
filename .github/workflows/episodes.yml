@@ -53,7 +53,7 @@ jobs:
             test -s "$f" || exit 1
             printf '100644 blob %s\t%s\n' "$(git hash-object -w "$f")" "$f"
           done | git mktree)
-          test "$(git ls-tree "$tree" | wc -l)" -eq 68
+          test "$(git ls-tree --full-tree "$tree" | wc -l)" -eq 68
           parents=()
           if [ -f ../previous-commit ]; then parents=(-p "$(cat ../previous-commit)"); fi
           sha=$(git commit-tree "$tree" "${parents[@]}" -m "Update verified episode additions and queue")
