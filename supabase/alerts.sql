@@ -25,17 +25,17 @@ revoke all on public.wp_alert_config,public.wp_alert_devices from public,anon,au
 grant select,insert,update,delete on public.wp_alert_config,public.wp_alert_devices to service_role;
 insert into public.wp_alert_config(id) values(true) on conflict do nothing;
 create index if not exists wp_alert_devices_due on public.wp_alert_devices(run_at);
--- pg_net was installed for this feature. The queue contains an internal invocation credential.
-revoke all on schema net from public,anon,authenticated;
-revoke all on all tables in schema net from public,anon,authenticated;
-revoke all on all sequences in schema net from public,anon,authenticated;
-revoke execute on all functions in schema net from public,anon,authenticated;
+-- A single-use 90-second nonce can only run work already due. Never queue a service key.
+alter table public.wp_alert_config add column if not exists expires_ms bigint not null default 0;
 select cron.schedule('watchpath-episode-alerts','*/5 * * * *',$job$
+ with ticket as (
+  update public.wp_alert_config set dispatch=gen_random_uuid(),expires_ms=floor(extract(epoch from now())*1000)::bigint+90000
+  where id and exists(select 1 from public.wp_alert_devices where run_at <= extract(epoch from now())*1000)
+  returning dispatch
+ )
  select net.http_post(
    url:='https://apyhjqyeltqkddwlwyfg.supabase.co/functions/v1/watchpath-alerts',
    headers:=jsonb_build_object('Content-Type','application/json','x-watchpath-dispatch',c.dispatch::text),
    body:='{}'::jsonb,timeout_milliseconds:=75000
- ) from public.wp_alert_config c where exists(
-   select 1 from public.wp_alert_devices where run_at <= extract(epoch from now())*1000
- );
+ ) from ticket c;
 $job$);

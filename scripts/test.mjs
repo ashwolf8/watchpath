@@ -153,3 +153,40 @@ assert(report.complete&&report.errors===1)
 assert(requests.every(id=>id==='t500'))
 assert.equal(report.total,1)
 console.log('Verified schedule joins, missing times, library filters, date boundaries, and partial outages.')
+
+const {library:alertLibraryInput,notices,subscription,reminder}=await import('../supabase/functions/watchpath-alerts/plan.mjs')
+const project=alertLibraryInput({zone:'Asia/Dubai',tv:['t500','t500'],paths:['tt1234567']})
+assert.equal(project.tv.length,1)
+assert.throws(()=>alertLibraryInput({...project,tv:['m22']}))
+assert.throws(()=>alertLibraryInput({...project,zone:'Invalid/Place'}))
+assert.equal(reminder('2032-01-02','Asia/Dubai'),Date.parse('2032-01-02T05:00:00Z'))
+assert.equal(reminder('2026-03-08','America/New_York'),Date.parse('2026-03-08T13:00:00Z'))
+assert.equal(reminder('2026-11-01','America/New_York'),Date.parse('2026-11-01T14:00:00Z'))
+assert.equal(reminder('2026-02-30','UTC'),0)
+const feed39={shows:{4:{im:'tt1234567',title:'Test series'}},rows:[
+ [4,2,8,'Title','2032-01-02',Date.parse('2032-01-02T18:00Z')],
+ [4,2,9,'Title','2032-01-03',null],
+ [4,2,10,'Title','2032-01-03',null]]}
+const now39=Date.parse('2032-01-01T00:00Z')
+const plan39=notices(project,[{id:'t500',im:'tt1234567',title:'Test series',episodes:[[8,'Title','2032-01-02',2]]}],feed39,now39,now39+864000000)
+assert.equal(plan39.length,2)
+assert.equal(plan39[0].at,feed39.rows[0][5])
+assert(plan39[1].body.includes('2 episodes')&&plan39[1].body.includes('unconfirmed'))
+assert.equal(notices({...project,paths:[]},[],feed39,now39,Infinity).length,0)
+assert.equal(notices(project,[],feed39,plan39[1].at,Infinity).length,0)
+const keys39={auth:'x'.repeat(22),p256dh:'x'.repeat(87)}
+for(const endpoint of ['http://fcm.googleapis.com/fcm/send/test','https://example.org/fcm/send/test','https://fcm.googleapis.com.evil.example/any/test','https://fcm.googleapis.com:444/any/test']){
+ assert.throws(()=>subscription({endpoint,keys:keys39}))
+}
+assert.equal(subscription({endpoint:'https://web.push.apple.com/test12345',keys:keys39}).keys.auth,keys39.auth)
+const toggle39=run("screen='Library';render()[0].find(e=>e[1].includes('Episode alerts'))")
+assert.equal(run('act('+toggle39[8]+')'),'alerts')
+assert(run("catalogWrite('t312359',JSON.stringify({title:'Series',state:1}))"))
+const lib39=JSON.parse(run("alertLibrary('UTC')"))
+assert(lib39.tv.includes('t312359')&&!lib39.tv.some(v=>v.includes('-')||v.startsWith('m')))
+assert(!JSON.stringify(lib39).includes('seconds'))
+assert(run("catalogWrite('t312359','')"))
+assert(!JSON.parse(run("alertLibrary('UTC')")).tv.includes('t312359'))
+new vm.Script(read('alerts.js'))
+new vm.Script(read('episode-worker.js'))
+console.log('Verified release notifications, batching, permission controls, daylight saving and device library changes.')

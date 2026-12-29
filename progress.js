@@ -59,6 +59,7 @@ function restorePlayback(records){
   }
  }
  if(updatedCatalog)deviceStore.setItem('wp:catalog',JSON.stringify(favorites))
+ if((updatedCatalog||changed)&&typeof episodeAlerts!=='undefined')episodeAlerts.sync()
  if(changed){
   window.dispatchEvent(new Event('wp-position'))
   if(typeof draw==='function'&&!$('modal').open&&!$('options').open)draw()
@@ -161,8 +162,9 @@ function signOutWP(){
  d.onclose=()=>{d.remove();if(d.returnValue==='logout')confirmSignOut()}
  d.showModal()
 }
-function confirmSignOut(){
+async function confirmSignOut(){
  if(busy||Object.keys(outbox).length){alert('Sync your pending changes before signing out.');exchange();return}
+ try{await episodeAlerts.stop()}catch{alert('Turn off episode alerts in browser settings before leaving a shared device.')}
  cloud.logout();location.reload()
 }
 
@@ -205,4 +207,3 @@ function setAuto(on){
  deviceStore.setItem(pendingKey,JSON.stringify(outbox))
  exchange()
 }
-

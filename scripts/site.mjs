@@ -5,7 +5,8 @@ import {setTimeout as delay} from 'node:timers/promises'
 import {gunzipSync} from 'node:zlib'
 const dst='_site',source='_upstream'
 for(const p of [dst,source,dst+'/ios/Resources'])mkdirSync(p,{recursive:true})
-for(const file of ['index.html','CNAME','account.html','account.js','cloud.js','hub.js','player.js','progress.js','watch.css','tmdb.svg','catalog','ios/Resources/Library.js','ios/Resources/EpisodeTypes.js','ios/Resources/Releases.js'])cpSync(file,dst+'/'+file,{recursive:true})
+for(const file of ['index.html','alerts.js','episode-worker.js','watchpath.webmanifest','CNAME','account.html','account.js','cloud.js','hub.js','player.js','progress.js','watch.css','tmdb.svg','catalog','ios/Resources/Library.js','ios/Resources/EpisodeTypes.js','ios/Resources/Releases.js'])cpSync(file,dst+'/'+file,{recursive:true})
+cpSync('ios/Resources/Icon60@3x.png',dst+'/watchpath-icon.png')
 async function get(url,check){
  for(let n=1;n<=3;n++){
   try{

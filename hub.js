@@ -87,6 +87,7 @@ function setPathOrder(order){
 function followGroup(key,n){
  const k='follow:'+key
  deviceStore.setItem('wp:'+k,String(n))
+ episodeAlerts.sync()
  if(accountId){
   clock=Math.max(clock+1,Date.now())
   outbox['p:'+k]=[clock,crypto.randomUUID(),n]
@@ -197,7 +198,7 @@ function showHub(){
  else if(section==='stats'){
   html='<button class="plain wp-back" onclick="hub(\'saved\')">← My Library</button>'+wpHeading('My Progress')+`<div class="wp-stats">${[[finished,'Titles watched'],[recent.length,'In progress'],[mine.length,'Saved paths']].map(([n,l])=>'<div><b>'+n+'</b>'+l+'</div>').join('')}</div>`+wpHeading('Watch history')+recentPlays()+(mine.length?wpHeading('By collection')+wpShelves(mine):'')
  }else if(section==='saved'){
-  html=wpHeading('My Library','stats','My Progress')+catalogEntry('schedule')+catalogEntry('saved')+(recent.length?wpHeading('Continue Watching')+wpRecent(recent):'')+wpHeading('Saved paths','explore','Browse all')+(mine.length?wpShelves(mine):'<p class="mut">Use + on a watch path to save it here.</p>')+releases
+  html=wpHeading('My Library','stats','My Progress')+catalogEntry('schedule')+episodeAlerts.render()+catalogEntry('saved')+(recent.length?wpHeading('Continue Watching')+wpRecent(recent):'')+wpHeading('Saved paths','explore','Browse all')+(mine.length?wpShelves(mine):'<p class="mut">Use + on a watch path to save it here.</p>')+releases
  }else if(browse){
   html=wpHeading(destinations[section],section==='explore'?'saved':'explore',section==='explore'?'My Library':'All paths')+catalogEntry(section==='shows'?'tv':section==='anime'?'anime':'movie')+`<div class="wp-search"><label>${wpIcon('search')}<input id="exploreQuery" type="search" placeholder="Search paths and titles" aria-label="Search paths and titles"></label>${section==='anime'?'':`<select id="exploreCategory" aria-label="Category">${browseCategories.map(k=>'<option value="'+k+'">'+(k==='All'?'All categories':k)+'</option>').join('')}</select>`}</div><div id="exploreResults"></div>`
  }else{
@@ -250,6 +251,7 @@ function openCatalog(kind){
   if(action!=='save'||!/^([mt][1-9]\d{0,9})(?:-\d{1,4}-\d{1,5})?$/.test(id)||typeof value!=='string'||value.length>3200)return
   if(value)saved[id]=value;else delete saved[id]
   deviceStore.setItem('wp:catalog',JSON.stringify(saved))
+  if(/^t[0-9]+$/.test(id))episodeAlerts.sync()
   if(accountId){
    clock=Math.max(clock+1,Date.now())
    outbox['p:catalog:'+id]=[clock,crypto.randomUUID(),value]
@@ -264,3 +266,8 @@ function openCatalog(kind){
 
 const initialCatalog=new URLSearchParams(location.search).get('catalog')
 if(['movie','schedule'].includes(initialCatalog))addEventListener('DOMContentLoaded',()=>{const u=new URL(location.href);u.searchParams.delete('catalog');history.replaceState(null,'',u);openCatalog(initialCatalog)})
+
+if(new URLSearchParams(location.search).has('alerts'))addEventListener('DOMContentLoaded',()=>{
+ const u=new URL(location.href);u.searchParams.delete('alerts');history.replaceState(null,'',u)
+ hub('saved')
+})

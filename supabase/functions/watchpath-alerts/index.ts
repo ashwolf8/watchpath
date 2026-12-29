@@ -125,8 +125,10 @@ Deno.serve(async req=>{
  try{
   const now=Date.now()
   if(req.method==='POST'&&req.headers.has('x-watchpath-dispatch')){
-   const c=await config()
-   if(req.headers.get('x-watchpath-dispatch')!==c.dispatch)return reply({},403)
+   const code=req.headers.get('x-watchpath-dispatch')||''
+   if(!/^[a-f0-9-]{36}$/.test(code))return reply({},403)
+   const [c]=await db('config?id=eq.true&dispatch=eq.'+code+'&expires_ms=gt.'+now,'PATCH',{dispatch:crypto.randomUUID(),expires_ms:0})
+   if(!c?.vapid)return reply({},403)
    const due=await db('devices?run_at=lte.'+now+'&order=run_at.asc&limit=6')
    await Promise.all(due.map((d:any)=>deliver(c,d,now)))
    return reply({processed:due.length})
