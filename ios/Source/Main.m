@@ -230,7 +230,7 @@ static NSString *readFile(NSString *n,NSString *type){
  if(failed)return;
  message.hidden=1;
  [self step:@""];
- [self updateEpisodeAlerts];[self episodeTap];
+ [self updateEpisodeAlerts];[self refreshBellPermission];[self episodeTap];
  if(reconnect){reconnect=0;[self connect:0];}
  } @catch(...) { [self problem:@"Unable to complete this step"]; }
 }
@@ -263,7 +263,7 @@ static NSString *readFile(NSString *n,NSString *type){
  }] resume];
 }
 
-- (void)syncOnWake:(NSNotification*)note {if(launched){[self refreshCatalog];[self updateEpisodeAlerts];[self episodeTap];}if(launched&&ready)[self sync];}
+- (void)syncOnWake:(NSNotification*)note {if(launched){[self refreshCatalog];[self updateEpisodeAlerts];[self refreshBellPermission];[self episodeTap];}if(launched&&ready)[self sync];}
 - (void)viewDidAppear:(BOOL)anim {
  [super viewDidAppear:anim];
  if(launched&&ready){[self draw:0];[self sync];}
@@ -285,6 +285,21 @@ static NSString *readFile(NSString *n,NSString *type){
 }
 - (UIButton*)button:(NSString*)title style:(NSString*)style size:(double)size tag:(NSInteger)tag {
  UIButton *b=[UIButton buttonWithType:0];b.tag=tag;
+ if([style hasPrefix:@"alertBell"]){
+  BOOL enabled=[style isEqualToString:@"alertBellOn"];
+  BOOL blocked=[style isEqualToString:@"alertBellBlocked"];
+  NSString *symbol=blocked?@"bell.slash":enabled?@"bell.fill":@"bell";
+  UIImageSymbolConfiguration *config=[UIImageSymbolConfiguration configurationWithPointSize:size weight:UIImageSymbolWeightMedium];
+  [b setImage:[UIImage systemImageNamed:symbol withConfiguration:config] forState:UIControlStateNormal];
+  b.tintColor=rgb(enabled?0xc1fa65:0xd8dce5);
+  b.backgroundColor=rgb(enabled?0x202c19:0x191d25);
+  b.layer.borderWidth=1;b.layer.borderColor=rgb(enabled?0x54693d:0x353b47).CGColor;
+  b.accessibilityLabel=@"Episode alerts";
+  b.accessibilityValue=[title stringByReplacingOccurrencesOfString:@"Episode alerts · " withString:@""];
+  b.accessibilityHint=@"Opens notification settings";
+  [b addTarget:self action:@selector(press:) forControlEvents:UIControlEventTouchUpInside];
+  return b;
+ }
  BOOL bright=[style isEqualToString:@"lime"],link=[style isEqualToString:@"link"];
  BOOL filler=[style isEqualToString:@"Filler"],recap=[style isEqualToString:@"Recap"];
  b.backgroundColor=rgb(filler?0xffa354:recap?0xc4a0ff:bright?0xc1fa65:link?0x090b10:0x1b1e26);
@@ -322,7 +337,7 @@ static NSString *readFile(NSString *n,NSString *type){
   }else if([kind isEqualToString:@"bar"]){
    v=[UIView new];v.backgroundColor=rgb([style isEqualToString:@"lime"]?0xc1fa65:0x2b2e36);v.layer.cornerRadius=3;
   }else v=[self button:s style:style size:size tag:tag];
-  v.frame=frame;[content addSubview:v];
+  v.frame=frame;if([style hasPrefix:@"alertBell"])v.layer.cornerRadius=frame.size.height/2;[content addSubview:v];
   if(tag&&[kind isEqualToString:@"image"]){
    UIButton *hit=[UIButton buttonWithType:0];hit.tag=tag;hit.frame=frame;
    [hit addTarget:self action:@selector(press:) forControlEvents:64];[content addSubview:hit];
@@ -375,6 +390,40 @@ static NSString *readFile(NSString *n,NSString *type){
 }
 - (NSString *)currentAlertOwner {
  return [@"library:" stringByAppendingString:[[self run:@"accountOwner"] toString]?:@""];
+}
+- (void)showEpisodeSettings {
+ [UNUserNotificationCenter.currentNotificationCenter getNotificationSettingsWithCompletionHandler:^(UNNotificationSettings *settings){
+  dispatch_async(dispatch_get_main_queue(),^{
+   if(self.presentedViewController)return;
+   if(settings.authorizationStatus==UNAuthorizationStatusDenied){
+    if(self->alertOwner)[self stopEpisodeAlerts];
+    [self alertLine:@"Off · Check Settings"];
+    UIAlertController *blocked=[UIAlertController alertControllerWithTitle:@"Episode alerts are blocked" message:@"Allow notifications for WatchPath in Settings, then return here to enable episode alerts." preferredStyle:UIAlertControllerStyleAlert];
+    [blocked addAction:[UIAlertAction actionWithTitle:@"Close" style:UIAlertActionStyleCancel handler:nil]];
+    [blocked addAction:[UIAlertAction actionWithTitle:@"Open Settings" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action){
+     [UIApplication.sharedApplication openURL:[NSURL URLWithString:UIApplicationOpenSettingsURLString] options:@{} completionHandler:nil];
+    }]];
+    [self presentViewController:blocked animated:YES completion:nil];return;
+   }
+   if(!self->alertOwner){[self alertLine:@"Off"];[self toggleEpisodeAlerts];return;}
+   NSString *summary=[[self run:@"alertSummary"] toString];
+   UIAlertController *dialog=[UIAlertController alertControllerWithTitle:@"Episode alerts" message:[NSString stringWithFormat:@"%@\nAlerts follow your saved shows and watch paths. Date-only reminders arrive at 9 AM local time.",summary] preferredStyle:UIAlertControllerStyleAlert];
+   [dialog addAction:[UIAlertAction actionWithTitle:@"Close" style:UIAlertActionStyleCancel handler:nil]];
+   [dialog addAction:[UIAlertAction actionWithTitle:@"Turn off alerts" style:UIAlertActionStyleDestructive handler:^(UIAlertAction *action){[self stopEpisodeAlerts];}]];
+   [self presentViewController:dialog animated:YES completion:nil];
+  });
+ }];
+}
+- (void)refreshBellPermission {
+ [UNUserNotificationCenter.currentNotificationCenter getNotificationSettingsWithCompletionHandler:^(UNNotificationSettings *settings){
+  dispatch_async(dispatch_get_main_queue(),^{
+   if(!self->launched)return;
+   if(settings.authorizationStatus==UNAuthorizationStatusDenied){
+    if(self->alertOwner)[self stopEpisodeAlerts];
+    [self alertLine:@"Off · Check Settings"];
+   }else if(!self->alertOwner)[self alertLine:@"Off"];
+  });
+ }];
 }
 - (void)toggleEpisodeAlerts {
  if(alertOwner){[self stopEpisodeAlerts];return;}
@@ -481,7 +530,7 @@ static NSString *readFile(NSString *n,NSString *type){
  if(t==-4){[self stopAuth];return;}
  if(t<0){[js[@"tab"] callWithArguments:@[@(-1-t)]];[self draw:1];return;}
  NSString *a=[[js[@"act"] callWithArguments:@[@(t)]] toString];
- if([a isEqualToString:@"alerts"]){[self toggleEpisodeAlerts];return;}
+ if([a isEqualToString:@"alerts"]){[self showEpisodeSettings];return;}
  if([a isEqualToString:@"catalog"]||[a isEqualToString:@"catalog-saved"]||[a hasPrefix:@"catalog:"]){
   NSString *kind=[a hasPrefix:@"catalog:"]?[a substringFromIndex:8]:([a isEqualToString:@"catalog"]?@"movie":@"saved");
   [self openCatalogKind:kind];return;

@@ -190,3 +190,16 @@ assert(!JSON.parse(run("alertLibrary('UTC')")).tv.includes('t312359'))
 new vm.Script(read('alerts.js'))
 new vm.Script(read('episode-worker.js'))
 console.log('Verified release notifications, batching, permission controls, daylight saving and device library changes.')
+
+assert.equal(toggle39[7],'alertBellOff')
+for(const [text,expected] of [['On · 2 planned','alertBellOn'],['Off · Check Settings','alertBellBlocked'],['Off','alertBellOff']]){
+ const rows=run("alertStatus('"+text+"');render()[0]")
+ const bells=rows.filter(r=>r[7].startsWith('alertBell'))
+ assert.equal(bells.length,1)
+ const bell=bells[0],heading=rows.find(r=>r[1]==='My Library')
+ assert.equal(bell[7],expected)
+ assert.equal(bell[3],heading[3])
+ assert(bell[2]>=heading[2]+heading[4]&&bell[4]>=44&&bell[5]>=44)
+ assert.equal(run('act('+bell[8]+')'),'alerts')
+}
+console.log('Verified iPhone notification bell placement and permission states.')

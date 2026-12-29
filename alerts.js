@@ -13,19 +13,51 @@ const episodeAlerts=(()=>{
   const paths=scheduledPaths(items,k=>deviceStore.getItem('wp:'+k),f=>f.im||guide[f.id]?.im?.[0]).sort()
   return {tv,paths,zone:Intl.DateTimeFormat().resolvedOptions().timeZone||'UTC'}
  }
+ function state(){
+  if(!supported)return 'unavailable'
+  if(Notification.permission==='denied')return 'blocked'
+  return active()&&Notification.permission==='granted'?'on':'off'
+ }
  function render(){
-  const ios=/iP(hone|ad|od)/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1)
-  const unsupported=ios?'Add WatchPath to your Home Screen in Safari, then open it there to enable alerts.':'This browser does not support push notifications.'
-  const help=!supported?unsupported:Notification.permission==='denied'?'Notifications are blocked. Allow them in your browser settings.':
-    'For saved shows and watch paths. Timed premieres use local time. Date-only reminders arrive at 9 AM. Enabling shares series IDs, time zone and a browser push subscription with WatchPath.'
-  const on=active()
-  return '<section class="wp-alerts"><div><strong>Episode alerts</strong><p>'+help+'</p></div>'+
-   '<button type="button" aria-label="Episode alerts" aria-pressed="'+on+'" '+(busy||(!on&&(!supported||Notification.permission==='denied'))?'disabled':'')+' onclick="episodeAlerts.toggle()">'+
-   (busy?'Updating…':on?'Turn off':'Enable')+'</button><small role="status">'+note+'</small></section>'
+  const mode=state(),name='Episode alerts · '+mode
+  return '<button type="button" class="wp-bell" data-alert="'+mode+'" aria-label="'+name+'" title="'+name+'" aria-haspopup="dialog" onclick="episodeAlerts.open()">'+wpIcon(mode==='blocked'?'bellMuted':'bell')+'</button>'
+ }
+ function open(){
+  if(document.getElementById('wp-alert-settings'))return
+  const d=document.createElement('dialog')
+  d.id='wp-alert-settings'
+  d.setAttribute('aria-labelledby','wp-alert-title')
+  d.innerHTML='<div class="wp-bell-title"><h2 id="wp-alert-title">Episode alerts</h2><button type="button" class="plain wp-bell-close" aria-label="Close episode alerts">×</button></div>'+
+   '<p class="wp-bell-help"></p><small class="wp-bell-privacy">WatchPath uses your series IDs, time zone and browser push subscription to send alerts.</small>'+
+   '<p class="wp-bell-status" role="status"></p><button type="button" class="wp-bell-action"></button>'
+  d.querySelector('.wp-bell-close').onclick=()=>d.close()
+  d.querySelector('.wp-bell-action').onclick=toggle
+  d.onclose=()=>{d.remove();document.querySelector('.wp-bell')?.focus()}
+  document.body.append(d)
+  paint()
+  d.showModal()
  }
  function paint(){
-  const current=document.querySelector('.wp-alerts')
-  if(current)current.outerHTML=render()
+  const mode=state(),current=document.querySelector('.wp-bell')
+  if(current&&current.dataset.alert!==mode){
+   const focused=current===document.activeElement
+   current.outerHTML=render()
+   if(focused)document.querySelector('.wp-bell')?.focus()
+  }
+  const d=document.getElementById('wp-alert-settings')
+  if(!d)return
+  const ios=/iP(hone|ad|od)/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1)
+  const unsupported=ios?'Add WatchPath to your Home Screen in Safari, then open it there to enable alerts.':'This browser does not support push notifications.'
+  const help=mode==='unavailable'?unsupported:mode==='blocked'?'Notifications are blocked. Open the site settings for WatchPath, allow notifications, then return here.':
+   'Get notified when episodes from saved shows and watch paths premiere. If only a date is known, we’ll remind you at 9 AM local time.'
+  d.querySelector('.wp-bell-help').textContent=help
+  const canEnable=mode==='off'
+  d.querySelector('.wp-bell-privacy').hidden=!canEnable
+  const action=d.querySelector('.wp-bell-action')
+  action.hidden=!active()&&!canEnable
+  action.disabled=busy
+  action.textContent=busy?'Updating…':active()?'Turn off alerts':'Enable alerts'
+  d.querySelector('.wp-bell-status').textContent=mode==='blocked'||mode==='unavailable'?'':note||(mode==='on'?'Alerts are on for this browser.':'')
  }
  async function request(body){
   const r=await fetch(endpoint,{method:body?'POST':'GET',headers:{apikey,...(body?{'Content-Type':'application/json'}:{})},body:body?JSON.stringify(body):undefined,credentials:'omit',redirect:'error',signal:AbortSignal.timeout(16000),keepalive:!!body})
@@ -80,7 +112,7 @@ const episodeAlerts=(()=>{
    else{
     if(!supported||window.localStorage!==rawStore)throw Error('storage')
     const allowed=await Notification.requestPermission()
-    if(allowed!=='granted'){note='Permission was not granted. Alerts remain off.';return}
+    if(allowed!=='granted'){note='Alerts are off. Choose Enable alerts and select Allow in the browser prompt.';return}
     if(config())await stop()
     await register(true)
    }
@@ -102,6 +134,7 @@ const episodeAlerts=(()=>{
   finally{busy=false;paint();if(pending)sync()}
  }
  if(supported){
+  window.addEventListener('focus',()=>{paint();sync()})
   navigator.serviceWorker.addEventListener('message',e=>{
    if(e.data?.action==='episodeSchedule'&&!document.querySelector('.catalog-window[open]'))openCatalog('schedule')
   })
@@ -111,5 +144,5 @@ const episodeAlerts=(()=>{
   setInterval(()=>{if(!document.hidden)sync()},60000)
   queueMicrotask(sync)
  }
- return {render,toggle,sync,stop}
+ return {render,open,toggle,sync,stop}
 })()

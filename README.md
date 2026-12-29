@@ -104,7 +104,7 @@ The daily Pages build prepares catalog/premieres.json from the [TVmaze full sche
 
 ## Episode alerts in WatchPath 3.9
 
-My Library → Episode alerts is off by default on each device. Choose Enable for browser push, or enable local alerts in the iPhone app. iPhone web users can add the site to their Home Screen first. Scheduled times refer to the listed broadcast. For a date without a published time, the reminder says scheduled today at 9 AM in the device time zone. Episodes of one show released together are grouped.
+The bell beside My Library opens Episode alerts. The outline means off, a filled green bell means on and a crossed-out bell means permission is blocked. Choose Enable alerts for browser push or local iPhone reminders. iPhone web users can add the site to their Home Screen first. Scheduled times refer to the listed broadcast. For a date without a published time, the reminder says scheduled today at 9 AM in the device time zone. Episodes of one show released together are grouped.
 
 The iPhone app requests up to 60 upcoming notifications over 60 days using only series IDs and a time zone. It refreshes when the library changes and periodically while active. iOS delivers queued local alerts while the app is closed. Reopen it regularly to pick up new dates. Turning off alerts or switching accounts removes pending requests.
 

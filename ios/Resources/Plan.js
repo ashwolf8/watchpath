@@ -379,9 +379,11 @@ function libraryUI(){
    label('MARVEL   ·   YOUR WATCH PATH',16,y,343,24,12,'green');y+=26
    label(F[target().id].title,16,y,343,55,21);y+=58;pathButton()
   }
-  head('My Library')
+  label('My Library',16,y,286,46,21)
+  const bell=alertText.includes('Check Settings')?'alertBellBlocked':alertText.startsWith('On')?'alertBellOn':'alertBellOff'
+  button('Episode alerts · '+alertText,313,y,46,46,()=> 'alerts',bell,21)
+  y+=58
   line('Browse full catalog   ›',()=> 'catalog','lime')
-  line('Episode alerts   ·   '+alertText,()=> 'alerts','panel')
   line('Episode schedule   ›',()=> 'catalog:schedule','panel')
   line('Saved catalog titles   ›',()=> 'catalog-saved','link')
   if(!mine.length)para('Add a collection from Explore to get started.')
@@ -428,6 +430,7 @@ function catalogWrite(id,value){
  set('p:catalog:'+id,value);return true
 }
 let alertText='Off'
+function alertSummary(){return alertText}
 function alertStatus(value){alertText=value}
 function alertLibrary(zone){
  const {paths,saved}=JSON.parse(catalogState('schedule'))

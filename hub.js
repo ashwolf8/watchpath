@@ -103,6 +103,8 @@ function resumeFromHome(id){
 }
 function wpIcon(key){
  const paths={
+  bell:'M18 9a6 6 0 0 0-12 0c0 6-3 6-3 8h18c0-2-3-2-3-8Z M10 21a3 3 0 0 0 4 0',
+  bellMuted:'M4 3l16 18 M9 3.8A6 6 0 0 1 18 9c0 2 .35 3.3 1 4.5 M6 8c0 7-3 7-3 9h13 M10 21a3 3 0 0 0 4 0',
   calendar:'M4 5h16v16H4z M4 10h16 M8 3v4 M16 3v4 M8 14h2 M14 14h2 M8 17h2',
   home:'M12 2a10 10 0 1 0 .01 0 M16 8l-2.5 5.5L8 16l2.5-5.5Z',
   movies:'M3 9h18v11H3z M3 9L2 5l18-3 1 4L3 9M7 5l3 3m3-4 3 3',
@@ -174,8 +176,8 @@ function wpPath(g){
 function wpRecent(list){
  return list.length?`<div class="wp-recent">${list.map(f=>`<button onclick="resumeFromHome('${f.id}')"><span class="wp-thumb">${wpPoster(f.id)}${posterMeter(f)}</span><span><b>${wpTitle(f)}</b><small>${viewing(f)?.text||'Resume'}</small></span>${icon('next')}</button>`).join('')}</div>`:''
 }
-function wpHeading(name,to,label){
- return `<div class="wp-heading"><h2>${name}</h2>${to?`<button class="plain" onclick="hub('${to}')">${label} ${wpIcon('arrow')}</button>`:''}</div>`
+function wpHeading(name,to,label,bell=false){
+ return `<div class="wp-heading">${bell?'<div class="wp-library-title"><h2>'+name+'</h2>'+episodeAlerts.render()+'</div>':'<h2>'+name+'</h2>'}${to?`<button class="plain" onclick="hub('${to}')">${label} ${wpIcon('arrow')}</button>`:''}</div>`
 }
 function showHub(){
  const active=section!=='planner',nav=document.querySelector('nav')
@@ -198,7 +200,7 @@ function showHub(){
  else if(section==='stats'){
   html='<button class="plain wp-back" onclick="hub(\'saved\')">← My Library</button>'+wpHeading('My Progress')+`<div class="wp-stats">${[[finished,'Titles watched'],[recent.length,'In progress'],[mine.length,'Saved paths']].map(([n,l])=>'<div><b>'+n+'</b>'+l+'</div>').join('')}</div>`+wpHeading('Watch history')+recentPlays()+(mine.length?wpHeading('By collection')+wpShelves(mine):'')
  }else if(section==='saved'){
-  html=wpHeading('My Library','stats','My Progress')+catalogEntry('schedule')+episodeAlerts.render()+catalogEntry('saved')+(recent.length?wpHeading('Continue Watching')+wpRecent(recent):'')+wpHeading('Saved paths','explore','Browse all')+(mine.length?wpShelves(mine):'<p class="mut">Use + on a watch path to save it here.</p>')+releases
+  html=wpHeading('My Library','stats','My Progress',true)+catalogEntry('schedule')+catalogEntry('saved')+(recent.length?wpHeading('Continue Watching')+wpRecent(recent):'')+wpHeading('Saved paths','explore','Browse all')+(mine.length?wpShelves(mine):'<p class="mut">Use + on a watch path to save it here.</p>')+releases
  }else if(browse){
   html=wpHeading(destinations[section],section==='explore'?'saved':'explore',section==='explore'?'My Library':'All paths')+catalogEntry(section==='shows'?'tv':section==='anime'?'anime':'movie')+`<div class="wp-search"><label>${wpIcon('search')}<input id="exploreQuery" type="search" placeholder="Search paths and titles" aria-label="Search paths and titles"></label>${section==='anime'?'':`<select id="exploreCategory" aria-label="Category">${browseCategories.map(k=>'<option value="'+k+'">'+(k==='All'?'All categories':k)+'</option>').join('')}</select>`}</div><div id="exploreResults"></div>`
  }else{
