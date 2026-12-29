@@ -2,9 +2,9 @@ import {lookupRepair,withRepairs,mergeRows} from './repairs.mjs?v=3270'
 import {seriesId,seriesRow,seriesRows,seriesTitle,titleMatches,confirmAired} from './series.mjs?v=3260'
 import {regions,regionalPage} from './origins.mjs?v=3260'
 import {scheduleView} from './schedule.mjs?v=3250'
-import {makePlayer,playableDate,playableEpisode,episodeQueue,episodePlan} from './playback.mjs?v=3290'
-import {metadata,clearScheduleCache,cardData,hydrate,rating,runtime,picture} from './metadata.mjs?v=380'
-import {normal,words,bucket,rank} from './search.mjs'
+import {makePlayer,playableDate,playableEpisode,episodeQueue,episodePlan} from './playback.mjs?v=3300'
+import {metadata,clearScheduleCache,cardData,hydrate,rating,runtime,picture} from './metadata.mjs?v=3300'
+import {normal,words,bucket,rank,typo,matchesFilters} from './search.mjs?v=3300'
 const $=s=>document.querySelector(s),dlg=$('#detail'),q=$('#q')
 const app=window.webkit?.messageHandlers?.catalog,frame=parent!==window
 const valid=id=>/^[mt][1-9]\d{0,9}$/.test(id)
@@ -93,10 +93,12 @@ let refreshTitleButtons
 const playback=makePlayer(data=>{
  send(data)
  const id=data.id.split('-')[0]
- if(store[id]?.state===2&&!JSON.parse(data.value).done){
-  change(id,{...store[id],state:1,watchedAt:undefined})
-  if(focused===id)refreshTitleButtons?.()
+ const b=store[id],mark=JSON.parse(data.value)
+ if(!b)return
+ if(!libraryStatus.paused(b.list)&&(b.state===2||b.listAt&&mark.at>b.listAt)){
+  change(id,{...b,state:1,list:undefined,listAt:undefined,watchedAt:undefined})
  }
+ if(focused===id)refreshTitleButtons?.()
 })
 let directory=null,pathView=false,lastTitles=null
 function setupDirectory(data){
@@ -157,7 +159,8 @@ function appCandidates(row){
  }
  return [...candidates.values()].slice(0,4)
 }
-function setup({saved,kind,player,autoplay,animeLabels,animeFeed,paths,browse,selected,directory:pathsData}){
+function setup({saved,kind,recents:recentTerms,player,autoplay,animeLabels,animeFeed,paths,browse,selected,directory:pathsData}){
+ recents=Array.isArray(recentTerms)?recentTerms.filter(x=>typeof x==='string'&&x.length<=120).slice(0,8):[]
  setupDirectory(pathsData)
  if(inline){
   mode=params.get('browse')
@@ -200,7 +203,7 @@ window.addEventListener('message',e=>{
    const art=card.querySelector('.art'),entry=store[card.dataset.titleId]
    art.querySelector('.saved')?.remove()
    posterProgress(art,card.dataset.titleId)
-   if(entry)art.append(el('span',entry.state===2?'✓':'★','saved'))
+   if(entry)art.append(el('span',libraryStatus.of(entry,playback.summary(card.dataset.titleId))==='completed'?'✓':'★','saved'))
   }
  }
 })
@@ -215,10 +218,11 @@ async function json(url){
 }
 async function part(key){
  if(cached.has(key))return cached.get(key)
- const data=await json('data/'+key+'.json?v='+current())
- if(cached.size>=4)cached.delete(cached.keys().next().value)
- cached.set(key,data)
- return data
+ const request=json('data/'+key+'.json?v='+current())
+ if(cached.size>=12)cached.delete(cached.keys().next().value)
+ cached.set(key,request)
+ try{return await request}
+ catch(error){if(cached.get(key)===request)cached.delete(key);throw error}
 }
 const type=id=>id.startsWith('t')?'tv':'movie'
 const label=id=>type(id)==='tv'?'TV series':'Film'
@@ -232,8 +236,14 @@ function localText(tag,txt,cls){
 }
 function mediaImage(url,cls){
  const img=el('img',null,cls)
- img.alt='';img.loading=cls==='backdrop'?'eager':'lazy';img.referrerPolicy='no-referrer'
- img.onerror=()=>img.remove();img.src=url
+ img.alt='';img.decoding='async';img.loading=cls==='backdrop'?'eager':'lazy';img.referrerPolicy='no-referrer'
+ img.onerror=()=>{
+  if(!img.dataset.retried&&url.includes('/w342/')){
+   img.dataset.retried='1';img.src=url.replace('/w342/','/w185/');return
+  }
+  img.remove()
+ }
+ img.src=url
  return img
 }
 function posterProgress(art,id){
@@ -255,13 +265,14 @@ function drawCard(b,row,item){
  const note=[a?'Anime':null,label(id),item?.date?.slice(0,4)||a?.year].filter(Boolean)
  if(!inline&&note.length===1)note.push('#'+id.slice(1))
  if(rating(item))art.append(el('span',rating(item),'score'))
- if(entry)art.append(el('span',entry.state===2?'✓':'★','saved'))
+ if(entry)art.append(el('span',libraryStatus.of(entry,playback.summary(id))==='completed'?'✓':'★','saved'))
  posterProgress(art,id)
  b.replaceChildren(art,localText('b',displayName),el('span',note.join(' · '),'meta'))
  b.title=item?.overview||displayName
 }
 function card(row){
  const b=btn('',()=>{
+  rememberQuery()
   if(inline)send({action:'title',row,alias:anime[row[0]],display:cardData(row[0],lang)?.title||name(row)})
   else open(row)
  },'row')
@@ -277,6 +288,10 @@ function showCards(list,seq){
  hydrate(list,lang,()=>seq===generation,item=>{
   const i=byId.get(item.id)
   if(i!=null)drawCard(rows[i],list[i],item)
+ }).then(()=>{
+  if(seq!==generation||!list.length||list.some(row=>cardData(row[0],lang)))return
+  $('#status').textContent+=' · Details unavailable'
+  $('#retry').hidden=false
  })
 }
 function tagKey(){
@@ -701,12 +716,21 @@ function open(row,event){
  const renderButtons=refreshTitleButtons=()=>{
   const play=buttons.querySelector('.play')
   const entry=store[id]
-  const changeTo=state=>{
+  const current=libraryStatus.of(entry,playback.summary(id))
+  const changeTo=(state,list)=>{
    const card=cardData(id,lang)
-   change(id,state?{title:seriesTitle(id,title,lang).slice(0,500),state,watchedAt:state===2?Date.now():undefined,anime:!!anime[id]||entry?.anime===true||(selection?.row[0]===id&&selection.anime===true),poster:card?.poster||entry?.poster||''}:null)
+   change(id,state?{title:seriesTitle(id,card?.title||entry?.title||title,lang).slice(0,500),state,list,listAt:list?Date.now():undefined,watchedAt:state===2?Date.now():undefined,anime:!!anime[id]||entry?.anime===true||(selection?.row[0]===id&&selection.anime===true),poster:card?.poster||entry?.poster||''}:null)
    renderButtons()
   }
-  buttons.replaceChildren(btn(entry?'Remove from saved':'+ Save',()=>changeTo(entry?0:1),'primary'),btn(entry?.state===2?'✓ Watched':'Mark watched',()=>changeTo(entry?.state===2?1:2)))
+  buttons.replaceChildren(btn(entry?'Remove from saved':'+ Save',()=>changeTo(entry?0:1),'primary'),btn(current==='completed'?'✓ Watched':'Mark watched',()=>current==='completed'?changeTo(1,'planned'):changeTo(2,'completed')))
+  if(entry){
+   const picker=el('select'),label=el('label','Library status','library-status')
+   picker.setAttribute('aria-label','Library status')
+   for(const [key,name] of Object.entries(libraryStatus.labels))picker.append(new Option(name,key))
+   picker.value=current
+   picker.onchange=()=>changeTo(picker.value==='completed'?2:1,picker.value)
+   label.append(picker);buttons.append(label)
+  }
   if(entry&&type(id)==='tv')buttons.append(btn('View schedule',()=>{
    document.body.classList.remove('title-only')
    direct=false;mode='schedule';calendarRange=0;page=0;dlg.close();scrollTo(0,0)
@@ -778,9 +802,154 @@ function open(row,event){
 }
 
 let region='',regionYear=''
+const extraFilters=$('#extra-filters'),genrePick=$('#genre'),countryPick=$('#country'),scorePick=$('#rating')
+const countries='AE AR AT AU BD BE BR CA CH CL CN CO CZ DE DK DZ EG ES FI FR GB GR HK HU ID IE IL IN IQ IR IS IT JO JP KR KW LB MA MX MY NG NL NO NZ PE PH PK PL PS PT QA RO RU SA SE SG SY TH TN TR TW UA US VN ZA'.split(' ')
+const countryName=typeof Intl.DisplayNames==='function'?new Intl.DisplayNames(['en'],{type:'region'}):null
+for(const [name,id] of countries.map(id=>[countryName?.of(id)||id,id]).sort())countryPick.append(new Option(name,id))
+const genres=[['Action',28,10759],['Adventure',12,10759],['Animation',16,16],['Comedy',35,35],['Crime',80,80],['Documentary',99,99],['Drama',18,18],['Family',10751,10751],['Fantasy',14,10765],['History',36],['Horror',27],['Music',10402],['Mystery',9648,9648],['Romance',10749],['Science fiction',878,10765],['Thriller',53],['War',10752,10768],['Western',37,37],['Kids',0,10762],['Reality',0,10764],['Soap',0,10766],['Talk',0,10767]]
+for(const [name] of genres)genrePick.append(new Option(name,name))
+function filterArgs(kind){
+ const group=genres.find(row=>row[0]===genrePick.value)
+ return {genre:group?String(group[kind==='tv'?2:1]||0):'',year:regionYear,rating:scorePick.value,
+  country:countryPick.value||(region==='ar'?'arabic':region.toUpperCase())}
+}
+const advanced=()=>!!(genrePick.value||scorePick.value||countryPick.value||(!region&&regionYear))
+for(const input of [countryPick,genrePick,scorePick])input.onchange=()=>{
+ if(input===countryPick)region=''
+ page=0;display()
+}
+$('#reset-filters').onclick=()=>{
+ region=regionYear=countryPick.value=genrePick.value=scorePick.value=''
+ page=0;display()
+}
+function updateFilters(){
+ const active=['movie','tv','anime'].includes(mode)&&!pathView
+ extraFilters.hidden=!active
+ if(!active)return
+ for(const option of genrePick.options){
+  const g=genres.find(row=>row[0]===option.value)
+  option.hidden=!!g&&mode!=='anime'&&!g[mode==='tv'?2:1]
+  if(mode==='tv'&&g)option.hidden||=['Adventure','Fantasy'].includes(g[0])
+  if(g)option.textContent=mode==='tv'&&g[0]==='Action'?'Action & Adventure':mode==='tv'&&g[0]==='Science fiction'?'Sci-Fi & Fantasy':g[0]
+ }
+ const count=[genrePick.value,countryPick.value,regionYear,scorePick.value].filter(Boolean).length
+ extraFilters.querySelector('summary').textContent=count?'Filters · '+count:'Filters'
+}
+let recents=[]
+function showRecents(){
+ const box=$('#recent-searches')
+ box.replaceChildren()
+ box.hidden=!!q.value||!recents.length||pathView||!['movie','tv','anime'].includes(mode)
+ if(box.hidden)return
+ box.append(el('span','Recent'))
+ for(const term of recents)box.append(btn(term,()=>{q.value=term;page=0;display()}))
+ box.append(btn('Clear',()=>{recents=[];saveRecents();showRecents()},'clear-history'))
+}
+function saveRecents(){
+ const value=JSON.stringify(recents)
+ if(app)send({action:'save',id:'recent',value})
+ else send({action:'recent',value})
+}
+function rememberQuery(){
+ const term=q.value.trim()
+ if(!term||term.length>120||pathView)return
+ recents=[term,...recents.filter(s=>normal(s)!==normal(term))].slice(0,8)
+ saveRecents()
+}
+q.onkeydown=e=>{
+ if(e.key!=='Enter'||e.isComposing)return
+ e.preventDefault();clearTimeout(delay);rememberQuery();page=0;q.blur();display()
+}
+async function nearMatches(term,rows=[]){
+ if(!meta||term.length<4||/^\d+$/.test(term))return []
+ const scope=mode
+ let choices=[]
+ if(mode!=='anime'){
+  const popular=await part('spelling-'+mode).catch(()=>[])
+  if(scope!==mode)return []
+  choices=[...popular,...rows]
+ }
+ if(mode==='anime'||mode==='tv'||mode==='movie'){
+  for(const [id,a] of Object.entries(anime)){
+   if(mode!=='anime'&&type(id)!==mode)continue
+   if([a.title,a.original,...(a.aliases||[])].some(t=>t&&typo(t,term)))choices.unshift([id,a.title,term])
+  }
+ }
+ const out=new Map()
+ for(const row of choices){
+  if(row[2]===term||typo(row[1],term))out.set(row[0],row.slice(0,2))
+  if(out.size>=12)break
+ }
+ return [...out.values()]
+}
+async function filterPage(seq,term){
+ const active=()=>seq===generation,kind=mode
+ const search=!!term,animeOnly=kind==='anime'
+ $('#sort').hidden=search
+ if(sort!=='top')sort='popular'
+ for(const opt of $('#sort').options)opt.hidden=!['top','popular'].includes(opt.value)
+ $('#sort').value=sort
+ if(inline)send({action:'browseState',query:q.value,page,sort,region,regionYear})
+ const matches=[],seen=new Set()
+ let pages=0
+ const accept=(x,k)=>{
+  if(!x||seen.has(x.id)||animeOnly&&!anime[x.id])return
+  if(!matchesFilters(x,filterArgs(k)))return
+  matches.push([x.id,x.original||x.title]);seen.add(x.id)
+ }
+ async function verify(ids){
+  for(let i=0;i<ids.length&&active();i+=6){
+   if(i)await new Promise(resolve=>setTimeout(resolve,350))
+   const data=await metadata('cards',{ids:ids.slice(i,i+6).join(',')},lang)
+   for(const x of data.items)accept(x,type(x.id))
+  }
+ }
+ try{
+  for(const k of animeOnly?['tv','movie']:[kind]){
+   const filters=filterArgs(k)
+   if(filters.genre==='0')continue
+   if(search&&/^\d{1,9}$/.test(term)){
+    await verify([k[0]+term]).catch(()=>{});continue
+   }
+   const args={kind:k,page:page+1}
+   if(search)args.query=q.value.trim()
+   else{
+    Object.assign(args,filters,{order:sort})
+    if(animeOnly)args.genre=[...new Set(['16',filters.genre].filter(Boolean))].join(',')
+   }
+   const data=await metadata(search?'search':'filter',args,lang)
+   if(!active())return
+   pages=Math.max(pages,data.pages||0)
+   const missing=[]
+   for(const x of data.items){
+    if(animeOnly&&!anime[x.id])continue
+    if(search&&filters.country&&filters.country!=='arabic'&&!x.origin)missing.push(x.id)
+    else if(search)accept(x,k)
+    else if(!seen.has(x.id)){matches.push([x.id,x.original||x.title]);seen.add(x.id)}
+   }
+   if(missing.length)await verify(missing)
+  }
+  if(!active())return
+  if(search&&animeOnly&&!page&&!matches.length){
+   const local=Object.entries(anime).filter(([,a])=>[a.title,a.original,...(a.aliases||[])].some(t=>t&&rank(t,term)<4)).slice(0,12)
+   if(local.length)await verify(local.map(([id])=>id))
+  }
+  if(search&&!page&&!matches.length){
+   const guesses=await nearMatches(term)
+   if(guesses.length)await verify(guesses.map(r=>r[0]))
+  }
+  if(!active())return
+  showCards(matches,seq)
+  $('#status').textContent=matches.length?matches.length+' matches on this page':pages>page+1?'No matches here. Try the next page.':'No matches. Try clearing a filter.'
+  $('#page').textContent=pages?'Page '+(page+1)+' of '+pages:''
+  $('#prev').disabled=!page;$('#next').disabled=page+1>=pages
+ }catch{if(active())problem()}
+}
+
+
 const origins=$('#origins'),yearPick=$('#origin-year')
 for(const [key,label] of Object.entries(regions)){
- const b=btn(label,()=>{region=key;if(!key)regionYear='';page=0;sort='popular';display()})
+ const b=btn(label,()=>{region=key;countryPick.value='';if(!key)regionYear='';page=0;sort='popular';display()})
  b.dataset.region=key
  origins.append(b)
 }
@@ -790,7 +959,8 @@ function filterControls(){
  const enabled=(mode==='tv'||mode==='movie')&&!pathView
  origins.hidden=!enabled
  for(const b of origins.children)b.setAttribute('aria-pressed',String(b.dataset.region===region))
- yearPick.hidden=!enabled||!region
+ yearPick.hidden=false
+ updateFilters();showRecents()
  yearPick.value=regionYear
 }
 async function displayRegion(seq){
@@ -857,6 +1027,7 @@ async function display(){
  if(directory&&pathView)return appPathList(term)
  $('#status').textContent='Loading…'
  const discover=mode==='tv'||mode==='movie'
+ if((discover||mode==='anime')&&advanced())return filterPage(seq,term)
  if(discover&&region)return displayRegion(seq)
  $('#sort').hidden=!discover
  const searching=term.length>=2&&!/^\d+$/.test(term)
@@ -872,8 +1043,12 @@ async function display(){
    if(seq!==generation)return
    const aliases=mode==='tv'&&searching&&page===0?titleMatches(term):[]
    if(result.items.length||aliases.length){
-    showCards([...aliases,...result.items.map(x=>[x.id,x.original||x.title])],seq)
-    $('#status').textContent=sort==='search'?'TMDB matches':sort==='top'?'Top rated':'Trending this week'
+    const direct=result.items.map(x=>[x.id,x.original||x.title])
+    const partial=searching&&!page&&!aliases.length&&!result.items.some(x=>[x.title,x.original].some(t=>t&&normal(t).includes(term)))
+    const suggestions=partial?await nearMatches(term):[]
+    if(seq!==generation)return
+    showCards([...aliases,...direct,...suggestions],seq)
+    $('#status').textContent=suggestions.length?'TMDB matches and similar spellings':sort==='search'?'TMDB matches':sort==='top'?'Top rated':'Trending this week'
     $('#page').textContent='Page '+(page+1)+' of '+Math.max(1,result.pages)
     $('#prev').disabled=!page;$('#next').disabled=page+1>=result.pages
     return
@@ -884,7 +1059,7 @@ async function display(){
  try{
   const list=await results(term)
   if(seq!==generation)return
-  let visible,total
+  let visible,total,approximate=false
   if(term||mode==='saved'){
    const groups=[[],[],[],[]]
    for(const row of list){
@@ -903,18 +1078,30 @@ async function display(){
      if(score<4)groups[score].push([id,a.original||a.title])
     }
    }
-   const hits=mode==='tv'?seriesRows([...titleMatches(term),...groups.flat()]):groups.flat()
+   let hits=mode==='tv'?seriesRows([...titleMatches(term),...groups.flat()]):groups.flat()
+   if(mode==='anime'&&term&&(!hits.length||/[\u0600-\u06ff]/.test(term))){
+    const extra=await Promise.all(['tv','movie'].map(kind=>metadata('search',{kind,query:q.value.trim(),page:1},lang).catch(()=>({items:[]}))))
+    const known=new Set(hits.map(r=>r[0]))
+    for(const x of extra.flatMap(r=>r.items))if(anime[x.id]&&!known.has(x.id))hits.push([x.id,x.original||x.title])
+   }
+   if(!hits.length&&mode!=='saved'&&term){
+    hits=await nearMatches(term,list)
+    approximate=hits.length>0
+   }
+   if(seq!==generation)return
    total=hits.length;visible=hits.slice(start,start+pageSize)
   }else{visible=list;total=meta.counts[mode]}
   if(start>=total&&page>0){page=0;return display()}
   showCards(visible,seq)
   $('#status').textContent=total?(term?total.toLocaleString()+' matches':mode==='saved'?total+' saved':'Popular '+modes[mode]):mode==='saved'?'No saved titles here yet.':'No match. Try the original title or a TMDB ID.'
   $('#page').textContent=total?(start+1).toLocaleString()+'–'+(start+visible.length).toLocaleString()+' of '+total.toLocaleString():''
+  if(approximate)$('#status').textContent='Similar spellings'
   if(offline)$('#status').textContent='Showing the original index · TMDB unavailable'
   $('#prev').disabled=!page;$('#next').disabled=start+pageSize>=total
  }catch{if(seq===generation)problem()}
 }
 function problem(){
+ $('#list').replaceChildren()
  if(!meta)$('#summary').textContent='Unavailable · Your saved titles are still on this device.'
  $('#status').textContent='Could not load the catalog. Check your connection and try again.'
  $('#retry').hidden=false
@@ -969,11 +1156,11 @@ function paginate(delta){
 }
 $('#prev').onclick=()=>paginate(-1)
 $('#next').onclick=()=>paginate(1)
-$('#retry').onclick=init
-q.oninput=()=>{page=0;generation++;clearTimeout(delay);delay=setTimeout(display,260)}
+$('#retry').onclick=()=>meta?display():init
+q.oninput=()=>{showRecents();page=0;generation++;clearTimeout(delay);delay=setTimeout(display,260)}
 document.querySelectorAll('[data-k]').forEach(b=>b.onclick=()=>{
  if(directory){if(mode!==b.dataset.k||pathView)q.value='';pathView=false}
- if(mode!==b.dataset.k){region='';regionYear=''}
+ if(mode!==b.dataset.k){region='';regionYear=countryPick.value=genrePick.value=scorePick.value=''}
  mode=b.dataset.k;page=0;display()
 })
 if(inline){

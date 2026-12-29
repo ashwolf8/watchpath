@@ -109,7 +109,7 @@ static NSString *readFile(NSString *n,NSString *type){
  [self loadCatalog];
 }
 - (void)loadCatalog {
- [self.web loadRequest:[NSURLRequest requestWithURL:[NSURL URLWithString:@"https://getwatchpath.com/catalog/?v=3290"] cachePolicy:NSURLRequestReloadIgnoringLocalCacheData timeoutInterval:25]];
+ [self.web loadRequest:[NSURLRequest requestWithURL:[NSURL URLWithString:@"https://getwatchpath.com/catalog/?v=3300"] cachePolicy:NSURLRequestReloadIgnoringLocalCacheData timeoutInterval:25]];
 }
 - (void)closeCatalog {
  [self.web.configuration.userContentController removeScriptMessageHandlerForName:@"catalog"];
@@ -249,6 +249,7 @@ static NSString *readFile(NSString *n,NSString *type){
  NSString *alertOwner,*alertSnapshot;
  NSInteger alertEpoch,inboxEpoch;
  NSCache *posterCache;
+ NSMutableDictionary<NSString *,NSHashTable<UIImageView *> *> *posterRequests;
  NSString *requestedCards;
  BOOL discoverVisible;
  NSString *inboxLibrary;
@@ -304,7 +305,8 @@ static NSString *readFile(NSString *n,NSString *type){
  JSValue *result=[js[@"setup"] callWithArguments:@[catalog,saved,[NSUUID UUID].UUIDString]];
  if(!result||js.exception){[self problem:@"Could not open progress. Your saved data was retained."];return;}
  reconnect=[result toBool];
- posterCache=[NSCache new];posterCache.countLimit=28;
+ posterCache=[NSCache new];posterCache.countLimit=90;posterCache.totalCostLimit=36*1024*1024;
+ posterRequests=[NSMutableDictionary new];
  NSString *snapshot=[NSUserDefaults.standardUserDefaults stringForKey:@"wp.trending.v1"];
  if(snapshot)[js[@"discoverUpdate"] callWithArguments:@[snapshot,@YES]];
  NSString *animeIDs=[NSUserDefaults.standardUserDefaults stringForKey:@"wp.animeIDs.v1"];
@@ -363,7 +365,9 @@ static NSString *readFile(NSString *n,NSString *type){
   NSString *ids=[[self run:@"discoverMissing"] toString];
   if(!ids.length||[ids isEqualToString:requestedCards])return;
   loadingCards=YES;requestedCards=ids;
-  if([ids hasPrefix:@"scan:"]){
+  if([ids hasPrefix:@"related:"]){
+   address=[@"https://apyhjqyeltqkddwlwyfg.supabase.co/functions/v1/watchpath-metadata?op=related&lang=en&seed=" stringByAppendingString:[ids substringFromIndex:8]];
+  }else if([ids hasPrefix:@"scan:"]){
    address=[@"https://apyhjqyeltqkddwlwyfg.supabase.co/functions/v1/watchpath-metadata?op=scan&lang=en&keys=" stringByAppendingString:[ids substringFromIndex:5]];
   }else address=[@"https://apyhjqyeltqkddwlwyfg.supabase.co/functions/v1/watchpath-metadata?op=cards&lang=en&ids=" stringByAppendingString:ids];
  }
@@ -392,17 +396,32 @@ static NSString *readFile(NSString *n,NSString *type){
  if(![path hasPrefix:@"/"]||path.length<5)return;
  UIImage *cached=[posterCache objectForKey:path];
  if(cached){image.image=cached;return;}
+ NSHashTable *waiting=posterRequests[path];
+ if(waiting){[waiting addObject:image];return;}
+ waiting=[NSHashTable weakObjectsHashTable];
+ posterRequests[path]=waiting;
+ [waiting addObject:image];
  NSURL *url=[NSURL URLWithString:[@"https://image.tmdb.org/t/p/w342" stringByAppendingString:path]];
- __weak UIImageView *view=image;
- NSCache *cache=posterCache;
- [[[NSURLSession sharedSession] dataTaskWithURL:url completionHandler:^(NSData *data,NSURLResponse *response,NSError *error){
-  if(error||!data.length||data.length>2500000)return;
-  UIImage *poster=[UIImage imageWithData:data];
-  if(!poster)return;
-  [cache setObject:poster forKey:path];
-  dispatch_async(dispatch_get_main_queue(),^{view.image=poster;});
+ NSURLRequest *request=[NSURLRequest requestWithURL:url cachePolicy:NSURLRequestUseProtocolCachePolicy timeoutInterval:18];
+ [[[NSURLSession sharedSession] dataTaskWithRequest:request completionHandler:^(NSData *data,NSURLResponse *response,NSError *error){
+  UIImage *poster=nil;
+  if(!error&&data.length&&data.length<=2500000&&[(NSHTTPURLResponse *)response statusCode]==200)
+   poster=[UIImage imageWithData:data];
+  if(poster)[self->posterCache setObject:poster forKey:path cost:(NSUInteger)(poster.size.width*poster.size.height*4)];
+  dispatch_async(dispatch_get_main_queue(),^{
+   [self->posterRequests removeObjectForKey:path];
+   for(UIImageView *view in waiting){
+    if(!poster){view.image=[UIImage systemImageNamed:@"film"];view.contentMode=UIViewContentModeCenter;view.tintColor=rgb(0x969ca8);continue;}
+    view.image=poster;
+    if(!UIAccessibilityIsReduceMotionEnabled()){
+     view.alpha=0.4;
+     [UIView animateWithDuration:0.18 animations:^{view.alpha=1;}];
+    }
+   }
+  });
  }] resume];
 }
+
 - (void)refreshAnimeLabels {
  NSURL *url=[NSURL URLWithString:@"https://raw.githubusercontent.com/ashwolf8/watchpath/anime-live/labels.json"];
  NSURLRequest *request=[NSURLRequest requestWithURL:url cachePolicy:NSURLRequestReloadIgnoringLocalCacheData timeoutInterval:15];
@@ -627,6 +646,10 @@ static NSString *readFile(NSString *n,NSString *type){
    [hit addTarget:self action:@selector(press:) forControlEvents:64];[content addSubview:hit];
   }
  }
+ if(top&&!UIAccessibilityIsReduceMotionEnabled()){
+  content.alpha=0.6;
+  [UIView animateWithDuration:0.16 animations:^{self->content.alpha=1;}];
+ }
  [scroll addSubview:content];scroll.contentSize=(CGSize){lastWidth,height};
  double maxY=height-scroll.bounds.size.height;
  scroll.contentOffset=(CGPoint){0,top||maxY<0?0:offset.y>maxY?maxY:offset.y};
@@ -673,6 +696,7 @@ static NSString *readFile(NSString *n,NSString *type){
    if(!c)return;
    if([[c->js[@"catalogWrite"] callWithArguments:@[key,value]] toBool]){
     weakCatalog.initial=[[c->js[@"catalogState"] callWithArguments:@[kind]] toString];
+    if([key isEqualToString:@"recent"]){[c persist];return;}
     if([key containsString:@"-"]){[c persist];if(c->discoverVisible)[c draw:0];if([[c run:@"dirty"] toBool])[c sync];}
     else [c refresh:0];
    }

@@ -35,7 +35,7 @@ function get(path:string,lang:string,params:Record<string,string>={}):Promise<an
 }
 function basic(d:any,kind:string){
  return {id:kind[0]+d.id,title:d.title||d.name||d.original_title||d.original_name,original:d.original_title||d.original_name,
- origin:d.origin_country,language:d.original_language,popularity:d.popularity,
+ genreIds:d.genre_ids||d.genres?.map((g:any)=>g.id)||[],origin:d.origin_country||d.production_countries?.map((c:any)=>c.iso_3166_1),language:d.original_language,popularity:d.popularity,
  date:d.release_date||d.first_air_date,poster:d.poster_path,backdrop:d.backdrop_path,
  rating:d.vote_average,votes:d.vote_count,overview:d.overview||''}
 }
@@ -73,6 +73,40 @@ Deno.serve(async req=>{
  const q=new URL(req.url).searchParams,arg=(s:string)=>q.get(s)||''
  const id=arg('id'),lang=arg('lang')==='ar'?'ar-SA':'en-US',kind=arg('kind')
  try{
+  if(arg('op')==='related'){
+   const seed=arg('seed')
+   let key=seed
+   if(/^[mt]tt\d{5,10}$/.test(seed)){
+    const found=await get('find/'+seed.slice(1),lang,{external_source:'imdb_id'})
+    const row=found[type(seed)+'_results']?.find((x:any)=>!x.adult)
+    if(!row)return reply({seed,items:[]},200,1800)
+    key=seed[0]+row.id
+   }
+   if(!valid.test(key))return reply({error:'bad_seed'},400)
+   let data=await get(addr(key)+'/recommendations',lang)
+   if(!data.results?.length)data=await get(addr(key)+'/similar',lang)
+   const items=data.results.filter((r:any)=>!r.adult&&r.poster_path&&r.id!==Number(key.slice(1))).map((r:any)=>{
+    const {id,title,original,date,poster,rating,votes,genreIds}=basic(r,type(key))
+    return {id,title,original,date,poster,rating,votes,genreIds}
+   })
+   return reply({seed,source:key,items},200,3600)
+  }
+  if(arg('op')==='filter'&&(kind==='movie'||kind==='tv')){
+   const p=arg('page')||'1',year=arg('year'),country=arg('country'),genre=arg('genre'),score=arg('rating')
+   if(!/^[1-9]\d{0,2}$/.test(p)||Number(p)>500||year&&!/^(18|19|20|21)\d\d$/.test(year)||
+    country&&!/^([A-Z]{2}|arabic)$/.test(country)||genre&&!/^\d{1,5}(,\d{1,5})?$/.test(genre)||
+    score&&!/^[1-9]$/.test(score))return reply({error:'bad_filter'},400)
+   const params:Record<string,string>={page:p,include_adult:'false',sort_by:arg('order')==='top'?'vote_average.desc':'popularity.desc'}
+   if(year)params[kind==='movie'?'primary_release_year':'first_air_date_year']=year
+   if(country==='arabic')params.with_original_language='ar'
+   else if(country)params.with_origin_country=country
+   if(genre)params.with_genres=genre
+   if(score)params['vote_average.gte']=score
+   if(arg('order')==='top')params['vote_count.gte']='10'
+   const data=await get('discover/'+kind,lang,params)
+   return reply({items:data.results.filter((r:any)=>!r.adult).map((r:any)=>basic(r,kind)),pages:Math.min(500,data.total_pages)},200,1200)
+  }
+
   // Compact read-only batches for the public catalog's completeness scan.
   // The token never leaves this service. Each call costs at most six TMDB reads.
   if(arg('op')==='scan'){

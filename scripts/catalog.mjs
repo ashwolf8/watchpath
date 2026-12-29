@@ -86,6 +86,7 @@ for(let i=0;i<bins.length;i++){
 assert(meta.counts.movie>1000000 && meta.counts.tv>150000 && meta.counts.anime>4500)
 assert(Object.values(anime).filter(a=>a.poster).length>3000)
 assert(seen.has('m5801')&&seen.has('t1399')&&anime.t37854)
+for(const kind of ['movie','tv'])write('spelling-'+kind,lists[kind].slice(0,16000))
 write('anime',anime)
 write('anime-ids',Object.keys(anime))
 // The TV inventory already contains anime shows. Keep one entry per

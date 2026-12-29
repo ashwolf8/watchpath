@@ -302,3 +302,19 @@ dialog.wp-notice-menu::backdrop{background:transparent}
 .wp-resume .wp-dismiss:hover,.wp-resume .wp-dismiss:focus-visible{background:#ffffff14;color:white}
 .wp-through{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:12px 0}
 .wp-through input{width:82px;padding:8px;border-radius:9px;border:1px solid #414852;background:var(--panel);color:inherit}
+
+.wp-personal{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:12px 0 16px}
+.wp-personal h2{margin:0;font-size:24px;letter-spacing:-.035em}
+.wp-personal button,.wp-status-filter{font-size:14px;padding:10px 14px;border:1px solid #39414c;border-radius:12px;min-height:44px;background:var(--panel);color:#eee}
+.wp-personal button[aria-pressed=true]{background:#c1fa6514;border-color:#c1fa6555;color:var(--green)}
+.wp-heading h2{overflow-wrap:anywhere}
+.wp-library-tools .wp-status-filter{flex:1 0 145px;max-width:230px}
+@media(max-width:680px){.wp-library-tools .wp-status-filter{max-width:100%;width:100%}}
+@media(prefers-reduced-motion:no-preference){
+ .wp-open .wp-cover,.wp-resume button,.wp-personal button{transition:transform .18s ease,background .18s ease,border-color .18s ease}
+ .wp-cover img,.wp-thumb img,.catalog-window[open]{animation:wp-reveal .2s ease-out}
+ @keyframes wp-reveal{from{opacity:.4}to{opacity:1}}
+ .wp-open:active .wp-cover{transform:scale(.98)}
+}
+@media(hover:hover) and (prefers-reduced-motion:no-preference){.wp-open:hover .wp-cover{transform:translateY(-3px)}}
+@media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important;animation:none!important;transition:none!important}}

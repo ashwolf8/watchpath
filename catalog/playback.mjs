@@ -1,4 +1,4 @@
-import '../ios/Resources/Releases.js?v=3290'
+import '../ios/Resources/Releases.js?v=3300'
 function nextCountdown(){
  let timer=null
  function stop(){
@@ -156,8 +156,9 @@ export function makePlayer(send){
    }
   }
   if([...edits.values()].some(v=>JSON.stringify(v).length>1200))return false
-  for(const [k,v] of edits){marks.set(k,v);publish(k)}
+  for(const [k,v] of edits)marks.set(k,v)
   progress=summaries(marks)
+  for(const k of edits.keys())publish(k)
   return true
  }
 

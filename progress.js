@@ -58,7 +58,7 @@ function restorePlayback(records){
    updatedCatalog=true
    continue
   }
-  if(!/^p:(auto|hide:[a-z0-9-]+|activity:[a-z0-9-]+|follow:[a-z0-9-]+|(?:resume|played|length):[a-z0-9-]+:\d+|last:[a-z0-9-]+)$/.test(k))continue
+  if(!/^p:(auto|showWatched|hide:[a-z0-9-]+|activity:[a-z0-9-]+|follow:[a-z0-9-]+|(?:resume|played|length):[a-z0-9-]+:\d+|last:[a-z0-9-]+)$/.test(k))continue
   const value=row[2],local='w'+k
   if(!Number.isSafeInteger(value)||value<0||value>=(/^p:(played|hide|activity):/.test(k)?8640000000000000:86400))continue
   if(deviceStore.getItem(local)!==String(value)){

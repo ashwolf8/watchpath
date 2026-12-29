@@ -220,6 +220,23 @@ globalThis.watchProgress=(()=>{
 })()
 
 
+// A manual pause survives playback. Other choices yield to newer checkpoints.
+globalThis.libraryStatus=(()=>{
+ const labels={watching:'Watching',planned:'Plan to Watch',completed:'Completed',hold:'On Hold',dropped:'Dropped'}
+ const paused=s=>s==='hold'||s==='dropped'
+ function of(b,r,returned=false){
+  if(paused(b?.list))return b.list
+  if(returned)return 'watching'
+  if(b?.state===2&&(!b.watchedAt||b.watchedAt>=(r?.at||0)))return 'completed'
+  if(['watching','planned'].includes(b?.list)&&b.listAt>=(r?.at||0))return b.list
+  if(!r)return 'planned'
+  if(r.last.done&&(!r.last.s||r.last.total>0&&r.count>=r.last.total))return 'completed'
+  return r.seconds||r.count||r.last.done?'watching':'planned'
+ }
+ return {labels,of,paused}
+})()
+
+
 // Shared Discover data. The public feed contains titles only, never account activity.
 const discovery=(()=>{
  let trending=[]
@@ -236,11 +253,12 @@ const discovery=(()=>{
    }
    if(!Array.isArray(raw.items))return false
    const list=raw.items.filter(x=>valid(x?.id)&&typeof x.title==='string'&&x.title.trim()).map(x=>({
-    id:x.id,title:x.title.slice(0,300),original:typeof x.original==='string'?x.original.slice(0,300):'',
+    rating:Number(x.rating)||0,id:x.id,title:x.title.slice(0,300),original:typeof x.original==='string'?x.original.slice(0,300):'',
     poster:/^\/[\w-]+\.(jpg|png|webp)$/.test(x.poster)?x.poster:'',
     date:/^\d{4}-\d\d-\d\d$/.test(x.date)?x.date:''
    }))
    for(const item of list)cards.set(item.id,item)
+   if(/^[mt](?:tt)?[0-9]\d{0,9}$/.test(raw.seed))suggestions.set(raw.seed,{list,source:raw.source})
    if(feed&&list.length)trending=list
    return list.length>0
   }catch{return false}
@@ -306,6 +324,7 @@ const discovery=(()=>{
    const {id,last,at,pct}=row,item=cards.get(id)
    let bookmark
    try{bookmark=JSON.parse(saved[id]||'null')}catch{}
+   if(libraryStatus.paused(bookmark?.list)||bookmark?.list==='planned'&&bookmark.listAt>=at)continue
    if(!last.since&&bookmark?.state===2&&(!bookmark.watchedAt||bookmark.watchedAt>=at))continue
    const target=resolve(row,marks,need)
    if(!target)continue
@@ -342,14 +361,88 @@ const discovery=(()=>{
  }
 
  function missing(saved){return catalog(saved).slice(0,6).filter(r=>!cards.has(r.id)).map(r=>r.id)}
- function picks(releases){
+ const suggestions=new Map(),asked=new Map()
+ function profile(saved,paths=[]){
+  const marks=watchProgress.parse(saved),progress=watchProgress.summaries(marks)
+  const done=new Set(),blocked=new Set(),seeds=[],names=new Set()
+  const clean=t=>String(t||'').toLowerCase().replace(/\s*[-·–—]?\s*season\s+\d+$/i,'').replace(/[^\p{L}\p{N}]/gu,'')
+  const add=(id,title,at,watched)=>{
+   if(typeof title!=='string'||!title||!valid(id)&&!(/^[mt]tt\d{5,10}$/).test(id))return
+   if(watched){done.add(id);names.add(clean(title))}
+   seeds.push({id,title,at,watched})
+  }
+  for(const id of new Set([...progress.keys(),...Object.keys(saved).filter(valid)])){
+   const r=progress.get(id)
+   let b
+   try{b=JSON.parse(saved[id]||'null')}catch{}
+   const status=libraryStatus.of(b,r)
+   if(libraryStatus.paused(status)){blocked.add(id);continue}
+   const watched=status==='completed'||!!r?.count
+   if(status==='completed')done.add(id)
+   add(id,cards.get(id)?.title||b?.title||r?.last.title,r?.at||b?.watchedAt||b?.listAt||0,watched)
+  }
+  for(const p of paths)add(p.id,p.title,p.at,true)
+  seeds.sort((a,b)=>Number(b.watched)-Number(a.watched)||b.at-a.at)
+  const unique=seeds.filter((v,i)=>seeds.findIndex(x=>x.id===v.id)===i)
+  const known=new Set([...done,...blocked,...unique.map(x=>x.id)])
+  for(const v of unique){
+   const source=suggestions.get(v.id)?.source
+   if(source){known.add(source);if(v.watched)done.add(source)}
+  }
+  const seen=x=>done.has(x.id)||names.has(clean(x.title))||!!x.original&&names.has(clean(x.original))
+  return {seeds:unique.slice(0,3),known,seen,blocked,marks}
+ }
+ function seedRequest(p){
+  const seed=p.seeds.find(x=>Date.now()-(asked.get(x.id)||0)>3600000)
+  if(!seed)return ''
+  asked.set(seed.id,Date.now())
+  return 'related:'+seed.id
+ }
+ function personalize(p,hide,episodes,releases){
+  const today=new Date().toISOString().slice(0,10)
+  const used=new Set(),because=[],recommended=[],fresh=[]
+  const available=x=>x.date&&x.date<=today&&x.poster&&!used.has(x.id)&&!p.blocked.has(x.id)&&(!hide||!p.seen(x))
+  const take=(list,x)=>{used.add(x.id);list.push(x)}
+  const first=p.seeds.find(v=>v.watched&&suggestions.get(v.id)?.list.length)
+  const scores=new Map()
+  for(const seed of p.seeds){
+   const rows=suggestions.get(seed.id)?.list||[]
+   rows.forEach((x,i)=>{
+    if(p.known.has(x.id)||!available(x))return
+    if(first===seed&&because.length<6){take(because,x);return}
+    const score=(scores.get(x.id)?.score||0)+(seed.watched?2:1)*(20-i)+x.rating
+    scores.set(x.id,{x,score})
+   })
+  }
+  for(const {x} of [...scores.values()].sort((a,b)=>b.score-a.score)){
+   if(available(x))take(recommended,x)
+   if(recommended.length>=6)break
+  }
+  const trends=picks(releases,40).filter(available)
+  // Use weekly titles of the same media type while similar lists are unavailable.
+  if(p.seeds.length&&recommended.length<3&&trends.length>6){
+   for(const x of trends.slice(6).reverse()){
+    if(!p.known.has(x.id)&&p.seeds.some(v=>v.id[0]===x.id[0]))take(recommended,x)
+    if(recommended.length>=3)break
+   }
+  }
+  for(const v of episodes){
+   if(!valid(v.id)||fresh.some(x=>x.id===v.id)||p.blocked.has(v.id))continue
+   if(hide&&watchProgress.get(p.marks,v.id,v.s,v.n)?.done)continue
+   fresh.push({...v,poster:/^\/[\w-]+\.(jpg|png|webp)$/.test(v.poster)?v.poster:'',sub:'S'+v.s+' E'+v.n+(v.name?' · '+v.name:''),episode:true})
+   if(fresh.length>=6)break
+  }
+  return {because,title:first?.title,recommended,fresh,trends:trends.filter(x=>!used.has(x.id)).slice(0,6)}
+ }
+
+ function picks(releases,limit=6){
   const clean=s=>s.toLowerCase().replace(/\s+[·—–-]\s*(?:season\s*\d+|e\d+).*/,'').replace(/[^\p{L}\p{N}]/gu,'')
   const used=new Set(releases.map(({f})=>clean(f.title)))
   const overlaps=title=>{
    const name=clean(title)
    return used.has(name)||[...used].some(s=>Math.min(name.length,s.length)>=10&&(s.startsWith(name)||name.endsWith(s)))
   }
-  return trending.filter(x=>!overlaps(x.title)&&!overlaps(x.original)).slice(0,6)
+  return trending.filter(x=>!overlaps(x.title)&&!overlaps(x.original)).slice(0,limit)
  }
  // Bookmarks use a bare TMDB ID. Episode checkpoints have a suffix and never create saves.
  let animeIds=new Set()
@@ -361,7 +454,8 @@ const discovery=(()=>{
    return true
   }catch{return false}
  }
- function bookmarks(saved,filter='all',query=''){
+ function bookmarks(saved,filter='all',query='',list=''){
+  const returned=new Set(catalog(saved).filter(x=>x.upNext).map(x=>x.id))
   const progress=watchProgress.summaries(watchProgress.parse(saved))
   const out=[],term=query.trim().toLowerCase()
   for(const [id,value] of Object.entries(saved).reverse()){
@@ -375,9 +469,10 @@ const discovery=(()=>{
     const title=item?.title||b.title
     if(term&&![title,b.title,item?.original].some(s=>s?.toLowerCase().includes(term))&&!id.slice(1).startsWith(term))continue
     const poster=item?.poster||(typeof b.poster==='string'&&/^\/[\w-]+\.(jpg|png|webp)$/.test(b.poster)?b.poster:'')
-    const r=progress.get(id),watched=b.state===2&&(!b.watchedAt||b.watchedAt>=(r?.at||0))
-    out.push({id,title,original:item?.original||b.title,kind,poster,watched,pct:watched?100:r?.pct,
-     sub:({tv:'TV Show',movie:'Movie',anime:'Anime'})[kind]+(watched?' · Watched':r?.count&&Number.isSafeInteger(r.last.total)&&r.last.total?' · '+r.count+'/'+r.last.total:'')})
+    const r=progress.get(id),status=libraryStatus.of(b,r,returned.has(id)),watched=status==='completed'
+    if(list&&status!==list)continue
+    out.push({id,title,original:item?.original||b.title,kind,poster,status,watched,pct:watched?100:r?.pct,
+     sub:({tv:'TV Show',movie:'Movie',anime:'Anime'})[kind]+' · '+libraryStatus.labels[status]+(!watched&&r?.count&&Number.isSafeInteger(r.last.total)&&r.last.total?' · '+r.count+'/'+r.last.total:'')})
    }catch{}
   }
   return out
@@ -389,5 +484,5 @@ const discovery=(()=>{
   for(const id of ids)libraryRequests.set(id,now)
   return ids
  }
- return {update,resume,scanKeys,catalog,missing,picks,indexAnime,bookmarks,needed}
+ return {profile,seedRequest,personalize,card:id=>cards.get(id),update,resume,scanKeys,catalog,missing,picks,indexAnime,bookmarks,needed}
 })()

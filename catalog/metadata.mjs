@@ -3,6 +3,20 @@ const endpoint='https://apyhjqyeltqkddwlwyfg.supabase.co/functions/v1/watchpath-
 const apikey='sb_publishable_S2f52nRIijmElyHEtIivNg_rPWYcDXR'
 const cache=new Map(),requests=new Map(),cards=new Map()
 const ttl=30*60*1000
+// Reuse card details across the browse and detail frames. No searches,
+// playback data or account identifiers are written to this cache.
+const cardShelf='wp-public-cards:1'
+try{
+ const saved=JSON.parse(sessionStorage.getItem(cardShelf)||'[]')
+ for(const [k,hit] of saved.slice(-90))if(hit.expires>Date.now()&&hit.data?.id===k.slice(2))cards.set(k,hit)
+}catch{}
+let persist
+function rememberCards(){
+ clearTimeout(persist)
+ persist=setTimeout(()=>{
+  try{sessionStorage.setItem(cardShelf,JSON.stringify([...cards].slice(-90)))}catch{}
+ },180)
+}
 export const picture=(path,width='w342')=>/^\/[\w-]+\.(jpg|png|webp)$/.test(path)?'https://image.tmdb.org/t/p/'+width+path:''
 export const rating=m=>m?.votes>0&&m.rating>0?'★ '+m.rating.toFixed(1):''
 export const runtime=n=>n>0?[n>=60?Math.floor(n/60)+'h':'',n%60?n%60+'m':''].filter(Boolean).join(' '):''
@@ -29,6 +43,7 @@ export async function metadata(op,args,lang){
   for(const item of data.items||[data]){
    if(/^[mt][1-9]\d{0,8}$/.test(item.id))remember(cards,lang+item.id,item,240)
   }
+  if(typeof window!=='undefined'&&(data.items?.length||data.poster))rememberCards()
   return data
  })().finally(()=>requests.delete(query))
  requests.set(query,task)
