@@ -165,10 +165,14 @@ function setup({saved,kind,recents:recentTerms,player,autoplay,animeLabels,anime
  if(inline){
   mode=params.get('browse')
   playback.setup({saved});load(saved)
-  q.value=browse?.query||''
-  region=Object.hasOwn(regions,browse?.region)?browse.region:''
-  regionYear=region&&/^\d{4}$/.test(browse?.regionYear)?browse.regionYear:''
-  page=browse?.page||0;sort=browse?.sort||'popular'
+  // The input can be used before the parent finishes the start handshake.
+  // Restore a prior browse session only when the field is still untouched.
+  if(!q.value&&!q.dataset.edited){
+   q.value=browse?.query||''
+   region=Object.hasOwn(regions,browse?.region)?browse.region:''
+   regionYear=region&&/^\d{4}$/.test(browse?.regionYear)?browse.regionYear:''
+   page=browse?.page||0;sort=browse?.sort||'popular'
+  }
   if(meta)display()
   return
  }
@@ -1157,7 +1161,7 @@ function paginate(delta){
 $('#prev').onclick=()=>paginate(-1)
 $('#next').onclick=()=>paginate(1)
 $('#retry').onclick=()=>meta?display():init
-q.oninput=()=>{showRecents();page=0;generation++;clearTimeout(delay);delay=setTimeout(display,260)}
+q.oninput=()=>{q.dataset.edited='1';showRecents();page=0;generation++;clearTimeout(delay);delay=setTimeout(display,260)}
 document.querySelectorAll('[data-k]').forEach(b=>b.onclick=()=>{
  if(directory){if(mode!==b.dataset.k||pathView)q.value='';pathView=false}
  if(mode!==b.dataset.k){region='';regionYear=countryPick.value=genrePick.value=scorePick.value=''}
