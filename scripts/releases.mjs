@@ -69,7 +69,11 @@ async function main(){
  console.log(report)
  if(process.env.GITHUB_STEP_SUMMARY)fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY,report)
  const anime=await animeUpdates(previous.anime)
- const out=JSON.stringify({version:1,checked,anime,animeSource:'https://jikan.lucashdo.com/',source:'https://www.tvmaze.com/',license:'https://creativecommons.org/licenses/by-sa/4.0/',rows:[...records.values()]},null,1)+'\n'
+ // Serve the same reviewed cases to installed apps as the bundled guide.
+ const labels=vm.runInNewContext(fs.readFileSync('ios/Resources/EpisodeTypes.js','utf8')+';episodeTypes')
+ labels.update(anime)
+ anime.t30983=labels.data.t30983
+ const out=JSON.stringify({version:1,checked,anime,animeSource:'https://jikan.lucashdo.com/',conanSource:'https://www.detectiveconanworld.com/wiki/List_of_anime-original_cases',source:'https://www.tvmaze.com/',license:'https://creativecommons.org/licenses/by-sa/4.0/',rows:[...records.values()]},null,1)+'\n'
  if(!releaseRows(out))throw Error('Invalid release feed')
  fs.writeFileSync('episodes.json',out)
 }

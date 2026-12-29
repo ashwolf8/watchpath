@@ -109,7 +109,7 @@ static NSString *readFile(NSString *n,NSString *type){
  [self loadCatalog];
 }
 - (void)loadCatalog {
- [self.web loadRequest:[NSURLRequest requestWithURL:[NSURL URLWithString:@"https://getwatchpath.com/catalog/?v=3220"] cachePolicy:NSURLRequestReloadIgnoringLocalCacheData timeoutInterval:25]];
+ [self.web loadRequest:[NSURLRequest requestWithURL:[NSURL URLWithString:@"https://getwatchpath.com/catalog/?v=3230"] cachePolicy:NSURLRequestReloadIgnoringLocalCacheData timeoutInterval:25]];
 }
 - (void)closeCatalog {
  [self.web.configuration.userContentController removeScriptMessageHandlerForName:@"catalog"];
@@ -127,7 +127,7 @@ static NSString *readFile(NSString *n,NSString *type){
   answer(allowed?WKNavigationActionPolicyAllow:WKNavigationActionPolicyCancel);return;
  }
  if(https&&a.navigationType==WKNavigationTypeLinkActivated&&(!local||!a.targetFrame)){
-  NSSet *domains=[NSSet setWithArray:@[@"jikan.lucashdo.com",@"www.animefillerlist.com",@"www.youtube.com",@"www.themoviedb.org",@"developer.themoviedb.org",@"www.tvmaze.com",@"myanimelist.net",@"anilist.co",@"opendatacommons.org",@"getwatchpath.com"]];
+  NSSet *domains=[NSSet setWithArray:@[@"jikan.lucashdo.com",@"www.animefillerlist.com",@"www.detectiveconanworld.com",@"www.youtube.com",@"www.themoviedb.org",@"developer.themoviedb.org",@"www.tvmaze.com",@"myanimelist.net",@"anilist.co",@"opendatacommons.org",@"getwatchpath.com"]];
   if(u.host&&[domains containsObject:u.host])[[UIApplication sharedApplication] openURL:u options:@{} completionHandler:nil];
   answer(WKNavigationActionPolicyCancel);return;
  }

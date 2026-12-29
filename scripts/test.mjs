@@ -94,6 +94,24 @@ assert.equal(run("episodeTypes.season('t46260',0,[[0,'',7]])"),null)
 assert.equal(run("episodeTypes.season('t46260',2,[[2,'',52]])"),null)
 assert.equal(run("episodeTypes.path({im:'tt0388629'},279)"),'Recap')
 assert.equal(run("episodeTypes.path({im:'tt0434665'},33)"),'Filler')
+// A partial daily feed or an older iPhone must not erase reviewed Conan labels.
+const conan=vm.runInNewContext(read('ios/Resources/EpisodeTypes.js')+';episodeTypes')
+const canon=new Set([1184,1185,1187,1193,1194,1204,1205,1214,1215,1216])
+for(const through of [1215,1225,1226]){
+ const incoming={through,filler:conan.data.t30983.filler.filter(n=>n<1183),recap:[]}
+ if(through===1226)incoming.recap.push(1226)
+ conan.update({t30983:incoming})
+ const tag=conan.season('t30983',1,[[0,'',35],[1,'',1226]])
+ for(let n=1183;n<=1225;n++){
+  const expected=canon.has(n)?'':'Filler'
+  assert.equal(tag(n),expected,'Detective Conan episode '+n)
+  assert.equal(conan.path({im:'tt0131179'},n),expected)
+ }
+ assert.equal(tag(554),'Filler');assert.equal(tag(555),'Filler')
+ assert.equal(tag(1226),through===1226?'Recap':'')
+ assert.equal(new Set(conan.data.t30983.filler).size,conan.data.t30983.filler.length)
+}
+console.log('Verified reviewed Detective Conan episode flags across daily updates.')
 assert.equal(run("JSON.parse(playback('lib-0409591-season-1')).list[25].label"),'E26 · Recap')
 const {appendPage}=await import('./anime.mjs')
 const flags={n:0,filler:[],recap:[]}
@@ -325,6 +343,7 @@ assert(nativeCatalog.includes('@"https://getwatchpath.com/catalog/?v='+catalogVe
 assert.doesNotMatch(nativeCatalog,/afterframe\.my/i,'Keep Afterframe out of the app’s external link list')
 assert.doesNotMatch(read('catalog/catalog.mjs'),/afterframe\.my\/title\/|open on afterframe/i)
 console.log('Verified website and iPhone catalog versions and removed title links.')
+for(const page of [html,read('catalog/index.html')])assert(page.includes('EpisodeTypes.js?v='+catalogVersion+'"'))
 const browserShell=hubScript.slice(hubScript.indexOf('const destinations='),hubScript.indexOf('const initialBrowse='))
 run(`
 let section='home'

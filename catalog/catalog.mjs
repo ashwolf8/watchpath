@@ -265,6 +265,7 @@ async function seasonQueue(id,num,seasons){
  const tagged=episodeTypes.season(id,num,seasons)
  return episodeQueue(episodes,num,seasons,tagged)
 }
+const episodePageSize=100
 function guideTMDB(id,item,event){
  const {seasons,title}=item,plan=episodePlan(seasons)
  const box=el('section',null,'episodes')
@@ -275,7 +276,7 @@ function guideTMDB(id,item,event){
   box.append(el('p','No episodes listed yet.','hint'))
   return {box}
  }
- const size=30,loaded=new Map(),tags=new Map()
+ const size=episodePageSize,loaded=new Map(),tags=new Map()
  const grid=el('div',null,'episode-grid'),panel=el('div',null,'episode-preview')
  grid.setAttribute('role','group')
  panel.setAttribute('aria-live','polite')
@@ -308,7 +309,7 @@ function guideTMDB(id,item,event){
  const tools=el('div',null,'episode-tools'),key=tagKey()
  if(plan.specials&&plan.total)tools.append(toggle)
  tools.append(key)
- box.append(error,nav,grid,tools,panel)
+ box.append(error,nav,tools,grid,panel)
  jump.onsubmit=e=>{
   e.preventDefault()
   const raw=input.value.trim().replace(/[٠-٩]/g,d=>String(d.charCodeAt(0)-1632))
@@ -317,7 +318,9 @@ function guideTMDB(id,item,event){
    input.setAttribute('aria-invalid','true');return
   }
   input.blur();select(+raw)
-  grid.querySelector('[aria-pressed=true]')?.focus({preventScroll:true})
+  const active=grid.querySelector('[aria-pressed=true]')
+  active?.focus({preventScroll:true})
+  active?.scrollIntoView?.({block:'center'})
  }
  function rowsFor(s){
   if(loaded.has(s))return Promise.resolve(loaded.get(s))
@@ -334,7 +337,7 @@ function guideTMDB(id,item,event){
   start=Math.floor((number-1)/size)*size+1
   const end=Math.min(start+size-1,total())
   label.textContent=special?'Specials':'Episodes'
-  jump.hidden=total()<=size
+  jump.hidden=total()<=30
   input.placeholder=word()+' #';input.setAttribute('aria-label','Jump to '+word().toLowerCase())
   nav.hidden=total()<=size
   prev.disabled=first.disabled=start===1
@@ -713,7 +716,7 @@ async function episodes(box,show){
   const list=el('div'),more=btn('Show more episodes',append)
   let end=aired.length
   function append(){
-   const from=Math.max(0,end-30)
+   const from=Math.max(0,end-episodePageSize)
    while(end>from){
     const e=aired[--end]
     list.append(localText('p','Episode '+(end+1)+' · '+(e.name||e.airdate)))

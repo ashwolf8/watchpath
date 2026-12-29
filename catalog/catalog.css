@@ -52,6 +52,7 @@ article{padding:0 26px 18px;overflow-wrap:anywhere}
 .episode-nav{margin:0 0 11px;gap:6px}
 .episode-nav span{flex:1;text-align:center;font-size:14px;color:#cdd4df;font-weight:600}
 .episode-nav button{font:22px/1 system-ui;width:42px;min-height:40px;padding:0 0 3px;border-radius:10px}
+.episode-tile{scroll-margin-block:60px}
 .episode-grid{display:grid;grid-template-columns:repeat(10,minmax(0,1fr));gap:7px}
 .episode-tile{position:relative;font-size:15px;padding:0;letter-spacing:-.02em;border-radius:10px;min-height:44px;background:var(--tile);border-color:var(--edge)}
 .episode-tile.Filler{background:#36271e;border-color:#74472a}
@@ -63,7 +64,7 @@ article{padding:0 26px 18px;overflow-wrap:anywhere}
 .episode-tile.seen:after{content:"✓";font-size:11px;position:absolute;top:0;right:3px}
 .episodes button:hover:not(:disabled){border-color:var(--accent)}
 .episodes button:focus-visible{outline:2px solid white;outline-offset:2px}
-.episode-tools{flex-wrap:wrap;margin:10px 0 0;justify-content:space-between}
+.episode-tools{flex-wrap:wrap;margin:0 0 12px;justify-content:space-between}
 .episode-tools .key{margin:0;gap:7px}
 .special-toggle{background:var(--tile);border-color:var(--edge);color:#dee2e9;padding:0 11px}
 .episode-preview{display:flex;gap:8px 16px;align-items:center;flex-wrap:wrap;margin-top:14px;border:1px solid var(--edge);border-radius:14px;padding:16px;background:#191e27;min-height:96px;scroll-margin:65px}
