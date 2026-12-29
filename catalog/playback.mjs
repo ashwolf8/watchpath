@@ -74,15 +74,29 @@ export function playableDate(date){
  const stamp=Date.parse(date)
  return stamp<=Date.now()&&new Date(stamp).toISOString().slice(0,10)===date
 }
-// TMDB sometimes continues numbering across seasons. Preserve each TMDB number
-// for the player and progress keys. Convert only the guide's label lookup.
+// The picker counts only regular episodes. Preserve TMDB's original s/n pair for
+// metadata, links, checkpoints and playback, including shows that never reset n.
+export function episodePlan(seasons){
+ let total=0,specials=null
+ const parts=[]
+ for(const [s,,count] of [...seasons].sort((a,b)=>a[0]-b[0])){
+  if(!Number.isInteger(count)||count<1)continue
+  if(s===0){specials={s,count,before:0};continue}
+  if(s>0){parts.push({s,count,before:total});total+=count}
+ }
+ const locate=number=>number>0?parts.find(p=>number<=p.before+p.count):undefined
+ return {total,parts,specials,locate}
+}
 export function episodeQueue(episodes,season,seasons,tagged){
- const first=episodes[0]?.[0]
- const before=seasons.filter(([s])=>s>0&&s<season).reduce((sum,r)=>sum+r[2],0)
+ const plan=episodePlan(seasons)
+ const part=season===0?plan.specials:plan.parts.find(p=>p.s===season)
+ const before=part?.before||0,first=episodes[0]?.[0]
  const offset=first===1?0:first===before+1?before:null
- return episodes.map(([n,title,date,minutes,overview])=>({
-  n,title,date,minutes,overview,tag:offset===null?'':tagged?.(n-offset)||''
- }))
+ return episodes.map(([n,title,date,minutes,overview],index)=>{
+  const local=season===0?index+1:offset!==null?n-offset:
+   episodes.length===part?.count?index+1:n>before&&n<=before+(part?.count||0)?n-before:n
+  return {s:season,n,number:before+local,title,date,minutes,overview,tag:offset===null?'':tagged?.(local)||''}
+ })
 }
 export function makePlayer(send){
  const marks=new Map()
@@ -113,7 +127,7 @@ export function makePlayer(send){
  function button(text,fn){
   const b=document.createElement('button');b.textContent=text;b.onclick=fn;return b
  }
- function start(id,title,s,items,index,after){
+ function start(id,title,s,items,index,after,following){
   if(!enabled||!items[index])return
   const queue=items.filter(v=>streamPath(id,s,v.n)&&playableDate(v.date))
   if(!queue.includes(items[index]))return
@@ -126,18 +140,30 @@ export function makePlayer(send){
   d.setAttribute('aria-label','WatchPath player')
   document.body.append(d)
   d.showModal()
+  let current
   function show(i){
    cleanup()
-   const v=queue[i],k=key(id,s,v.n),prior=marks.get(k)
-   name.textContent=title+(s?' · S'+s+' E'+v.n+(v.tag?' · '+v.tag:''):'')
+   current=queue[i]
+   const v=queue[i],season=v.s??s,k=key(id,season,v.n),prior=marks.get(k)
+   name.textContent=title+(season?' · Episode '+(v.number??v.n)+(v.tag?' · '+v.tag:''):'')
    const iframe=document.createElement('iframe'),status=document.createElement('span')
    const countdown=nextCountdown(),cancel=button('Cancel',()=>{}),retry=button('Retry',()=>show(i))
-   const next=queue[i+1]
+   let next=queue[i+1]
    status.setAttribute('role','status')
    retry.hidden=cancel.hidden=true
    status.textContent='Connecting to BingeAPI…'
    foot.replaceChildren(status,retry,cancel)
-   if(next)foot.append(button('Next · E'+next.n+(next.tag?' · '+next.tag:''),()=>show(i+1)))
+   function showNext(){
+    foot.append(button('Next · E'+(next.number??next.n)+(next.tag?' · '+next.tag:''),()=>show(i+1)))
+   }
+   if(next)showNext()
+   else if(following)following(v).then(more=>{
+    if(!d.open||!iframe.isConnected||queue[i+1]||!more?.length)return
+    const available=more.filter(r=>streamPath(id,r.s,r.n)&&playableDate(r.date))
+    if(available[0]!==more[0])return
+    queue.push(...available)
+    next=queue[i+1];showNext()
+   }).catch(()=>{})
    let stamp=0,dirty=false
    function flush(){
     if(!dirty)return
@@ -187,10 +213,10 @@ export function makePlayer(send){
    iframe.allowFullscreen=true
    iframe.referrerPolicy='strict-origin'
    iframe.setAttribute('sandbox','allow-scripts allow-same-origin allow-presentation')
-   iframe.src=playerOrigin+'/embed/'+streamPath(id,s,v.n)+'?color=c1fa65&autoplay=1&resume=0&episodes=0&next=0&autonext=0'
+   iframe.src=playerOrigin+'/embed/'+streamPath(id,season,v.n)+'?color=c1fa65&autoplay=1&resume=0&episodes=0&next=0&autonext=0'
    stage.replaceChildren(iframe)
   }
-  d.onclose=()=>{cleanup();cleanup=()=>{};d.remove();after?.()}
+  d.onclose=()=>{cleanup();cleanup=()=>{};d.remove();after?.(current)}
   show(queue.indexOf(items[index]))
  }
  return {setup,start,label,last,enabled:()=>enabled,watched:(id,s,n)=>!!marks.get(key(id,s,n))?.done}

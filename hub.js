@@ -67,7 +67,7 @@ const destinations={home:'Discover',movies:'Movies',shows:'TV Shows',anime:'Anim
 let collectionBack='home',collectionOrder=deviceStore.getItem('wp:collectionOrder')==='release'?'release':'timeline'
 let browseTerm='',browseCategory='All',browseLimit=15,backPosition=0,pathFilter='all'
 // Category tabs show individual titles until the visitor chooses a watch path.
-const catalogURL='/catalog/?v=3211'
+const catalogURL='/catalog/?v=3220'
 const titleKinds={movies:'movie',shows:'tv',anime:'anime'}
 let showPaths=false,titleState={}
 function switchBrowse(paths){

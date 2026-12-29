@@ -137,3 +137,7 @@ The website and iPhone app open on Discover. Continue Watching combines unfinish
 ## My Library in 3.12
 
 My Library opens directly to Saved titles on the website and iPhone. Filter by Movies, TV Shows or Anime, or search by title. Anime films and series appear together in Anime and in All. The daily catalog build supplies an anime ID index for prior saves. In progress shows unfinished playback, including titles that have not been saved. Watch paths holds followed collections and their upcoming releases. Schedule and My Progress remain available in the library header.
+
+## Episode picker in 3.13
+
+On the website and iPhone, series details show numbered episodes in groups of 30. Enter a number to jump to it, or use the arrows to browse. Regular episodes count up across the series. Specials stay separate. The player and saved progress continue to use the original TMDB season and episode IDs. The guide opens to the linked episode or the most recent resume point when available.

@@ -1,5 +1,5 @@
 import {scheduleView} from './schedule.mjs?v=380'
-import {makePlayer,playableDate,episodeQueue} from './playback.mjs?v=3200'
+import {makePlayer,playableDate,episodeQueue,episodePlan} from './playback.mjs?v=3220'
 import {metadata,clearScheduleCache,cardData,hydrate,rating,runtime,picture} from './metadata.mjs?v=380'
 import {normal,words,bucket,rank} from './search.mjs'
 const $=s=>document.querySelector(s),dlg=$('#detail'),q=$('#q')
@@ -246,10 +246,10 @@ function showCards(list,seq){
 }
 function tagKey(){
  const key=el('div',null,'key')
- key.append(el('span','F · Filler','Filler'),el('span','R · Recap','Recap'))
+ key.append(el('span','Filler','Filler'),el('span','Recap','Recap'))
  return key
 }
-function mediaAction(row,item){
+function mediaAction(row,item,guide){
  if(!playback.enabled())return null
  const id=row[0]
  if(type(id)==='movie'){
@@ -258,79 +258,178 @@ function mediaAction(row,item){
   function refresh(){b.textContent='▶ '+playback.label(id,0,0)}
   refresh();return b
  }
- let last=playback.last(id)
- const first=(item.seasons||[]).filter(([n,,count])=>n>0&&count>0).sort((a,b)=>a[0]-b[0])[0]
- if(!first)return null
- function refresh(){
-  last=playback.last(id)
-  b.textContent=last?'▶ Resume S'+last.s+' E'+last.n:'▶ Play first episode'
- }
- const b=btn('',async()=>{
-  b.disabled=true
-  const season=last?.s||first[0]
-  try{
-   const rows=await seasonQueue(id,season,item.seasons)
-   const i=last?rows.findIndex(r=>r.n===last.n):rows.findIndex(r=>playableDate(r.date))
-   if(i<0||!playableDate(rows[i].date)){b.textContent='Choose an aired episode';return}
-   if(dlg.open&&b.isConnected)playback.start(id,item.title,season,rows,i,refresh)
-  }catch{b.textContent='Retry playback'}
-  finally{b.disabled=false}
- },'play primary')
- b.refresh=refresh;refresh()
- if(item.date&&!playableDate(item.date))return el('span','Upcoming release','hint')
- return b
+ return guide?.action
 }
 async function seasonQueue(id,num,seasons){
  const {episodes}=await metadata('season',{id,season:num},lang)
  const tagged=episodeTypes.season(id,num,seasons)
  return episodeQueue(episodes,num,seasons,tagged)
 }
-function guideTMDB(id,seasons,showTitle){
- const box=el('section',null,'seasons')
- box.append(el('h3','Seasons & episodes'))
- const list=el('select')
- list.setAttribute('aria-label','Choose season')
- const output=el('div',null,'season-list')
- const placeholder=el('option','Choose a season');placeholder.value='';list.append(placeholder)
- for(const [num,title,n] of seasons.slice().sort((a,b)=>(b[0]-a[0]))){
-  const opt=el('option',(title||'Season '+num)+' · '+n+' episodes')
-  opt.value=String(num);list.append(opt)
+function guideTMDB(id,item,event){
+ const {seasons,title}=item,plan=episodePlan(seasons)
+ const box=el('section',null,'episodes')
+ const heading=el('div',null,'episode-heading')
+ const label=el('h3','Episodes')
+ heading.append(label);box.append(heading)
+ if(!plan.total&&!plan.specials){
+  box.append(el('p','No episodes listed yet.','hint'))
+  return {box}
  }
- list.onchange=async()=>{
-  const choice=list.value,s=Number(choice)
-  output.replaceChildren()
-  if(!choice)return
-  output.append(el('p','Loading episodes…','hint'))
+ const size=30,loaded=new Map(),tags=new Map()
+ const grid=el('div',null,'episode-grid'),panel=el('div',null,'episode-preview')
+ grid.setAttribute('role','group')
+ panel.setAttribute('aria-live','polite')
+ const jump=el('form',null,'episode-jump'),input=el('input')
+ input.placeholder='Episode #';input.inputMode='numeric';input.autocomplete='off';input.maxLength=6
+ input.setAttribute('aria-label','Jump to episode');input.enterKeyHint='go'
+ const submit=el('button','Go');submit.type='submit'
+ jump.append(input,submit);heading.append(jump)
+ const error=el('div',null,'episode-error');error.setAttribute('role','alert')
+ const nav=el('div',null,'episode-nav'),range=el('span')
+ const action=playback.enabled()&&plan.total?btn('',()=>panel.querySelector('.play-ep')?.click(),'play primary'):null
+ let special=!plan.total,number=1,start=1,request=0,regular=1
+ const total=()=>special?plan.specials.count:plan.total
+ const locate=n=>special?plan.specials:plan.locate(n)
+ const word=()=>special?'Special':'Episode'
+ const lastPage=()=>Math.floor((total()-1)/size)*size+1
+ function move(text,name,target){
+  const b=btn(text,()=>select(target()))
+  b.setAttribute('aria-label',name)
+  return b
+ }
+ const first=move('«','First episodes',()=>1),prev=move('‹','Previous episodes',()=>start-size)
+ const next=move('›','Next episodes',()=>start+size),last=move('»','Last episodes',()=>lastPage())
+ nav.append(first,prev,range,next,last)
+ const toggle=btn('Specials',()=>{
+  if(!special)regular=number
+  special=!special
+  select(special?1:regular)
+ },'special-toggle')
+ const tools=el('div',null,'episode-tools'),key=tagKey()
+ if(plan.specials&&plan.total)tools.append(toggle)
+ tools.append(key)
+ box.append(error,nav,grid,tools,panel)
+ jump.onsubmit=e=>{
+  e.preventDefault()
+  const raw=input.value.trim().replace(/[٠-٩]/g,d=>String(d.charCodeAt(0)-1632))
+  if(!/^\d+$/.test(raw)||+raw<1||+raw>total()){
+   error.textContent='Enter a number from 1 to '+total().toLocaleString()+'.'
+   input.setAttribute('aria-invalid','true');return
+  }
+  input.blur();select(+raw)
+  grid.querySelector('[aria-pressed=true]')?.focus({preventScroll:true})
+ }
+ function rowsFor(s){
+  if(loaded.has(s))return Promise.resolve(loaded.get(s))
+  return seasonQueue(id,s,seasons).then(rows=>{loaded.set(s,rows);return rows})
+ }
+ // Resolve the next source group only at a playback boundary.
+ async function following(row){
+  const part=plan.locate(row.number+1)
+  if(!part||part.s===row.s)return []
+  const rows=await rowsFor(part.s)
+  return rows[0]?.number===row.number+1?rows:[]
+ }
+ function paint(){
+  start=Math.floor((number-1)/size)*size+1
+  const end=Math.min(start+size-1,total())
+  label.textContent=special?'Specials':'Episodes'
+  jump.hidden=total()<=size
+  input.placeholder=word()+' #';input.setAttribute('aria-label','Jump to '+word().toLowerCase())
+  nav.hidden=total()<=size
+  prev.disabled=first.disabled=start===1
+  next.disabled=last.disabled=end===total()
+  range.textContent=start+'–'+end+' of '+total().toLocaleString()
+  toggle.textContent=special?'Back to episodes':'Specials'
+  grid.setAttribute('aria-label',label.textContent+' '+start+' to '+end)
+  let tagged=false
+  const tiles=[]
+  for(let n=start;n<=end;n++){
+   const part=locate(n)
+   if(!tags.has(part.s))tags.set(part.s,episodeTypes.season(id,part.s,seasons))
+   const list=loaded.get(part.s),row=list?.find(r=>r.number===n)
+   const tag=list?row?.tag:tags.get(part.s)?.(n-part.before)
+   const seen=row&&playback.watched(id,part.s,row.n)
+   const tile=btn(String(n),()=>select(n),'episode-tile')
+   tile.setAttribute('aria-pressed',String(n===number))
+   tile.setAttribute('aria-label',[word()+' '+n,tag,seen?'Watched':'',row?.title].filter(Boolean).join(' · '))
+   if(row?.title)tile.title=row.title
+   if(tag){tagged=true;tile.classList.add(tag)}
+   if(seen)tile.classList.add('seen')
+   tiles.push(tile)
+  }
+  key.hidden=!tagged
+  tools.hidden=!tagged&&!toggle.parentNode
+  const focus=grid.contains(document.activeElement)
+  grid.replaceChildren(...tiles)
+  if(focus)tiles[number-start]?.focus({preventScroll:true})
+ }
+ function displayRow(rows,index){
+  const row=rows[index]
+  panel.replaceChildren()
+  if(action)action.hidden=true
+  if(!row){
+   panel.append(el('span',word()+' '+number+' · Details unavailable','hint'))
+   return
+  }
+  const {s,n,date,minutes,overview,tag}=row
+  const text=el('div',null,'episode-copy'),caption=el('div',null,'episode-caption')
+  caption.append(el('b',word()+' '+number))
+  if(tag)caption.append(el('span',tag,'tag '+tag))
+  if(playback.watched(id,s,n))caption.append(el('span','✓ Watched'))
+  text.append(caption)
+  if(row.title)text.append(localText('div',row.title,'episode-title'))
+  const upcoming=date>new Date().toISOString().slice(0,10)
+  text.append(el('div',[upcoming?'Upcoming':'',date||'Air date pending',runtime(minutes)].filter(Boolean).join(' · '),'hint'))
+  panel.append(text)
+  if(playback.enabled()&&s>0&&playableDate(date)){
+   const name=playback.label(id,s,n)
+   const play=btn('▶ '+name,()=>playback.start(id,title,s,rows,index,current=>{
+    if(box.isConnected&&dlg.open)select(current?.number||number)
+   },following),'play-ep primary')
+   play.setAttribute('aria-label',name+' episode '+number)
+   panel.append(play)
+   action.textContent='▶ '+name.split(' ')[0]+' episode '+number
+   action.hidden=false;action.disabled=false
+  }
+  if(overview){
+   const more=btn('Synopsis',()=>{summary.hidden=!summary.hidden;more.setAttribute('aria-expanded',String(!summary.hidden))},'episode-more')
+   more.setAttribute('aria-expanded','false')
+   const summary=localText('p',overview,'episode-synopsis')
+   summary.hidden=true;text.append(more);panel.append(summary)
+  }
+ }
+ async function select(target,source=null){
+  const token=++request
+  if(action){action.disabled=true;action.hidden=!action.textContent}
+  input.value='';input.removeAttribute('aria-invalid');error.textContent=''
+  number=target
+  const part=locate(target)
+  paint()
+  panel.replaceChildren(el('span','Loading episode…','hint'))
   try{
-   const episodes=await seasonQueue(id,s,seasons)
-   if(list.value!==choice||!box.isConnected)return
-   output.replaceChildren()
-   if(!episodes.length)output.append(el('p','No episodes listed yet.','hint'))
-   if(s===0&&playback.enabled())output.append(el('p','This player does not support season 0 specials.','hint'))
-   if(episodeTypes.season(id,s,seasons)){
-    output.append(tagKey(),el('p','Unmarked episodes have no confirmed filler or recap tag.','hint'))
+   const rows=await rowsFor(part.s)
+   if(token!==request||!box.isConnected||!dlg.open)return
+   const index=rows.findIndex(r=>source?r.n===source.n:r.number===target)
+   if(source&&index>=0&&rows[index].number<=total())number=rows[index].number
+   paint();displayRow(rows,index)
+   if(source===event&&event){
+    if(index<0)panel.replaceChildren(el('span','This episode is not listed yet.','hint'))
+    panel.scrollIntoView?.({block:'center'})
    }
-   const today=new Date().toISOString().slice(0,10)
-   const updates=[]
-   episodes.forEach(({n,title,date,minutes,overview,tag},i)=>{
-    const line=el('div',null,'ep-row')
-    const ep=el('details'),toggle=el('summary')
-    toggle.append(el('span','E'+n,'epno'),localText('span',title||'Episode '+n))
-    if(tag){toggle.classList.add(tag);toggle.append(el('b',tag,'tag '+tag))}
-    ep.append(toggle,el('div',[date>today?'Upcoming':null,date||'Air date pending',runtime(minutes)].filter(Boolean).join(' · '),'hint'))
-    if(overview)ep.append(localText('p',overview))
-    line.append(ep)
-    if(playback.enabled()&&s>0&&n>0&&playableDate(date)){
-     const b=btn('',()=>playback.start(id,showTitle,s,episodes,i,()=>{updates.forEach(update=>update());dlg.querySelector('.play')?.refresh?.()}),'play-ep')
-     const update=()=>{b.textContent=(playback.watched(id,s,n)?'✓ ':'▶ ')+playback.label(id,s,n);b.setAttribute('aria-label',b.textContent+' episode '+n)}
-     updates.push(update);update();line.append(b)
-    }else if(date>today)line.append(el('span','Upcoming','hint'))
-    output.append(line)
-   })
-  }catch{if(choice===list.value)output.replaceChildren(btn('Retry episodes',list.onchange))}
+  }catch{
+   if(token===request){
+    if(action)action.hidden=true
+    panel.replaceChildren(btn('Retry episode',()=>select(target,source)))
+   }
+  }
  }
- box.append(list,output)
- return box
+ const source=event||playback.last(id)
+ const part=source?.s===0?plan.specials:plan.parts.find(p=>p.s===source?.s)
+ if(part)special=part.s===0
+ const initial=part?part.before+1:1
+ queueMicrotask(()=>{if(box.isConnected&&dlg.open)select(initial,part?source:null)})
+ return {box,action}
 }
 
 function information(box,row,item){
@@ -363,7 +462,6 @@ function information(box,row,item){
   const trailer=link('▶  Official trailer ↗','https://www.youtube.com/watch?v='+item.trailer)
   trailer.className='trailer';facts.append(trailer)
  }
- if(item?.seasons?.length)facts.append(guideTMDB(id,item.seasons,item.title))
  return facts
 }
 let detailSeq=0,direct=false
@@ -436,24 +534,12 @@ function open(row,event){
   try{
    const item=await metadata('detail',{id},lang)
    if(seq!==detailSeq||!dlg.open)return
-   extra.replaceChildren(information(box,row,item))
-   if(event){
-    const select=extra.querySelector('.seasons select')
-    if(select&&item.seasons.some(r=>r[0]===event.s)){
-     select.value=String(event.s)
-     select.onchange().then(()=>{
-      if(seq!==detailSeq||!dlg.open)return
-      const ep=[...extra.querySelectorAll('.epno')].find(e=>e.textContent==='E'+event.n)
-      if(ep){
-       ep.closest('details').open=true
-       ep.closest('.ep-row').classList.add('cal-focus')
-       ep.scrollIntoView?.({block:'center'})
-      }
-     })
-    }
-    extra.prepend(el('p',event.released?'New episode · S'+event.s+' E'+event.n:'Schedule · S'+event.s+' E'+event.n+' · '+(event.name||event.title)+' · '+event.day,'cal-banner'))
-   }
-   const play=mediaAction(row,item)
+   const facts=information(box,row,item)
+   extra.replaceChildren(facts)
+   const guide=item.seasons?.length?guideTMDB(id,item,event):null
+   if(guide)facts.append(guide.box)
+   if(event)extra.prepend(el('p',event.released?'New episode':'Schedule · '+(event.name||event.title)+' · '+event.day,'cal-banner'))
+   const play=mediaAction(row,item,guide)
    if(play)buttons.prepend(play)
    if(play?.matches('button'))extra.prepend(el('p','Playback by BingeAPI · Availability varies by title and region.','hint'))
    status.replaceChildren()
@@ -467,7 +553,7 @@ function open(row,event){
   map.append(el('summary','Anime guide · '+segments.length+' entries'))
   for(const [season,offset,ref,n] of segments){
    const l=el('p'),url=ref>0?'https://myanimelist.net/anime/'+ref:'https://anilist.co/anime/'+(-ref)
-   l.append(link((type(id)==='movie'?'Film':season==='a'?'Series':season==='0'?'Specials':'Season '+season)+(n?' · '+n+' episodes':'')+' ↗',url))
+   l.append(link((type(id)==='movie'?'Film':season==='a'?'Series':season==='0'?'Specials':'Part '+season)+(n?' · '+n+' episodes':'')+' ↗',url))
    map.append(l)
   }
   if(segments.length)related.after(map)
@@ -621,23 +707,20 @@ async function episodes(box,show){
  try{
   const eps=await json('https://api.tvmaze.com/shows/'+show.id+'/episodes')
   if(seq!==guideSeq)return
-  const seasons=new Map()
-  for(const e of eps){
-   if(!e.number||!(Date.parse(e.airstamp)<=Date.now()))continue
-   if(!seasons.has(e.season))seasons.set(e.season,[])
-   seasons.get(e.season).push(e)
-  }
+  const aired=eps.filter(e=>e.number&&Date.parse(e.airstamp)<=Date.now())
   box.replaceChildren(link(show.name+' · TVmaze ↗','https://www.tvmaze.com/shows/'+show.id))
-  if(!seasons.size)box.append(el('p','No confirmed aired episodes.'))
-  for(const [season,list] of [...seasons].reverse()){
-   const group=el('details')
-   group.append(el('summary','Season '+season+' · '+list.length+' aired'))
-   group.ontoggle=()=>{
-    if(!group.open||group.children.length>1)return
-    for(const e of list)group.append(el('p','E'+e.number+' · '+(e.name||e.airdate)))
+  if(!aired.length){box.append(el('p','No confirmed aired episodes.'));return}
+  const list=el('div'),more=btn('Show more episodes',append)
+  let end=aired.length
+  function append(){
+   const from=Math.max(0,end-30)
+   while(end>from){
+    const e=aired[--end]
+    list.append(localText('p','Episode '+(end+1)+' · '+(e.name||e.airdate)))
    }
-   box.append(group)
+   more.hidden=end===0
   }
+  box.append(list,more);append()
  }catch{if(seq===guideSeq)box.replaceChildren(btn('Retry episode guide',()=>episodes(box,show)))}
 }
 function paginate(delta){
