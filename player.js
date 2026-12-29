@@ -148,7 +148,7 @@ function formatClock(n){
     for(const item of sources)select.add(new Option(([epName(x,item.episode),episodeTypes.path(x,item.episode)].filter(Boolean).join(' · ')),item.episode,false,item===s))
     select.onchange=()=>{show(sources[select.selectedIndex]);foot.querySelector('select').focus()}
     foot.append(select)
-    const next=sources.find(item=>item.episode===s.episode+1)
+    const next=sources.find(item=>item.episode>s.episode&&!episodes(x).includes(item.episode))
     if(next){
      const b=document.createElement('button')
      b.textContent='Next episode →';b.onclick=()=>show(next);foot.append(b)
@@ -180,7 +180,7 @@ function formatClock(n){
      }
      status.textContent='Marked watched'
     }
-    const track=trackPosition(frame,origin,Number(deviceStore.getItem(key)),remember,mark,msg=>status.textContent=msg)
+    const track=trackPosition(frame,origin,(s.episode?episodes(x).includes(s.episode):watched.has(x.id))?0:Number(deviceStore.getItem(key)),remember,mark,msg=>status.textContent=msg)
     const timeout=setTimeout(()=>{status.textContent='If playback stalls, reload the player.';retry.hidden=false},22000)
     function receive(e){
      if(e.origin!==origin||!frame.contentWindow||e.source!==frame.contentWindow||e.data?.source!=='bingeapi_player')return
@@ -197,7 +197,7 @@ function formatClock(n){
      }
      if(event==='play'||event==='error'){countdown.stop();cancel.hidden=true}
      if(track(event,info)&&s.episode&&deviceStore.getItem('wp:auto')==='1'){
-      const next=sources.find(v=>v.episode===s.episode+1)
+      const next=sources.find(v=>v.episode>s.episode&&!episodes(x).includes(v.episode))
       if(next)countdown.start(status,cancel,()=>{if(d.open)show(next)})
      }
     }
@@ -223,7 +223,7 @@ function formatClock(n){
     if(!v.currentTime||finished||!Number.isFinite(v.duration)||!v.duration)return
     if(v.currentTime>=v.duration*.9){
      finished=true
-     deviceStore.removeItem(key)
+     savePlayback(x.id,s.episode||0,0,true,v.duration)
      if(s.episode){
       if(!episodes(x).includes(s.episode))markEpisode(x.id,s.episode)
      }else if(!watched.has(x.id)){
@@ -232,12 +232,12 @@ function formatClock(n){
       if($('skipArea'))$('skipArea').innerHTML=''
      }
      trigger.textContent='Play again'
-    }else deviceStore.setItem(key,String(Math.floor(v.currentTime)))
+    }else savePlayback(x.id,s.episode||0,Math.floor(v.currentTime),false,v.duration)
    }
    v.ontimeupdate=()=>{if(!v.seeking&&!v.paused&&Math.abs(v.currentTime-last)>=1){last=v.currentTime;save()}}
    v.onended=save
    v.onerror=()=>foot.prepend('Could not load this video. ')
-   dispose=()=>{v.onerror=v.ontimeupdate=v.onended=v.onloadedmetadata=null;v.pause();v.removeAttribute('src');v.load()}
+   dispose=()=>{savePlayback(x.id,s.episode||0,null,true);v.onerror=v.ontimeupdate=v.onended=v.onloadedmetadata=null;v.pause();v.removeAttribute('src');v.load()}
    stage.append(v);v.src=s.url
   }
   d.onclose=()=>{
@@ -276,9 +276,9 @@ function formatClock(n){
    host.append(b)
   }
   if(full.length){
-   const pick=()=>full.find(s=>s.episode&&s.episode===Number(deviceStore.getItem('wp:last:'+x.id))&&Number(deviceStore.getItem('wp:resume:'+x.id+':'+s.episode))>0)||full.find(s=>!s.episode||!episodes(x).includes(s.episode))||full[0]
+   const pick=()=>full.find(s=>s.episode&&!episodes(x).includes(s.episode)&&s.episode===Number(deviceStore.getItem('wp:last:'+x.id))&&Number(deviceStore.getItem('wp:resume:'+x.id+':'+s.episode))>0)||full.find(s=>!s.episode||!episodes(x).includes(s.episode))||full[0]
    const label=()=>{
-    const s=pick(),t=Number(deviceStore.getItem('wp:resume:'+x.id+':'+(s.episode||0)))
+    const s=pick(),t=(s.episode?episodes(x).includes(s.episode):watched.has(x.id))?0:Number(deviceStore.getItem('wp:resume:'+x.id+':'+(s.episode||0)))
     return (t?'Resume':s.episode?'Watch':'Watch now')+(s.episode?' '+([epName(x,s.episode),episodeTypes.path(x,s.episode)].filter(Boolean).join(' · ')):'')+(t?' · '+formatClock(t):'')
    }
    action(label(),pick)

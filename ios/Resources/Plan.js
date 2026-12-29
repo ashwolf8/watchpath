@@ -64,7 +64,19 @@ function complete(f,yes){
  else set('w:'+f.id,yes)
  if(yes)for(let g of db.targets)if(state[skipKey(f,g)])set(skipKey(f,g),false)
 }
-function toggleEp(f,i){set(ep(f,i),!state[ep(f,i)]);if(watched(f))complete(f,true)}
+function toggleEp(f,i){
+ set(ep(f,i),!state[ep(f,i)])
+ set('p:activity:'+f.id,Date.now())
+ if(watched(f))complete(f,true)
+}
+function throughEpisode(id,value){
+ const f=F[id],n=Number(value)-(f?.episodeOffset||0)
+ if(!f?.episodes||f.upcoming||!Number.isInteger(n)||n<1||n>f.episodes)return false
+ for(let i=1;i<=n;i++)set(ep(f,i),true)
+ if(watched(f))complete(f,true)
+ set('p:activity:'+id,Date.now())
+ return true
+}
 function epLabel(f,i){if(f.episodeOffset!=null)return 'E'+(f.episodeOffset+i);if(f.id!=='legacy-x-men-the-animated-series-seasons-1-5')return 'E'+i;let s=1;for(let n of [13,13,19,17,14]){if(i<=n)return 'S'+s+' E'+i;s++;i-=n}}
 const order=()=>state['p:order']||'timeline',phase=()=>state['p:group']!==false,path=()=>state['p:path']||'recommended',type=()=>state['p:type']||'all'
 function rows(g=target(),full=false){
@@ -91,7 +103,7 @@ const label=(s,x,yy,w,h,z=15,c='white')=>add('text',s,x,yy,w,h,z,c)
 const button=(s,x,yy,w,h,fn,c='panel',z=14)=>add('button',s,x,yy,w,h,z,c,fn)
 const image=(f,x,yy,w,h,fn)=>{
  add('image',f.artKey||f.id,x,yy,w,h,0,'',fn)
- const pct=viewing(f)?.pct
+ const pct=viewing(f)?.pct||(f.episodes?100*count(f)/f.episodes:0)
  if(pct){
   add('bar','',x+7,yy+h-9,w-14,5,0,'panel')
   add('bar','',x+7,yy+h-9,(w-14)*pct/100,5,0,'lime')
@@ -131,6 +143,7 @@ function playable(f){
  return !f.upcoming&&/^tt\d+$/.test(f.im)&&(f.kind!=='Series'||f.episodes>0)
 }
 function position(f,i){
+ if(f.episodes?state[ep(f,i+1)]:watched(f))return 0
  const n=state['p:resume:'+f.id+':'+(f.episodes?i+1:0)]
  return Number.isSafeInteger(n)&&n>0&&n<86400?n:0
 }
@@ -188,6 +201,7 @@ function details(f){
  if(!['Discover','Collection','Library','Stats'].includes(previous)&&!watched(f))line(skipped(f)?'Restore to path':'Skip for this movie',()=>set(skipKey(f),!skipped(f)))
  if(f.episodes){
  head('Episodes · '+count(f)+' / '+f.episodes)
+ line('Mark watched through episode…',()=> 'through:'+f.id,'link')
  const tags=Array.from({length:f.episodes},(_,i)=>episodeTypes.path(f,i+1))
  if(tags.some(Boolean)){
   label('● F · Filler',16,y,165,26,14,'Filler')
@@ -341,11 +355,17 @@ function discoverUpdate(text,feed){return discovery.update(text,feed)}
 function discoverMissing(){
  if(screen==='Library'&&libraryTab==='titles')return discovery.needed(libraryRows().slice(0,libraryLimit)).join(',')
  if(screen==='Library'&&libraryTab==='paths')return ''
- return discovery.missing(catalogSaves()).join(',')
+ const saved=catalogSaves(),keys=discovery.scanKeys(saved)
+ return keys?'scan:'+keys:discovery.missing(saved).join(',')
 }
 function discoverChoice(id){
  const saved=catalogSaves()
  return discovery.bookmarks(saved).concat(discovery.picks(newestReleases(db.films)),discovery.catalog(saved)).find(x=>x.id===id)
+}
+function remoteProgress(pct,x,y,w){
+ if(!pct)return
+ add('bar','',x,y,w,5,0,'panel')
+ add('bar','',x,y,w*pct/100,5,0,'lime')
 }
 function discoverResume(entries){
  head('Continue Watching')
@@ -353,8 +373,11 @@ function discoverResume(entries){
   const f=r.f,open=()=>f?show(f):'catalog:pick:'+r.id
   if(f)image(f,16,y,56,82,open)
   else add('image',r.poster||'',16,y,56,82,0,'remote',open)
-  label(f?f.title:r.title,84,y,275,36,15)
-  button('▶  '+(f?viewing(f)?.text||'Resume':'Resume · '+r.sub),84,y+38,275,44,()=>f&&playable(f)?'play:'+f.id:open(),'panel',14)
+  if(!f)remoteProgress(r.pct,20,y+73,48)
+  label(f?f.title:r.title,84,y,225,36,15)
+  button('×',315,y,44,44,()=>set('p:'+r.hide,Math.max(Date.now(),r.at)),'removeResume',21)
+  const action=f?viewing(f)?.text||(f.episodes?'Up next · '+epLabel(f,firstVideo(f)+1):'Resume'):(r.upNext?'Up next · ':'Resume · ')+r.sub
+  button('▶  '+action,84,y+40,225,44,()=>f&&playable(f)?'play:'+f.id:open(),'panel',14)
   y+=94
  }
 }
@@ -366,6 +389,7 @@ function discoverGrid(list){
   else{
    add('image',r.poster||'',x,yy,108,148,0,'remote',open)
    elements[elements.length-1].push(r.title)
+   remoteProgress(r.pct,x+5,yy+139,98)
   }
   label(r.f?r.f.title+recentLabel(r.f):r.title,x,yy+151,108,38,13)
   label(r.sub||(r.f?r.date:(r.id[0]==='t'?'TV show':'Movie')+' · '+r.date.slice(0,4)),x,yy+190,108,18,12,'mut')
@@ -420,7 +444,7 @@ function libraryTitles(){
  if(rows.length>libraryLimit)line('Show more titles',()=>{libraryLimit+=24})
 }
 function libraryUI(){
- const {groups,mine,recent,soon,finished}=libraryModel(db.films,k=>state['p:'+k],watched,f=>f.episodes)
+ const {groups,mine,recent,soon,finished}=libraryModel(db.films,k=>state['p:'+k],watched,f=>f.episodes,count)
  const pathButton=()=>line('Open Marvel watch path  ›',()=>go('Home'),'lime')
  function shelf(g){
   const open=()=>{groupKey=g.key;groupFrom=screen;return go('Collection')}
@@ -510,7 +534,7 @@ function catalogState(kind){
  let selected=null
  if(kind.startsWith('pick:')){
   const id=kind.slice(5),item=discoverChoice(id)
-  if(item)selected={row:[id,item.original||item.title],title:item.title,anime:item.kind==='anime'}
+  if(item)selected={row:[id,item.original||item.title],title:item.title,anime:item.kind==='anime',target:discovery.catalog(saved).find(r=>r.id===id)?.target}
   kind=id.startsWith('t')?'tv':'movie'
  }
  const directory=pathDirectory()

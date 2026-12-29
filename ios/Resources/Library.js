@@ -239,7 +239,7 @@ const franchises=[
 ]
 const releaseDates={"visionquest":"2026-10-13","legacy-your-friendly-neighborhood-spider-man-season-2":"2027-01-13","avengers-doomsday":"2026-12-18","avengers-secret-wars":"2027-12-17","x-men-2028":"2028-05-05","ghost-rider":"2028-99-01","black-panther-3":"2028-12-15","blade":"9998-01-01","armor-wars":"9999-01-01"}
 // Shared by the website and the native planner. A title keeps its original ID.
-function libraryModel(films,read,done,series){
+function libraryModel(films,read,done,series,seen){
  const index=new Map(films.map(f=>[f.id,f]))
  const groups=franchises.map(g=>{
   const list=g.ids.map(id=>index.get(id)).filter(Boolean)
@@ -250,6 +250,10 @@ function libraryModel(films,read,done,series){
  const ids=new Set(mine.flatMap(g=>g.ids))
  const recent=[]
  for(const f of films){
+  if(f.upcoming||done(f))continue
+  if(series(f)&&seen?.(f)){
+   recent.push({f,date:Number(read('activity:'+f.id))||0});continue
+  }
   const n=series(f)?Number(read('last:'+f.id)):0
   if(series(f)&&!(n>0&&n<=series(f)))continue
   const k=f.id+':'+n

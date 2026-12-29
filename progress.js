@@ -39,6 +39,14 @@ function savePlayback(id,episode,seconds,flush,length){
   exchange()
  }
 }
+function saveActivity(key,value=Date.now()){
+ deviceStore.setItem('wp:'+key,String(value))
+ if(!accountId)return
+ clock=Math.max(clock+1,Date.now())
+ outbox['p:'+key]=[clock,crypto.randomUUID(),value]
+ deviceStore.setItem(pendingKey,JSON.stringify(outbox))
+ clearTimeout(timer);timer=setTimeout(exchange,180)
+}
 function restorePlayback(records){
  let changed=false
  const favorites=JSON.parse(deviceStore.getItem('wp:catalog')||'{}')
@@ -50,9 +58,9 @@ function restorePlayback(records){
    updatedCatalog=true
    continue
   }
-  if(!/^p:(auto|follow:[a-z0-9-]+|(?:resume|played|length):[a-z0-9-]+:\d+|last:[a-z0-9-]+)$/.test(k))continue
+  if(!/^p:(auto|hide:[a-z0-9-]+|activity:[a-z0-9-]+|follow:[a-z0-9-]+|(?:resume|played|length):[a-z0-9-]+:\d+|last:[a-z0-9-]+)$/.test(k))continue
   const value=row[2],local='w'+k
-  if(!Number.isSafeInteger(value)||value<0||value>=(k.startsWith("p:played:")?8640000000000000:86400))continue
+  if(!Number.isSafeInteger(value)||value<0||value>=(/^p:(played|hide|activity):/.test(k)?8640000000000000:86400))continue
   if(deviceStore.getItem(local)!==String(value)){
    deviceStore.setItem(local,String(value))
    changed=true
@@ -182,13 +190,15 @@ function playbackInfo(sec,length,minutes,count){
 }
 function viewing(x){
  const read=k=>Number(deviceStore.getItem('wp:'+k))
- const n=totals[x.id]?read('last:'+x.id):0,k=x.id+':'+n
+ if(watched.has(x.id))return null
+ const last=read('last:'+x.id)
+ const n=totals[x.id]?(last&&!episodes(x).includes(last)?last:nextEp(x)):0,k=x.id+':'+n
  const info=playbackInfo(read('resume:'+k),read('length:'+k),estimatedRuntime(x),totals[x.id])
  if(info&&n)info.text=epName(x,n)+' · '+info.text
  return info
 }
 function posterMeter(x){
- const info=viewing(x)
+ const info=viewing(x)||totals[x.id]&&{pct:100*episodes(x).length/totals[x.id]}
  return info?.pct?'<i class="wp-meter" aria-label="'+info.pct+'% played"><i style="width:'+info.pct+'%"></i></i>':''
 }
 function recentPlays(){

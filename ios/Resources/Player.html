@@ -84,6 +84,7 @@ document.addEventListener('visibilitychange',()=>{if(document.hidden)flush()})
 el('name').textContent=data.title
 document.querySelector('footer').hidden=!data.series
 data.list.forEach((s,i)=>el('episodes').add(new Option(s.label+(s.done?' ✓':''),i)))
+const nextUnwatched=()=>data.list.findIndex((s,i)=>i>current&&!s.done)
 function play(i){
  const s=data.list[i]
  if(!s)return
@@ -91,7 +92,7 @@ function play(i){
  if(frame)flush()
  current=i
  el('episodes').selectedIndex=i
- el('next').hidden=i===data.list.length-1
+ el('next').hidden=nextUnwatched()<0
  el('status').textContent='Loading BingeAPI…'
  clearTimeout(timer)
  timer=setTimeout(()=>el('status').textContent='Tap play or reload if the player is blank.',22000)
@@ -103,7 +104,7 @@ function play(i){
  frame.src=originURL+'/embed/'+s.path+'?color=c1fa65&autoplay=1&resume=0&episodes=0&next=0&autonext=0'
  el('stage').replaceChildren(frame)
  let sentAt=0
- track=trackPosition(frame,originURL,s.seconds,(seconds,force,length)=>{
+ track=trackPosition(frame,originURL,s.done?0:s.seconds,(seconds,force,length)=>{
   if(seconds===null){flush();return}
   if(seconds===s.seconds)return
   s.seconds=seconds
@@ -119,7 +120,7 @@ function play(i){
  },text=>el('status').textContent=text)
 }
 el('episodes').onchange=e=>play(e.target.selectedIndex)
-el('next').onclick=()=>play(current+1)
+el('next').onclick=()=>play(nextUnwatched())
 el('retry').onclick=()=>play(current)
 window.addEventListener('message',e=>{
  if(e.origin!==originURL||e.source!==frame.contentWindow||e.data?.source!=='bingeapi_player')return
@@ -128,8 +129,8 @@ window.addEventListener('message',e=>{
 
  if(event==='error'){clearTimeout(timer);el('status').textContent='Playback issue. Try a different server or reload.'}
  if(event==='play'||event==='error'){countdown.stop();el('cancel').hidden=true}
- if(track(event,info)&&data.auto&&data.series&&current+1<data.list.length)
-  countdown.start(el('status'),el('cancel'),()=>play(current+1))
+ if(track(event,info)&&data.auto&&data.series&&nextUnwatched()>=0)
+  countdown.start(el('status'),el('cancel'),()=>play(nextUnwatched()))
 })
 play(data.start)
 </script></html>

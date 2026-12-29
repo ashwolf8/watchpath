@@ -109,7 +109,7 @@ static NSString *readFile(NSString *n,NSString *type){
  [self loadCatalog];
 }
 - (void)loadCatalog {
- [self.web loadRequest:[NSURLRequest requestWithURL:[NSURL URLWithString:@"https://getwatchpath.com/catalog/?v=3270"] cachePolicy:NSURLRequestReloadIgnoringLocalCacheData timeoutInterval:25]];
+ [self.web loadRequest:[NSURLRequest requestWithURL:[NSURL URLWithString:@"https://getwatchpath.com/catalog/?v=3290"] cachePolicy:NSURLRequestReloadIgnoringLocalCacheData timeoutInterval:25]];
 }
 - (void)closeCatalog {
  [self.web.configuration.userContentController removeScriptMessageHandlerForName:@"catalog"];
@@ -363,7 +363,9 @@ static NSString *readFile(NSString *n,NSString *type){
   NSString *ids=[[self run:@"discoverMissing"] toString];
   if(!ids.length||[ids isEqualToString:requestedCards])return;
   loadingCards=YES;requestedCards=ids;
-  address=[@"https://apyhjqyeltqkddwlwyfg.supabase.co/functions/v1/watchpath-metadata?op=cards&lang=en&ids=" stringByAppendingString:ids];
+  if([ids hasPrefix:@"scan:"]){
+   address=[@"https://apyhjqyeltqkddwlwyfg.supabase.co/functions/v1/watchpath-metadata?op=scan&lang=en&keys=" stringByAppendingString:[ids substringFromIndex:5]];
+  }else address=[@"https://apyhjqyeltqkddwlwyfg.supabase.co/functions/v1/watchpath-metadata?op=cards&lang=en&ids=" stringByAppendingString:ids];
  }
  NSURL *url=[NSURL URLWithString:address];
  NSMutableURLRequest *request=[NSMutableURLRequest requestWithURL:url cachePolicy:NSURLRequestReloadIgnoringLocalCacheData timeoutInterval:16];
@@ -529,6 +531,10 @@ static NSString *readFile(NSString *n,NSString *type){
  [b setTitle:title forState:0];[b setTitleColor:rgb((bright||filler||recap)?0x0c0e12:link?0xc1fa65:0xf6f7fa) forState:0];
  b.titleLabel.font=[UIFont systemFontOfSize:size weight:0.3];b.titleLabel.numberOfLines=2;b.titleLabel.textAlignment=1;
  b.titleLabel.adjustsFontSizeToFitWidth=1;b.titleLabel.minimumScaleFactor=0.72;
+ if([style isEqualToString:@"removeResume"]){
+  b.accessibilityLabel=@"Remove from Continue Watching";
+  b.accessibilityHint=@"Keeps your saved title and playback progress.";
+ }
  if([style isEqualToString:@"clearAll"]){
   b.backgroundColor=rgb(0x302027);
   [b setTitleColor:rgb(0xffa6ac) forState:UIControlStateNormal];
@@ -904,6 +910,18 @@ static NSString *readFile(NSString *n,NSString *type){
  NSString *a=[[js[@"act"] callWithArguments:@[@(t)]] toString];
  if([a isEqualToString:@"clearNotices"]){[self showNoticeUndo:[[self run:@"clearNotices"] toArray]];return;}
  if([a isEqualToString:@"inbox"]||[a isEqualToString:@"inboxRefresh"]){[self fetchInbox:[a isEqualToString:@"inboxRefresh"]];[self draw:1];return;}
+ if([a hasPrefix:@"through:"]){
+  NSString *film=[a substringFromIndex:8];
+  UIAlertController *dialog=[UIAlertController alertControllerWithTitle:@"Mark watched through episode" message:@"Enter the last episode you finished. All earlier episodes in this title will be marked watched." preferredStyle:UIAlertControllerStyleAlert];
+  [dialog addTextFieldWithConfigurationHandler:^(UITextField *field){field.placeholder=@"Episode number";field.keyboardType=UIKeyboardTypeNumberPad;}];
+  UITextField *input=dialog.textFields.firstObject;
+  [dialog addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
+  [dialog addAction:[UIAlertAction actionWithTitle:@"Mark watched" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action){
+   if([[self->js[@"throughEpisode"] callWithArguments:@[film,input.text?:@""]] toBool])[self refresh:0];
+   else [self explain:@"Enter an episode number listed for this title."];
+  }]];
+  [self presentViewController:dialog animated:YES completion:nil];return;
+ }
  if([a hasPrefix:@"episode:"]){[self refresh:0];[self openCatalogKind:a];return;}
  if([a isEqualToString:@"alerts"]){[self showEpisodeSettings];return;}
  if([a isEqualToString:@"catalog"]||[a isEqualToString:@"catalog-saved"]||[a hasPrefix:@"catalog:"]){

@@ -154,6 +154,72 @@ function releaseLabel(f){
  return !day||day.startsWith('999')?'TBD':day.includes('-99-')?day.slice(0,4):day
 }
 
+// Shared by the catalog player, web home and iOS JavaScriptCore. A season's
+// episode zero stores compact ranges of actual aired provider episode IDs.
+// A later individual checkpoint overrides a range, including explicit unwatch.
+globalThis.watchProgress=(()=>{
+ const coord=p=>Number.isInteger(p?.s)&&p.s>0&&p.s<10000&&Number.isInteger(p.n)&&p.n>0&&p.n<100000
+ const key=(id,s,n)=>id+'-'+s+'-'+n
+ function parse(saved){
+  const marks=new Map()
+  for(const [k,v] of Object.entries(saved||{})){
+   if(!/^[mt][1-9]\d{0,9}-\d{1,4}-\d{1,5}$/.test(k))continue
+   try{
+    const r=JSON.parse(v)
+    if(!Number.isSafeInteger(r.at)||r.at<1||!Number.isSafeInteger(r.seconds)||r.seconds<0||r.seconds>=86400||typeof r.done!=='boolean')continue
+    if(k.startsWith('t')&&k.endsWith('-0')){
+     let last=0
+     if(!Array.isArray(r.ranges)||!r.ranges.every(pair=>{
+      if(!Array.isArray(pair))return false
+      const [a,b]=pair
+      if(!Number.isInteger(a)||!Number.isInteger(b)||a<=last||b<a||b>=100000)return false
+      last=b;return true
+     }))continue
+    }
+    marks.set(k,r)
+   }catch{}
+  }
+  return marks
+ }
+ function get(marks,id,s,n){
+  const m=marks.get(key(id,s,n)),batch=s&&n&&marks.get(key(id,s,0))
+  return batch&&batch.at>=(m?.at||0)&&batch.ranges.some(([a,b])=>n>=a&&n<=b)?batch:m
+ }
+ function summaries(marks){
+  const list=new Map()
+  for(const [k,m] of marks){
+   const [id,season,num]=k.split('-'),s=+season,n=+num
+   if(id[0]==='t'&&!s)continue
+   const row=list.get(id)||{id,count:0,at:0}
+   if(s&&!n){
+    for(const [a,b] of m.ranges)row.count+=b-a+1
+   }else{
+    const batch=s&&marks.get(key(id,s,0))
+    const covered=batch&&batch.ranges.some(([a,b])=>n>=a&&n<=b)
+    if(covered&&batch.at>=m.at)continue
+    row.count+=Number(m.done)-(covered?1:0)
+   }
+   if(m.at>=row.at){
+    row.at=m.at
+    row.last={...m,s,n:n||m.end||0}
+   }
+   list.set(id,row)
+  }
+  for(const row of list.values()){
+   const m=row.last
+   row.target=m.done?(coord(m.next)?m.next:null):m
+   const active=row.target&&get(marks,row.id,row.target.s,row.target.n)
+   row.seconds=active&&!active.done?active.seconds:0
+   const fraction=row.seconds&&active.duration>row.seconds?row.seconds/active.duration:0
+   row.pct=fraction?Math.max(1,Math.min(99,Math.round(100*fraction))):
+    m.total>0&&row.count?Math.min(100,Math.max(1,Math.floor(100*row.count/m.total))):m.done&&!m.s?100:0
+  }
+  return list
+ }
+ return {parse,get,key,summaries,coord}
+})()
+
+
 // Shared Discover data. The public feed contains titles only, never account activity.
 const discovery=(()=>{
  let trending=[]
@@ -162,6 +228,12 @@ const discovery=(()=>{
  function update(json,feed=false){
   try{
    const raw=JSON.parse(json)
+   if(Array.isArray(raw.results)){
+    for(const r of raw.results){
+     if(!r?.error&&/^t[1-9]\d{0,8}(:[1-9]\d{0,3})?$/.test(r?.key))scans.set(r.key,r)
+    }
+    return true
+   }
    if(!Array.isArray(raw.items))return false
    const list=raw.items.filter(x=>valid(x?.id)&&typeof x.title==='string'&&x.title.trim()).map(x=>({
     id:x.id,title:x.title.slice(0,300),original:typeof x.original==='string'?x.original.slice(0,300):'',
@@ -173,30 +245,102 @@ const discovery=(()=>{
    return list.length>0
   }catch{return false}
  }
- function catalog(saved){
-  const latest=new Map()
-  for(const [key,v] of Object.entries(saved)){
-   const m=/^([mt][1-9]\d{0,8})-(\d{1,4})-(\d{1,5})$/.exec(key)
-   if(!m)continue
+ const scans=new Map(),requested=new Map()
+ // Only ask for public season metadata when the last known episode is done.
+ // Never synthesize episode 1 or guess a season's numbering from its count.
+ function resolve(row,marks,need){
+  const {id,last}=row
+  if(!last.done)return last.seconds||last.manual?last:null
+  if(!last.since&&!watchProgress.coord(last))return null
+  const seen=p=>watchProgress.get(marks,id,p.s,p.n)?.done
+  if(row.target&&!seen(row.target))return row.target
+  const today=new Date().toISOString().slice(0,10)
+  function lookup(key){
+   if(need&&Date.now()-(requested.get(key)||0)>1800000)need.add(key)
+   return scans.get(key)
+  }
+  const show=lookup(id)
+  if(!show||!Array.isArray(show.last)||!Array.isArray(show.seasons))return null
+  const [s,n,date]=show.last
+  if(!watchProgress.coord({s,n})||!date||date>today||s<last.s||s===last.s&&n<=last.n)return null
+  let start=show.seasons.findIndex(p=>p[0]===last.s)
+  if(last.since){
+   if(date<=last.since)return null
+   start=0
+   for(let i=0;i<show.seasons.length;i++){
+    if(show.seasons[i][2]&&show.seasons[i][2]<=last.since)start=i
+   }
+  }
+  if(start<0)return null
+  for(const [season,count] of show.seasons.slice(start)){
+   if(season>s||!count)break
+   if(!Number.isInteger(season)||season<1||season>9999)return null
+   const rows=lookup(id+':'+season)?.rows
+   if(!Array.isArray(rows))return null
+   const i=season===last.s?rows.findIndex(p=>p[0]===last.n):-1
+   if(season===last.s&&i<0)return null
+   for(const [ep,day] of rows.slice(i+1)){
+    const target={s:season,n:ep}
+    if(!watchProgress.coord(target)||season===s&&ep>n||!/^\d{4}-\d\d-\d\d$/.test(day)||day>today)return null
+    if(last.since&&day<=last.since)continue
+    if(!seen(target))return {...target,released:Date.parse(day)}
+   }
+  }
+  return null
+ }
+ function catalog(saved,need){
+  const marks=watchProgress.parse(saved),out=[]
+  const entries=watchProgress.summaries(marks)
+  // A title-level Watched action has no precise episode coordinate. Only
+  // episodes aired after that action are eligible to bring it back.
+  for(const [id,value] of Object.entries(saved)){
+   if(id[0]!=='t'||!valid(id))continue
    try{
-    const r=JSON.parse(v),id=m[1]
-    if(!Number.isSafeInteger(r.at)||r.at<1||!Number.isSafeInteger(r.seconds)||r.seconds<0||r.seconds>=86400||typeof r.done!=='boolean'||latest.get(id)?.at>=r.at)continue
-    const item=cards.get(id)
-    let bookmark
-    try{bookmark=JSON.parse(saved[id]||'null')}catch{}
-    const title=item?.title||bookmark?.title||r.title
-    const pct=r.duration>r.seconds?Math.round(100*r.seconds/r.duration):0
-    latest.set(id,{id,at:r.at,done:r.done||!r.seconds||bookmark?.state===2,
-     title:typeof title==='string'&&title?title:(id[0]==='t'?'TV show':'Movie')+' #'+id.slice(1),
-     poster:item?.poster,original:item?.original,pct,sub:(+m[3]?'S'+Number(m[2])+' E'+Number(m[3])+' · ':'')+Math.floor(r.seconds/60)+':'+String(r.seconds%60).padStart(2,'0')})
+    const b=JSON.parse(value)
+    if(b.state===2&&Number.isSafeInteger(b.watchedAt)&&b.watchedAt>=(entries.get(id)?.at||1)){
+     entries.set(id,{id,at:b.watchedAt,last:{done:true,since:new Date(b.watchedAt).toISOString().slice(0,10)}})
+    }
    }catch{}
   }
-  return [...latest.values()].filter(r=>!r.done).sort((a,b)=>b.at-a.at)
+  for(const row of entries.values()){
+   const {id,last,at,pct}=row,item=cards.get(id)
+   let bookmark
+   try{bookmark=JSON.parse(saved[id]||'null')}catch{}
+   if(!last.since&&bookmark?.state===2&&(!bookmark.watchedAt||bookmark.watchedAt>=at))continue
+   const target=resolve(row,marks,need)
+   if(!target)continue
+   const title=item?.title||bookmark?.title||last.title
+   const seconds=watchProgress.get(marks,id,target.s,target.n)?.seconds||0
+   const time=seconds?Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0'):''
+   const episode=target.n?'S'+target.s+' E'+target.n:''
+   out.push({id,at,rank:Math.max(at,target.released||0),pct:pct===100?99:pct,target:{s:target.s,n:target.n},upNext:!seconds,
+    title:typeof title==='string'&&title?title:(id[0]==='t'?'TV show':'Movie')+' #'+id.slice(1),
+    poster:item?.poster||(/^\/[\w-]+\.(jpg|png|webp)$/.test(bookmark?.poster)?bookmark.poster:''),original:item?.original,
+    sub:[episode,time].filter(Boolean).join(' · ')})
+  }
+  return out.sort((a,b)=>b.rank-a.rank)
+ }
+ function scanKeys(saved){
+  const need=new Set()
+  catalog(saved,need)
+  const keys=[...need].slice(0,6)
+  for(const key of keys)requested.set(key,Date.now())
+  return keys.join(',')
  }
  function resume(paths,read,saved){
-  const rows=paths.map(f=>({f,at:Number(read('played:'+f.id+':'+(read('last:'+f.id)||0)))||0}))
-  return rows.concat(catalog(saved)).sort((a,b)=>b.at-a.at)
+  const rows=paths.map(f=>{
+   const n=Number(read('last:'+f.id))||0
+   let at=Math.max(Number(read('activity:'+f.id))||0,Number(read('played:'+f.id+':'+n))||0)
+   for(let i=1;i<=(f.episodes||0);i++)at=Math.max(at,Number(read('played:'+f.id+':'+i))||0)
+   return {f,at}
+  })
+  return rows.concat(catalog(saved)).filter(r=>{
+   r.hide='hide:'+(r.f?'path-'+r.f.id:'catalog-'+r.id)
+   const hidden=Number(read(r.hide))
+   return !hidden||r.at>hidden
+  }).sort((a,b)=>(b.rank||b.at)-(a.rank||a.at))
  }
+
  function missing(saved){return catalog(saved).slice(0,6).filter(r=>!cards.has(r.id)).map(r=>r.id)}
  function picks(releases){
   const clean=s=>s.toLowerCase().replace(/\s+[·—–-]\s*(?:season\s*\d+|e\d+).*/,'').replace(/[^\p{L}\p{N}]/gu,'')
@@ -218,6 +362,7 @@ const discovery=(()=>{
   }catch{return false}
  }
  function bookmarks(saved,filter='all',query=''){
+  const progress=watchProgress.summaries(watchProgress.parse(saved))
   const out=[],term=query.trim().toLowerCase()
   for(const [id,value] of Object.entries(saved).reverse()){
    if(!valid(id)||!value)continue
@@ -230,8 +375,9 @@ const discovery=(()=>{
     const title=item?.title||b.title
     if(term&&![title,b.title,item?.original].some(s=>s?.toLowerCase().includes(term))&&!id.slice(1).startsWith(term))continue
     const poster=item?.poster||(typeof b.poster==='string'&&/^\/[\w-]+\.(jpg|png|webp)$/.test(b.poster)?b.poster:'')
-    out.push({id,title,original:item?.original||b.title,kind,poster,watched:b.state===2,
-     sub:({tv:'TV Show',movie:'Movie',anime:'Anime'})[kind]+(b.state===2?' · Watched':'')})
+    const r=progress.get(id),watched=b.state===2&&(!b.watchedAt||b.watchedAt>=(r?.at||0))
+    out.push({id,title,original:item?.original||b.title,kind,poster,watched,pct:watched?100:r?.pct,
+     sub:({tv:'TV Show',movie:'Movie',anime:'Anime'})[kind]+(watched?' · Watched':r?.count&&Number.isSafeInteger(r.last.total)&&r.last.total?' · '+r.count+'/'+r.last.total:'')})
    }catch{}
   }
   return out
@@ -243,5 +389,5 @@ const discovery=(()=>{
   for(const id of ids)libraryRequests.set(id,now)
   return ids
  }
- return {update,resume,catalog,missing,picks,indexAnime,bookmarks,needed}
+ return {update,resume,scanKeys,catalog,missing,picks,indexAnime,bookmarks,needed}
 })()

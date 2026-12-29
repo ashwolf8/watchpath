@@ -294,3 +294,11 @@ dialog.wp-notice-menu::backdrop{background:transparent}
 }
 @media(max-width:510px){#wp-saved-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:360px){.wp-library-tabs button,.wp-filters button{font-size:12px;padding-inline:5px}}
+
+.wp-resume{position:relative;min-width:0}
+.wp-resume>button:first-child{width:100%;height:100%;padding-right:46px;gap:12px}
+.wp-resume>button:first-child>svg{display:none}
+.wp-resume .wp-dismiss{position:absolute;top:5px;right:3px;display:grid;place-items:center;padding:0;width:44px;height:44px;background:transparent;color:var(--mut);font-size:22px;border:none;border-radius:50%}
+.wp-resume .wp-dismiss:hover,.wp-resume .wp-dismiss:focus-visible{background:#ffffff14;color:white}
+.wp-through{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:12px 0}
+.wp-through input{width:82px;padding:8px;border-radius:9px;border:1px solid #414852;background:var(--panel);color:inherit}

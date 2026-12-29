@@ -183,3 +183,12 @@ nav{flex-wrap:wrap}
  #origins:not([hidden]):has([aria-pressed=true]:not(:first-child))+.bar #status{flex:0 0 100%}
  .bar select{min-width:0;padding:8px 6px}
 }
+
+.episode-progress{display:flex;align-items:center;gap:14px;color:var(--mut);font-size:13px;margin:4px 0 14px}
+.episode-progress progress,.poster-progress{accent-color:#c1fa65;height:5px;border:none;background:#373f4d;overflow:hidden;border-radius:5px;flex:1;min-width:0}
+.episode-progress progress::-webkit-progress-bar,.poster-progress::-webkit-progress-bar{background:#373f4d}
+.episode-progress progress::-webkit-progress-value,.poster-progress::-webkit-progress-value{background:#c1fa65}
+.poster-progress{position:absolute;bottom:0;left:0;width:100%;z-index:2}
+.episode-actions{display:flex;flex-wrap:wrap;gap:8px;order:5;width:100%;padding-top:10px;border-top:1px solid var(--edge)}
+.episode-actions button{font-size:13px;min-height:40px;padding:8px 12px}
+.episode-progress[hidden],.episode-actions [hidden]{display:none}

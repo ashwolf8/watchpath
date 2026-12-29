@@ -378,6 +378,7 @@ const nodes={},$=id=>nodes[id]??=(id==='wp-title-grid'?null:{})
 const document={addEventListener(){},querySelector:s=>s==='nav'?$('nav'):null}
 function draw(){showHub()}
 function scrollTo(){}
+function episodes(x){return historyData.episodes[x.id]||[]}
 function addEventListener(){}
 function posterURL(){return ''}
 function icon(){return ''}
@@ -533,3 +534,51 @@ console.log('Verified direct saved grid, category filters, legacy anime, search,
 }
 
 await import('./episode-test.mjs')
+
+// Replay the catalog bridge into a separate iPhone state and back again.
+{
+ const ctx=vm.createContext({catalog}),app=code=>run(code,ctx)
+ app(lib+'\n'+read('ios/Resources/Plan.js')+'\nsetup(catalog,"","progress")')
+ const saved={},player=makePlayer(({id,value})=>{
+  ctx.id=id;ctx.value=value
+  assert(app('catalogWrite(id,value)'))
+  saved[id]=value
+ })
+ const show='t9855',rows=Array.from({length:1225},(_,i)=>({s:1,n:i+1,number:i+1,date:'2022-01-01'}))
+ player.setup({saved})
+ assert(player.manual(show,'Series',rows.slice(0,-1),true,1225,rows.at(-1)))
+ assert.equal(Object.keys(saved).length,1)
+ assert.equal(player.summary(show).count,1224)
+ assert.equal(app("discovery.catalog(catalogSaves())[0].sub"),'S1 E1225')
+ assert.equal(JSON.parse(app("catalogState('pick:t9855')")).selected.target.n,1225)
+ assert(app("render()[0].some(r=>r[1].includes('Up next · S1 E1225'))"))
+ app("act(render()[0].find(r=>r[7]==='removeResume')[8])")
+ assert(!app("render()[0].some(r=>r[1]==='Continue Watching')"))
+ assert.equal(app("Object.keys(catalogSaves()).length"),1)
+ const restored=makePlayer(()=>{})
+ restored.setup(JSON.parse(app("catalogState('tv')")))
+ assert(restored.watched(show,1,1224))
+ assert(!restored.watched(show,1,1225))
+ assert(player.manual(show,'Series',[rows[99]],false,1225,null))
+ assert.equal(player.summary(show).count,1223)
+ assert.equal(player.last(show).n,100)
+ assert(player.manual(show,'Series',[rows[99]],false,1225,rows.at(-1)))
+ assert.equal(player.summary(show).count,1224)
+ assert(player.manual(show,'Series',[rows.at(-1)],false,1225,null))
+ assert.equal(app("discovery.catalog(catalogSaves()).length"),0)
+ assert.equal(app("discoverMissing()"),'scan:t9855')
+ const results=rows=>app('discoverUpdate('+JSON.stringify(JSON.stringify({results:rows}))+',false)')
+ results([{key:show,last:[2,1226,'2999-01-01'],seasons:[[1,1225],[2,1]]}])
+ assert.equal(app("discovery.catalog(catalogSaves()).length"),0)
+ results([{key:show,last:[2,1226,'2024-01-01'],seasons:[[1,1225],[2,1]]},
+  {key:show+':1',rows:[[1225,'2022-01-01']]},{key:show+':2',rows:[[1226,'2024-01-01']]}])
+ assert.equal(app("discovery.catalog(catalogSaves())[0].sub"),'S2 E1226')
+ assert.equal(app("discovery.catalog({t9855:JSON.stringify({title:'Series',state:2,watchedAt:Date.parse('2023-01-01')})})[0].sub"),'S2 E1226')
+ assert(app("render()[0].some(r=>r[1].includes('Up next · S2 E1226'))"))
+ assert.equal(player.manual(show,'Series',[{...rows[0],date:'2999-01-01'}],true,1225,null),false)
+ assert(app("throughEpisode('lib-0409591-season-1','20')"))
+ assert.equal(app("firstVideo(F['lib-0409591-season-1'])"),20)
+ assert(!app("throughEpisode('lib-0409591-season-1','20000')"))
+ assert(app("render()[0].some(r=>r[1].includes('Up next · E21'))"))
+ console.log('Verified compressed progress, overrides, removal, release returns, path progress and catalog handoff.')
+}

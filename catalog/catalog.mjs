@@ -2,7 +2,7 @@ import {lookupRepair,withRepairs,mergeRows} from './repairs.mjs?v=3270'
 import {seriesId,seriesRow,seriesRows,seriesTitle,titleMatches,confirmAired} from './series.mjs?v=3260'
 import {regions,regionalPage} from './origins.mjs?v=3260'
 import {scheduleView} from './schedule.mjs?v=3250'
-import {makePlayer,playableDate,playableEpisode,episodeQueue,episodePlan} from './playback.mjs?v=3260'
+import {makePlayer,playableDate,playableEpisode,episodeQueue,episodePlan} from './playback.mjs?v=3290'
 import {metadata,clearScheduleCache,cardData,hydrate,rating,runtime,picture} from './metadata.mjs?v=380'
 import {normal,words,bucket,rank} from './search.mjs'
 const $=s=>document.querySelector(s),dlg=$('#detail'),q=$('#q')
@@ -89,7 +89,15 @@ function showSchedule(seq){
   select:showPremiere,refresh:()=>{if(active()){clearScheduleCache();display()}},
   range:calendarRange,setRange:n=>calendarRange=n})
 }
-const playback=makePlayer(send)
+let refreshTitleButtons
+const playback=makePlayer(data=>{
+ send(data)
+ const id=data.id.split('-')[0]
+ if(store[id]?.state===2&&!JSON.parse(data.value).done){
+  change(id,{...store[id],state:1,watchedAt:undefined})
+  if(focused===id)refreshTitleButtons?.()
+ }
+})
 let directory=null,pathView=false,lastTitles=null
 function setupDirectory(data){
  if(!app||!Array.isArray(data?.groups)||!Array.isArray(data?.titles))return
@@ -153,7 +161,7 @@ function setup({saved,kind,player,autoplay,animeLabels,animeFeed,paths,browse,se
  setupDirectory(pathsData)
  if(inline){
   mode=params.get('browse')
-  load(saved)
+  playback.setup({saved});load(saved)
   q.value=browse?.query||''
   region=Object.hasOwn(regions,browse?.region)?browse.region:''
   regionYear=region&&/^\d{4}$/.test(browse?.regionYear)?browse.regionYear:''
@@ -187,10 +195,11 @@ window.addEventListener('message',e=>{
  if(e.data?.action==='start')setup(e.data)
  if(inline&&e.data?.action==='saved'){
   for(const id of Object.keys(store))delete store[id]
-  load(e.data.saved)
+  playback.setup({saved:e.data.saved});load(e.data.saved)
   for(const card of document.querySelectorAll('#list .row')){
    const art=card.querySelector('.art'),entry=store[card.dataset.titleId]
    art.querySelector('.saved')?.remove()
+   posterProgress(art,card.dataset.titleId)
    if(entry)art.append(el('span',entry.state===2?'✓':'★','saved'))
   }
  }
@@ -227,6 +236,14 @@ function mediaImage(url,cls){
  img.onerror=()=>img.remove();img.src=url
  return img
 }
+function posterProgress(art,id){
+ art.querySelector('.poster-progress')?.remove()
+ const pct=playback.summary(id)?.pct
+ if(!pct)return
+ const meter=el('progress',null,'poster-progress')
+ meter.max=100;meter.value=pct;meter.setAttribute('aria-label',pct+'% watched')
+ art.append(meter)
+}
 function drawCard(b,row,item){
  const [id]=row,a=anime[id],entry=store[id]
  const art=el('span',null,'art '+type(id))
@@ -239,6 +256,7 @@ function drawCard(b,row,item){
  if(!inline&&note.length===1)note.push('#'+id.slice(1))
  if(rating(item))art.append(el('span',rating(item),'score'))
  if(entry)art.append(el('span',entry.state===2?'✓':'★','saved'))
+ posterProgress(art,id)
  b.replaceChildren(art,localText('b',displayName),el('span',note.join(' · '),'meta'))
  b.title=item?.overview||displayName
 }
@@ -349,7 +367,10 @@ function guideTMDB(id,item,event){
  const tools=el('div',null,'episode-tools'),key=tagKey()
  if(plan.specials&&plan.total)tools.append(toggle)
  tools.append(key)
- box.append(error,nav,tools,grid,panel)
+ const status=el('div',null,'episode-progress'),bar=el('progress'),counter=el('span')
+ bar.setAttribute('aria-label','Episodes watched')
+ status.append(counter,bar)
+ box.append(status,error,nav,tools,grid,panel)
  jump.onsubmit=e=>{
   e.preventDefault()
   const raw=input.value.trim().replace(/[٠-٩]/g,d=>String(d.charCodeAt(0)-1632))
@@ -389,7 +410,68 @@ function guideTMDB(id,item,event){
   const rows=await rowsFor(part.s)
   return rows[0]?.number===row.number+1?rows:[]
  }
+ async function nextUnseen(row){
+  for(const p of plan.parts){
+   if(p.before+p.count<=row.number)continue
+   const list=await rowsFor(p.s)
+   for(const v of list){
+    if(v.number<=row.number||playback.watched(id,v.s,v.n))continue
+    return playableEpisode(v)?v:null
+   }
+  }
+  return null
+ }
+ function episodeActions(row){
+  const token=request,seen=playback.watched(id,row.s,row.n)
+  const controls=el('div',null,'episode-actions')
+  let confirming=false
+  async function mark(bulk){
+   if(bulk&&!confirming){
+    confirming=true;through.textContent='Confirm through '+row.number
+    cancel.hidden=false;return
+   }
+   controls.querySelectorAll('button').forEach(b=>b.disabled=true)
+   const active=()=>token===request&&box.isConnected&&dlg.open
+   try{
+    let list=[row]
+    if(bulk){
+     through.textContent='Checking episodes…'
+     list=[]
+     for(const part of plan.parts){
+      if(part.before>=row.number)break
+      const rows=await rowsFor(part.s)
+      if(!active())return
+      list.push(...rows.filter(v=>v.number<=row.number&&playableEpisode(v)))
+     }
+     if(list.at(-1)?.n!==row.n||list.at(-1)?.s!==row.s)throw Error()
+    }
+    const next=bulk||!seen?await nextUnseen(row).catch(()=>null):null
+    if(!active())return
+    if(!playback.manual(id,title,list,bulk,plan.total,next))throw Error()
+    select(row.number)
+   }catch{
+    if(active()){
+     error.textContent='Could not verify this selection. Try again or mark a smaller group.'
+     controls.querySelectorAll('button').forEach(b=>b.disabled=false)
+     reset()
+    }
+   }
+  }
+  function reset(){
+   confirming=false;through.textContent='Mark watched through '+row.number;cancel.hidden=true
+  }
+  const through=btn('',()=>mark(true)),cancel=btn('Cancel',reset)
+  reset()
+  controls.append(btn(seen?'Mark episode unwatched':'Mark episode watched',()=>mark(false)))
+  if(row.number>1)controls.append(through,cancel)
+  panel.append(controls)
+ }
+
  function paint(){
+  const count=Math.min(plan.total,playback.summary(id)?.count||0)
+  status.hidden=special
+  bar.max=plan.total||1;bar.value=count
+  counter.textContent=count+' of '+plan.total+' watched'
   start=Math.floor((number-1)/size)*size+1
   const end=Math.min(start+size-1,total())
   label.textContent=special?'Specials':'Episodes'
@@ -441,11 +523,15 @@ function guideTMDB(id,item,event){
   const upcoming=date>new Date().toISOString().slice(0,10)
   text.append(el('div',[upcoming?'Upcoming':'',date||(row.confirmed?'Aired · Exact date unavailable':'Air date pending'),runtime(minutes)].filter(Boolean).join(' · '),'hint'))
   panel.append(text)
+  if(s>0&&playableEpisode(row))episodeActions(row)
   if(playback.enabled()&&s>0&&playableEpisode(row)){
    const name=playback.label(id,s,n)
    const play=btn('▶ '+name,()=>playback.start(id,title,s,rows,index,current=>{
-    if(box.isConnected&&dlg.open)select(current?.number||number)
-   },following),'play-ep primary')
+    if(box.isConnected&&dlg.open){
+     const target=playback.last(id)
+     select(target?.number||current?.number||number)
+    }
+   },following,plan.total),'play-ep primary')
    play.setAttribute('aria-label',name+' episode '+number)
    panel.append(play)
    action.textContent='▶ '+name.split(' ')[0]+' episode '+number
@@ -472,6 +558,13 @@ function guideTMDB(id,item,event){
    const index=rows.findIndex(r=>source?r.n===source.n:r.number===target)
    if(source&&index>=0&&rows[index].number<=total())number=rows[index].number
    paint();displayRow(rows,index)
+   if(!special&&playback.summary(id)?.count){
+    // Load watched tiles on either side of a season boundary on this page.
+    for(const p of plan.parts){
+     if(p.before>=start+size-1||p.before+p.count<start||loaded.has(p.s)||!playback.hasMarks(id,p.s))continue
+     rowsFor(p.s).then(()=>{if(token===request&&box.isConnected)paint()}).catch(()=>{})
+    }
+   }
    if(source===event&&event){
     if(index<0)panel.replaceChildren(el('span','This episode is not listed yet.','hint'))
     panel.scrollIntoView?.({block:'center'})
@@ -483,7 +576,8 @@ function guideTMDB(id,item,event){
    }
   }
  }
- const source=event||playback.last(id)
+ const latest=playback.summary(id)?.last
+ const source=event||(selection?.row[0]===id&&selection.target)||playback.last(id)||(latest?.done?latest:null)
  const part=source?.s===0?plan.specials:plan.parts.find(p=>p.s===source?.s)
  if(part)special=part.s===0
  const initial=part?part.before+1:1
@@ -604,12 +698,12 @@ function open(row,event){
  focused=id;guideSeq++;article.replaceChildren()
  const box=el('div'),extra=el('div'),buttons=el('div',null,'buttons')
  const status=el('div','Loading TMDB details…','hint')
- const renderButtons=()=>{
+ const renderButtons=refreshTitleButtons=()=>{
   const play=buttons.querySelector('.play')
   const entry=store[id]
   const changeTo=state=>{
    const card=cardData(id,lang)
-   change(id,state?{title:seriesTitle(id,title,lang).slice(0,500),state,anime:!!anime[id]||entry?.anime===true||(selection?.row[0]===id&&selection.anime===true),poster:card?.poster||entry?.poster||''}:null)
+   change(id,state?{title:seriesTitle(id,title,lang).slice(0,500),state,watchedAt:state===2?Date.now():undefined,anime:!!anime[id]||entry?.anime===true||(selection?.row[0]===id&&selection.anime===true),poster:card?.poster||entry?.poster||''}:null)
    renderButtons()
   }
   buttons.replaceChildren(btn(entry?'Remove from saved':'+ Save',()=>changeTo(entry?0:1),'primary'),btn(entry?.state===2?'✓ Watched':'Mark watched',()=>changeTo(entry?.state===2?1:2)))

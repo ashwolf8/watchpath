@@ -39,6 +39,7 @@ function importFeed(text){
 importFeed(rawStore.getItem(feedCache))
 updateSizes()
 function startReleases(){
+ setInterval(checkContinue,15*60*1000)
  const tagCache='wp.animeLabels.v1'
  try{episodeTypes.install(rawStore.getItem(tagCache))}catch{}
  async function labels(){
@@ -78,7 +79,7 @@ const destinations={home:'Discover',movies:'Movies',shows:'TV Shows',anime:'Anim
 let collectionBack='home',collectionOrder=deviceStore.getItem('wp:collectionOrder')==='release'?'release':'timeline'
 let browseTerm='',browseCategory='All',browseLimit=15,backPosition=0,pathFilter='all'
 // Category tabs show individual titles until the visitor chooses a watch path.
-const catalogURL='/catalog/?v=3270'
+const catalogURL='/catalog/?v=3290'
 const titleKinds={movies:'movie',shows:'tv',anime:'anime'}
 let showPaths=false,titleState={}
 function switchBrowse(paths){
@@ -111,7 +112,7 @@ function titlePaths(row,display,alias){
 }
 function browseSaved(){
  const saved=JSON.parse(deviceStore.getItem('wp:catalog')||'{}')
- return Object.fromEntries(Object.entries(saved).filter(([id])=>/^[mt]\d+$/.test(id)))
+ return saved
 }
 function updateBrowseSaved(){
  const frame=$('wp-title-grid')
@@ -173,7 +174,7 @@ function followGroup(key,n){
 function resumeFromHome(id){
  why(id)
  const b=$('wp-media')?.querySelector('button')
- if(b?.textContent.includes('Resume'))b.click()
+ if(b&&(/Resume/.test(b.textContent)||totals[id]&&/Watch E|Watch S/.test(b.textContent)))b.click()
 }
 function wpIcon(key){
  const paths={
@@ -218,7 +219,7 @@ async function fetchDiscover(key,feed=false){
  homeRequests.set(key,Date.now())
  try{
   const data=feed?await fetch('/catalog/trending.json',{cache:'no-cache',signal:AbortSignal.timeout(15000)}).then(r=>r.json()):
-   await import('./catalog/metadata.mjs?v=380').then(m=>m.metadata('cards',{ids:key},'en'))
+   await import('./catalog/metadata.mjs?v=380').then(m=>key.startsWith('scan:')?m.metadata('scan',{keys:key.slice(5)},'en'):m.metadata('cards',{ids:key},'en'))
   if(!discovery.update(JSON.stringify(data),feed))throw Error()
   if(section==='home'||(section==='saved'&&libraryTab==='resume'))showHub()
  }catch{
@@ -230,14 +231,14 @@ function discoverPick(id){
  const item=homeCards.get(id)
  if(!item)return
  const row=[id,item.original||item.title]
- openCatalog(id[0]==='t'?'tv':'movie',{row,anime:item.kind==='anime',candidates:titlePaths(row,item.title)})
+ openCatalog(id[0]==='t'?'tv':'movie',{row,target:item.target||discovery.catalog(discoverData()).find(r=>r.id===id)?.target,anime:item.kind==='anime',candidates:titlePaths(row,item.title)})
 }
 function paintTrending(){
  const box=$('wp-trends')
  if(!box)return
  const picks=discovery.picks(newestReleases(items))
  box.innerHTML=picks.length?wpHeading('Trending')+wpRail(picks.map((v,i)=>{
-  homeCards.set(v.id,v)
+  if(!homeCards.get(v.id)?.target)homeCards.set(v.id,v)
   return wpTile(wpArt(v),v.title,(v.id[0]==='t'?'TV Show':'Movie')+' · '+v.date.slice(0,4),"discoverPick('"+v.id+"')",i+1)
  })):''
 }
@@ -245,19 +246,36 @@ function wpTile(image,title,sub,action,rank){
  return '<button class="wp-open" onclick="'+action+'"><span class="wp-cover">'+image+(rank?'<span class="wp-rank">'+rank+'</span>':'')+'</span><b dir="auto">'+wpSafe(title)+'</b><small>'+wpSafe(sub)+'</small></button>'
 }
 const wpRail=cards=>'<div class="wp-rail">'+cards.join('')+'</div>'
+function requestProgressScan(saved){
+ const keys=discovery.scanKeys(saved)
+ if(keys)fetchDiscover('scan:'+keys)
+}
+function checkContinue(){
+ if(!document.hidden&&(section==='home'||section==='saved'&&libraryTab==='resume'))requestProgressScan(discoverData())
+}
+document.addEventListener('visibilitychange',checkContinue)
 function continueRows(recent){
  const saved=discoverData()
  fetchDiscover(discovery.missing(saved).join(','))
+ requestProgressScan(saved)
  return discovery.resume(recent,k=>deviceStore.getItem('wp:'+k),saved)
+}
+function removeContinue(key,at){
+ saveActivity(key,Math.max(at,Date.now()))
+ showHub()
 }
 function continueCards(rows){
  return '<div class="wp-recent">'+rows.map(r=>{
-  if(r.f)return wpRecentCard(r.f)
-  homeCards.set(r.id,r)
-  return '<button onclick="discoverPick(\''+r.id+'\')"><span class="wp-thumb">'+wpArt(r)+(r.pct?wpTrack(r.pct,100):'')+'</span><span><b dir="auto">'+wpSafe(r.title)+'</b><small>Resume · '+r.sub+'</small></span>'+icon('next')+'</button>'
+  if(!r.f)homeCards.set(r.id,r)
+  const action=r.f?wpRecentCard(r.f):
+   '<button onclick="discoverPick(\''+r.id+'\')"><span class="wp-thumb">'+wpArt(r)+(r.pct?wpTrack(r.pct,100):'')+'</span><span><b dir="auto">'+wpSafe(r.title)+'</b><small>'+(r.upNext?'Up next':'Resume')+' · '+wpSafe(r.sub)+'</small></span>'+icon('next')+'</button>'
+  const name=wpSafe(r.f?wpTitle(r.f):r.title).replaceAll('"','&quot;')
+  return '<div class="wp-resume">'+action+'<button class="wp-dismiss" title="Remove from Continue Watching and keep progress" aria-label="Remove '+name+' from Continue Watching" onclick="removeContinue(\''+r.hide+'\','+r.at+')">×</button></div>'
  }).join('')+'</div>'
 }
+
 function discoverHome(recent,groups){
+ homeCards.clear()
  const entries=continueRows(recent)
  let html=entries.length?wpHeading('Continue Watching',entries.length>3?'resume':null,'See all')+continueCards(entries.slice(0,3)):''
  html+='<section id="wp-trends"></section>'
@@ -288,7 +306,7 @@ function wpPath(g){
  }).join('')}</ol></div>`
 }
 function wpRecentCard(f){
- return `<button onclick="resumeFromHome('${f.id}')"><span class="wp-thumb">${wpPoster(f.id)}${posterMeter(f)}</span><span><b>${wpTitle(f)}</b><small>${viewing(f)?.text||'Resume'}</small></span>${icon('next')}</button>`
+ return `<button onclick="resumeFromHome('${f.id}')"><span class="wp-thumb">${wpPoster(f.id)}${posterMeter(f)}</span><span><b>${wpTitle(f)}</b><small>${viewing(f)?.text||(totals[f.id]?'Up next · '+epName(f,nextEp(f)):'Resume')}</small></span>${icon('next')}</button>`
 }
 function wpHeading(name,to,label){
  return `<div class="wp-heading"><h2>${name}</h2>${to?`<button class="plain" onclick="hub('${to}')">${label} ${wpIcon('arrow')}</button>`:''}</div>`
@@ -345,7 +363,7 @@ function paintSaved(){
   const b=document.createElement('button')
   b.className='wp-open';b.dataset.savedId=r.id
   b.onclick=()=>discoverPick(r.id)
-  b.innerHTML='<span class="wp-cover">'+wpArt(r)+'</span><b dir="auto">'+wpSafe(r.title)+'</b><small>'+wpSafe(r.sub)+'</small>'
+  b.innerHTML='<span class="wp-cover">'+wpArt(r)+(r.pct?wpTrack(r.pct,100):'')+'</span><b dir="auto">'+wpSafe(r.title)+'</b><small>'+wpSafe(r.sub)+'</small>'
   box.append(b)
   if(r.id===focused)b.focus({preventScroll:true})
  }
@@ -381,7 +399,7 @@ function showHub(){
   nav.insertAdjacentHTML('afterbegin','<button onclick="hub(\'home\')">'+wpIcon('home')+'Discover</button>')
   return
  }
- const {groups,mine,soon,finished,recent}=libraryModel(items,k=>deviceStore.getItem('wp:'+k),x=>watched.has(x.id),x=>totals[x.id])
+ const {groups,mine,soon,finished,recent}=libraryModel(items,k=>deviceStore.getItem('wp:'+k),x=>watched.has(x.id),x=>totals[x.id],x=>episodes(x).length)
  const group=groups.find(g=>g.key===section)
  const current=group?collectionBack:section
  nav.innerHTML=['home','movies','shows','anime','saved'].map(k=>{

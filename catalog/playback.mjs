@@ -1,3 +1,4 @@
+import '../ios/Resources/Releases.js?v=3290'
 function nextCountdown(){
  let timer=null
  function stop(){
@@ -63,7 +64,6 @@ function formatClock(n){
 }
 // Full catalog sessions keep an independent checkpoint per TMDB season and episode.
 const playerOrigin='https://bingeapi.st'
-const markPattern=/^([mt][1-9]\d{0,9})-(\d{1,4})-(\d{1,5})$/
 export function streamPath(id,s=0,n=0){
  if(typeof id!=='string'||!/^[mt][1-9]\d{0,9}$/.test(id))return ''
  if(id[0]==='m')return s===0&&n===0?'movie/'+id.slice(1):''
@@ -103,35 +103,68 @@ export function episodeQueue(episodes,season,seasons,tagged){
  })
 }
 export function makePlayer(send){
- const marks=new Map()
+ let marks=new Map(),progress=new Map()
  let enabled=false,auto=false,cleanup=()=>{}
- const key=(id,s,n)=>id+'-'+s+'-'+n
+ const {key,get,summaries,parse}=globalThis.watchProgress
+ const watched=(id,s,n)=>!!get(marks,id,s,n)?.done
  const label=(id,s,n)=>{
-  const pos=marks.get(key(id,s,n))
-  return pos?.seconds?'Resume '+formatClock(pos.seconds):pos?.done?'Replay':'Play'
+  const pos=get(marks,id,s,n)
+  return pos?.done?'Replay':pos?.seconds?'Resume '+formatClock(pos.seconds):'Play'
  }
  function setup({player,autoplay,saved}){
   enabled=player===true;auto=autoplay===true
-  for(const [k,value] of Object.entries(saved||{})){
-   if(!markPattern.test(k))continue
-   try{
-    const r=JSON.parse(value)
-    if(Number.isSafeInteger(r.seconds)&&r.seconds>=0&&r.seconds<86400&&Number.isSafeInteger(r.at)&&r.at>0&&typeof r.done==='boolean')marks.set(k,r)
-   }catch{}
-  }
+  marks=parse(saved);progress=summaries(marks)
  }
- function last(id){
-  let mark
-  for(const [k,value] of marks){
-   const m=markPattern.exec(k)
-   if(m?.[1]===id&&value.seconds>0&&(!mark||value.at>mark.at))mark={...value,s:+m[2],n:+m[3]}
-  }
-  return mark
+ const hasMarks=(id,s)=>{
+  for(const k of marks.keys())if(k.startsWith(id+'-'+s+'-'))return true
+  return false
  }
+ const summary=id=>progress.get(id)
+ const last=id=>summary(id)?.target
+ const hint=row=>row?{s:row.s,n:row.n,number:row.number}:null
+ function publish(k){
+  const value=JSON.stringify(marks.get(k))
+  send({action:'save',id:k,value})
+ }
+ // One sync record per season, independent of how many episodes were marked.
+ function manual(id,title,rows,bulk,total,next){
+  const row=rows.at(-1)
+  if(!row||!rows.every(v=>v.s>0&&v.n>0&&playableEpisode(v)))return false
+  const done=bulk||!watched(id,row.s,row.n)
+  const edits=new Map(),base={title:String(title).slice(0,80),seconds:0,manual:true,done,total,next:done?hint(next):null}
+  let at=Math.max(Date.now(),(summary(id)?.at||0)+1)
+  if(!bulk)edits.set(key(id,row.s,row.n),{...base,at,number:row.number})
+  else{
+   const groups=new Map()
+   for(const v of rows){
+    if(!groups.has(v.s))groups.set(v.s,[])
+    groups.get(v.s).push(v)
+   }
+   for(const [s,list] of groups){
+    const k=key(id,s,0),ranges=[],end=list.at(-1)
+    // Keep later marked episodes and respect individual unwatch overrides.
+    const ids=new Set(list.map(v=>v.n))
+    for(const [a,b] of marks.get(k)?.ranges||[]){
+     for(let n=a;n<=b;n++)if(watched(id,s,n))ids.add(n)
+    }
+    for(const n of [...ids].sort((a,b)=>a-b)){
+     const tail=ranges.at(-1)
+     if(tail&&tail[1]+1===n)tail[1]=n
+     else ranges.push([n,n])
+    }
+    edits.set(k,{...base,at:at++,ranges,end:end.n,number:end.number})
+   }
+  }
+  if([...edits.values()].some(v=>JSON.stringify(v).length>1200))return false
+  for(const [k,v] of edits){marks.set(k,v);publish(k)}
+  progress=summaries(marks)
+  return true
+ }
+
  function button(text,fn){
   const b=document.createElement('button');b.textContent=text;b.onclick=fn;return b
  }
- function start(id,title,s,items,index,after,following){
+ function start(id,title,s,items,index,after,following,total=0){
   if(!enabled||!items[index])return
   const queue=items.filter(v=>streamPath(id,s,v.n)&&playableEpisode(v))
   if(!queue.includes(items[index]))return
@@ -148,45 +181,58 @@ export function makePlayer(send){
   function show(i){
    cleanup()
    current=queue[i]
-   const v=queue[i],season=v.s??s,k=key(id,season,v.n),prior=marks.get(k)
+   const v=queue[i],season=v.s??s,k=key(id,season,v.n),prior=get(marks,id,season,v.n)
    name.textContent=title+(season?' · Episode '+(v.number??v.n)+(v.tag?' · '+v.tag:''):'')
    const iframe=document.createElement('iframe'),status=document.createElement('span')
    const countdown=nextCountdown(),cancel=button('Cancel',()=>{}),retry=button('Retry',()=>show(i))
-   let next=queue[i+1]
+   let nextIndex=i+1,next,finished=false
+   const findNext=()=>{
+    while(queue[nextIndex]&&watched(id,queue[nextIndex].s??s,queue[nextIndex].n))nextIndex++
+    next=queue[nextIndex]
+   }
+   findNext()
    status.setAttribute('role','status')
    retry.hidden=cancel.hidden=true
    status.textContent='Connecting to BingeAPI…'
    foot.replaceChildren(status,retry,cancel)
    function showNext(){
-    foot.append(button('Next · E'+(next.number??next.n)+(next.tag?' · '+next.tag:''),()=>show(i+1)))
+    foot.append(button('Next · E'+(next.number??next.n)+(next.tag?' · '+next.tag:''),()=>show(nextIndex)))
    }
    if(next)showNext()
-   else if(following)following(v).then(more=>{
-    if(!d.open||!iframe.isConnected||queue[i+1]||!more?.length)return
+   else if(following)loadNext().catch(()=>{})
+   async function loadNext(){
+    const more=await following(queue.at(-1))
+    if(!d.open||!iframe.isConnected||!more?.length)return
     const available=more.filter(r=>streamPath(id,r.s,r.n)&&playableEpisode(r))
     if(available[0]!==more[0])return
     queue.push(...available)
-    next=queue[i+1];showNext()
-   }).catch(()=>{})
+    findNext()
+    if(!next)return loadNext()
+    showNext()
+    if(finished){marks.get(k).next=hint(next);dirty=true;flush()}
+   }
    let stamp=0,dirty=false
    function flush(){
     if(!dirty)return
-    send({action:'save',id:k,value:JSON.stringify(marks.get(k))})
+    progress=summaries(marks);publish(k)
     stamp=Date.now();dirty=false
    }
    function save(sec,force,duration){
     if(sec!==null){
-     marks.set(k,{title:String(title).slice(0,80),seconds:sec,done:!!marks.get(k)?.done,at:Date.now(),duration:Math.floor(duration||0)})
+     marks.set(k,{title:String(title).slice(0,80),seconds:finished?0:sec,done:finished,
+      at:Math.max(Date.now(),(summary(id)?.at||0)+1),duration:Math.floor(duration||0),
+      total,number:v.number,next:finished?hint(next):null})
      dirty=true
     }
     if(force||Date.now()-stamp>10000)flush()
    }
    function finish(){
     const p=marks.get(k)
-    if(p){p.done=true;dirty=true;flush()}
+    finished=true
+    if(p){p.done=true;p.seconds=0;p.next=hint(next);dirty=true;flush()}
     status.textContent='Watched'
    }
-   const track=trackPosition(iframe,playerOrigin,prior?.seconds||0,save,finish,msg=>status.textContent=msg)
+   const track=trackPosition(iframe,playerOrigin,prior?.done?0:prior?.seconds||0,save,finish,msg=>status.textContent=msg)
    const fail=()=>{
     countdown.stop();cancel.hidden=true
     status.textContent='Playback unavailable or delayed. Try another server or retry.'
@@ -200,7 +246,7 @@ export function makePlayer(send){
     if(event==='play'){
      clearTimeout(timer);retry.hidden=true;countdown.stop();cancel.hidden=true;status.textContent='BingeAPI'
     }
-    if(track(event,info)&&auto&&next)countdown.start(status,cancel,()=>{if(d.open)show(i+1)})
+    if(track(event,info)&&auto&&next)countdown.start(status,cancel,()=>{if(d.open)show(nextIndex)})
    }
    window.addEventListener('message',receive)
    window.addEventListener('pagehide',flush)
@@ -223,5 +269,5 @@ export function makePlayer(send){
   d.onclose=()=>{cleanup();cleanup=()=>{};d.remove();after?.(current)}
   show(queue.indexOf(items[index]))
  }
- return {setup,start,label,last,enabled:()=>enabled,watched:(id,s,n)=>!!marks.get(key(id,s,n))?.done}
+ return {setup,start,label,last,summary,manual,watched,hasMarks,enabled:()=>enabled}
 }
