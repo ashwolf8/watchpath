@@ -67,6 +67,7 @@ const destinations={home:'Discover',movies:'Movies',shows:'TV Shows',anime:'Anim
 let collectionBack='home',collectionOrder=deviceStore.getItem('wp:collectionOrder')==='release'?'release':'timeline'
 let browseTerm='',browseCategory='All',browseLimit=15,backPosition=0,pathFilter='all'
 // Category tabs show individual titles until the visitor chooses a watch path.
+const catalogURL='/catalog/?v=3211'
 const titleKinds={movies:'movie',shows:'tv',anime:'anime'}
 let showPaths=false,titleState={}
 function switchBrowse(paths){
@@ -382,7 +383,7 @@ function showHub(){
  if(categoryView&&!showPaths){
   const kind=titleKinds[section]
   if($('wp-title-grid')?.dataset.kind===kind){updateBrowseSaved();return}
-  $('library').innerHTML=browseHeader()+'<iframe id="wp-title-grid" data-kind="'+kind+'" title="Browse '+destinations[section]+'" src="/catalog/?v=3210&amp;browse='+kind+'"></iframe>'
+  $('library').innerHTML=browseHeader()+'<iframe id="wp-title-grid" data-kind="'+kind+'" title="Browse '+destinations[section]+'" src="'+catalogURL+'&amp;browse='+kind+'"></iframe>'
   return
  }
  let html=''
@@ -454,7 +455,7 @@ function openCatalog(kind,selected=null){
  }
  dialog.onclose=()=>{window.removeEventListener('message',receive);dialog.remove();updateBrowseSaved();refreshDiscover()}
  window.addEventListener('message',receive)
- frame.src='/catalog/?v=3210'+(selected?'&detail=1':'')
+ frame.src=catalogURL+(selected?'&detail=1':'')
  dialog.append(frame,close);document.body.append(dialog);dialog.showModal()
 }
 

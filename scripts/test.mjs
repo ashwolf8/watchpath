@@ -304,6 +304,11 @@ console.log('Verified Clear all across filters, scoped undo, earlier deletions a
 
 // Website categories default to titles. Watch paths remain an explicit choice.
 const hubScript=read('hub.js')
+// A cached catalog document can still request an older module after a release.
+const catalogVersion=read('catalog/index.html').match(/src="catalog\.mjs\?v=(\d+)"/)[1]
+assert(html.includes('src="hub.js?v='+catalogVersion+'"'),'Refresh the hub URL when changing the catalog version')
+assert(hubScript.includes("const catalogURL='/catalog/?v="+catalogVersion+"'"),'Refresh the catalog frame URL too')
+assert.doesNotMatch(read('catalog/catalog.mjs'),/afterframe\.my\/title\//i)
 const browserShell=hubScript.slice(hubScript.indexOf('const destinations='),hubScript.indexOf('const initialBrowse='))
 run(`
 let section='home'
@@ -318,6 +323,7 @@ function recentLabel(){return ''}
 `+html.slice(html.indexOf('function displayTitle('),html.indexOf('function matchesTitle('))+browserShell,web)
 for(const [tab,kind] of Object.entries({movies:'movie',shows:'tv',anime:'anime'})){
  const grid=run("hub('"+tab+"');$('library').innerHTML",web)
+ assert(grid.includes('/catalog/?v='+catalogVersion+'&amp;browse='+kind))
  assert(grid.includes('data-kind="'+kind+'"'))
  assert(!grid.includes('exploreResults'))
  assert(grid.includes('Watch paths'))
