@@ -1,4 +1,4 @@
-import {accountTools} from './account-tools.mjs?v=3450'
+import {accountTools} from './account-tools.mjs?v=3480'
 // Profile, review and reminder editors run in the same catalog on both devices.
 export function editors({el,btn,send,app,personal}){
  const {people,current,journal,reminders}=personal
@@ -124,16 +124,17 @@ export function editors({el,btn,send,app,personal}){
    finally{file.value=''}
   }
  }
- function preferences(){
-  const {d,body}=panel('Release reminders')
+ function preferences(exit=false){
+  const {d,body}=panel('Release reminders',exit===true)
   if(!personal.enabled){body.append(note('Update WatchPath to manage reminders.'));return}
   const lead=select([[0,'At release'],[15,'15 minutes early'],[60,'1 hour early'],[1440,'1 day early']],reminders.lead)
   const hours=Array.from({length:24},(_,h)=>[h,String(h).padStart(2,'0')+':00'])
   const from=select([[-1,'Off'],...hours],reminders.quiet?.[0]??-1),to=select(hours,reminders.quiet?.[1]??8)
   const status=note('Turn on alerts from the bell on each device. Date-only releases use 9 AM local time. Alerts during quiet hours wait until the end.')
-  body.append(field('Remind me',lead),field('Quiet hours from',from),field('Until',to),status,btn('Save reminders',()=>{
+  const watchlist=select([[0,'Off'],[7,'After 7 days'],[14,'After 14 days'],[30,'After 30 days']],reminders.watchlist??14)
+  body.append(field('Unstarted watchlist titles',watchlist),note('One reminder in the bell for each saved title you haven’t started. For upcoming titles, the countdown starts on release day.'),field('Remind me',lead),field('Quiet hours from',from),field('Until',to),status,btn('Save reminders',()=>{
    if(from.value===to.value){status.textContent='Choose different hours or turn quiet hours off.';return}
-   reminders.lead=+lead.value;reminders.quiet=+from.value<0?null:[+from.value,+to.value]
+   reminders.watchlist=+watchlist.value;reminders.lead=+lead.value;reminders.quiet=+from.value<0?null:[+from.value,+to.value]
    write('p:reminders',reminders);d.close()
   },'primary'))
  }

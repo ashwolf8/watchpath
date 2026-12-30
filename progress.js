@@ -274,6 +274,7 @@ function getPersonal(kind){
  data.pending=!!Object.keys(outbox).length
  if(kind==='profiles')data.backup=portableLibrary()
  if(kind==='history')data.history=historyRows()
+ if(kind==='moods')data.hideWatched=hideWatched()
  if(kind==='surprise')data.choices=discovery.surprises(discoverData(),webProfile())
  if(kind.startsWith('review:')){
   const f=items.find(f=>'review:'+f.id===kind)

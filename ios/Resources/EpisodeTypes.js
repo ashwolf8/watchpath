@@ -130,7 +130,7 @@ const profiles=(()=>{
    if(![0,15,60,1440].includes(v.lead)||!Array.isArray(v.muted)||v.muted.length>500||v.muted.some(x=>typeof x!=='string'||!/^(?:[mt][1-9]\d{0,8}|tt\d{5,10})$/.test(x)))return
    const quiet=v.quiet
    if(quiet&&(!Array.isArray(quiet)||quiet.length!==2||!quiet.every(n=>Number.isInteger(n)&&n>=0&&n<=23)||quiet[0]===quiet[1]))return
-   return {lead:v.lead,quiet:quiet||null,muted:[...new Set(v.muted)]}
+   return {watchlist:[0,7,14,30].includes(v.watchlist)?v.watchlist:14,lead:v.lead,quiet:quiet||null,muted:[...new Set(v.muted)]}
   }
   if(key.startsWith('p:avatar:')&&valid(key.slice(9))&&typeof v.name==='string'&&v.name.trim()&&v.name.length<=32&&avatars.includes(v.icon))return {name:v.name.trim(),icon:v.icon,color:libraryTools.colors.includes(v.color)?v.color:libraryTools.colors[0],photo:libraryTools.photo(v.photo)?v.photo:''}
   if(key.startsWith('p:journal:')&&title(key.slice(10))&&typeof v.title==='string'&&v.title.length<=500&&typeof v.note==='string'&&v.note.length<=1200&&Number.isInteger(v.rating)&&v.rating>=0&&v.rating<=10&&Number.isInteger(v.replays)&&v.replays>=0&&v.replays<=9999)
@@ -157,7 +157,7 @@ const profiles=(()=>{
  function alerts(saved,reminders){
   const cutoff=new Date(Date.now()-172800000).toISOString().slice(0,10)
   const movies=Object.keys(saved).filter(id=>/^m[1-9]\d{0,8}$/.test(id)&&parse(saved[id]).state===1&&parse(saved[id]).release>=cutoff).sort().slice(0,500)
-  return {...reminders,movies}
+  const {watchlist,...release}=reminders;return {...release,movies}
  }
  // Only library records are portable. No credentials, device IDs or push subscriptions.
  function portable(data){
@@ -223,4 +223,69 @@ const libraryTools=(()=>{
   return changes
  }
  return {colors,photo,visible,history,reset}
+})()
+
+// Only public guide text is cached. Watch state is read from the active
+// profile each time an offline copy is opened.
+const watchExtras=(()=>{
+ const parse=s=>{try{return JSON.parse(s)||{}}catch{return {}}}
+ const valid=id=>/^[mt][1-9]\d{0,8}$/.test(id)
+ function reminders(saved,settings,now=Date.now()){
+  const days=settings?.watchlist??14
+  if(![7,14,30].includes(days))return []
+  const day=86400000,today=new Date(now).toISOString().slice(0,10)
+  const progress=watchProgress.summaries(watchProgress.parse(saved)),rows=[]
+  for(const [id,text] of Object.entries(saved)){
+   if(!valid(id)||settings?.muted?.includes(id))continue
+   const b=parse(text),r=progress.get(id)
+   if(b.state!==1||!b.title||b.list&&b.list!=='planned'||r?.count||r?.partial?.length||r?.last?.done||b.release>today)continue
+   const added=b.addedAt||b.listAt
+   if(!Number.isSafeInteger(added)||added<=0)continue
+   const due=Math.max(added,Date.parse(b.release)||0)+days*day
+   if(due>now||due<=now-30*day)continue
+   rows.push({key:'watch-'+id+'-'+added,id,title:b.title,poster:b.poster,time:due,day:new Date(due).toISOString().slice(0,10),watchlist:true,name:'Still on your watchlist'})
+  }
+  return rows.sort((a,b)=>b.time-a.time)
+ }
+ function put(cache,value){
+  if(typeof value!=='string'||value.length>1000000)return
+  const {id,s,rows,overview}=parse(value)
+  if(!valid(id)||!Number.isInteger(s)||s<0||s>9999||!Array.isArray(rows)||rows.length>5000)return
+  const episodes=[]
+  for(const row of rows){
+   if(!Array.isArray(row)||!Number.isInteger(row[0])||row[0]<1||row[0]>99999)return
+   const [n,name,date,minutes,tag]=row
+   episodes.push([n,typeof name==='string'?name.slice(0,100):'',/^\d{4}-\d\d-\d\d$/.test(date)?date:'',Number.isInteger(minutes)&&minutes>0&&minutes<1440?minutes:0,['Filler','Recap'].includes(tag)?tag:''])
+  }
+  const key=id+':'+s
+  const item={id,s,episodes,overview:typeof overview==='string'?overview.slice(0,700):'',day:new Date().toISOString().slice(0,10)}
+  const next=[item,...cache.filter(v=>v.id+':'+v.s!==key)].slice(0,80)
+  let size=0
+  return next.filter(v=>(size+=JSON.stringify(v).length)<=650000)
+ }
+ function offline(id,saved,cache){
+  const b=parse(saved[id])
+  if(!valid(id)||!b.title||!b.state)return ''
+  const info=cache.filter(v=>v.id===id),marks=watchProgress.parse(saved)
+  const row=watchProgress.summaries(marks).get(id)
+  const text=[b.title,libraryStatus.labels[libraryStatus.of(b,row)]]
+  if(row?.count&&id[0]==='t')text.push(row.count+' episodes watched')
+  if(row?.seconds)text.push('Resume at '+Math.floor(row.seconds/60)+':'+String(row.seconds%60).padStart(2,'0'))
+  if(info.length)text.push('Saved on this device · '+info[0].day)
+  const overview=info.find(v=>v.overview)?.overview
+  if(overview)text.push('\n'+overview)
+  const seasons=info.filter(v=>v.s>0&&v.episodes.length).sort((a,b)=>a.s-b.s)
+  if(id[0]==='t'&&!seasons.length)text.push('\nOpen an episode guide while online to keep a copy here.')
+  if(seasons.length)text.push('\nDownloaded guides only')
+  for(const part of seasons){
+   text.push('\nSeason '+part.s)
+   for(const [n,name,date,minutes,tag] of part.episodes){
+    const mark=watchProgress.get(marks,id,part.s,n)
+    const status=mark?.done?'✓ ':mark?.seconds?'▶ ':''
+    text.push([status+'E'+n,name,tag,minutes?minutes+' min':'',date].filter(Boolean).join(' · '))
+   }
+  }
+  return text.join('\n')
+ }
+ return {put,offline,reminders}
 })()

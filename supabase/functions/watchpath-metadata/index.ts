@@ -200,7 +200,7 @@ Deno.serve(async req=>{
   }
   if(arg('op')==='season'&&valid.test(id)&&id[0]==='t'&&/^\d{1,4}$/.test(arg('season'))){
    const s=await get(addr(id)+'/season/'+arg('season'),lang)
-   return reply({episodes:s.episodes.map((e:any)=>[e.episode_number,e.name,e.air_date,e.runtime,e.overview?.slice(0,800)])},200,1200)
+   return reply({episodes:s.episodes.map((e:any)=>[e.episode_number,e.name,e.air_date,e.runtime,e.overview?.slice(0,800),e.still_path])},200,1200)
   }
   if(kind==='movie'||kind==='tv'){
    if(arg('op')==='find'&&/^tt\d{5,10}$/.test(arg('imdb'))){

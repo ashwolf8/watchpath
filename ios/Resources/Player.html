@@ -8,33 +8,11 @@ button,select{font:600 15px -apple-system,sans-serif;background:#242833;color:wh
 </style>
 <header><strong><small>WATCHPATH</small><span id="name"></span></strong><button id="retry">Reload</button></header>
 <div id="stage"></div>
-<footer><select aria-label="Episode" id="episodes"></select><button id="next">Next episode ›</button><button id="cancel" hidden>Cancel</button></footer>
+<footer><select aria-label="Episode" id="episodes"></select><button id="next">Next episode ›</button></footer>
 <div id="status" role="status"></div>
 <script>
 __CONTROLS__
 const data=__PAYLOAD__, originURL='https://bingeapi.st', el=id=>document.getElementById(id)
-function nextCountdown(controls){
- let timer=null
- function stop(){
-  if(timer!==null)clearInterval(timer)
-  timer=null
- }
- function start(label,button,advance){
-  stop()
-  let seconds=controls.seconds()
-  const cancel=()=>{stop();button.hidden=true;label.textContent='Autoplay cancelled'}
-  button.hidden=false
-  button.onclick=cancel
-  const update=()=>{label.textContent='Next episode in '+seconds+'s'}
-  update()
-  timer=setInterval(()=>{
-   if(document.hidden){cancel();return}
-   if(--seconds>0){update();return}
-   stop();button.hidden=true;advance()
-  },1000)
- }
- return {start,stop}
-}
 // Save positions independently from watched flags. Never let the initial zero
 // from a loading iframe erase the checkpoint before the seek is acknowledged.
 function trackPosition(frame,origin,start,save,finish,status){
@@ -98,7 +76,7 @@ const nextUnwatched=()=>data.list.findIndex((s,i)=>i>current&&!s.done)
 function play(i,automatic=false){
  const s=data.list[i]
  if(!s)return
- countdown.stop();el('cancel').hidden=true
+ countdown.stop()
  if(frame)flush()
  current=i
  el('episodes').selectedIndex=i
@@ -140,9 +118,11 @@ window.addEventListener('message',e=>{
  if(event==='play'){clearTimeout(timer);el('status').textContent='BingeAPI'}
 
  if(event==='error'){clearTimeout(timer);el('status').textContent='Playback issue. Try a different server or reload.'}
- if(event==='play'||event==='error'){countdown.stop();el('cancel').hidden=true}
+ if(event==='play'||event==='error'){countdown.stop()}
  if(track(event,info)&&data.auto&&data.series&&nextUnwatched()>=0)
-  countdown.start(el('status'),el('cancel'),()=>play(nextUnwatched()))
+  countdown.start(el('status'),()=>play(nextUnwatched()),el('stage'),{
+   title:data.title,label:data.list[nextUnwatched()].label,minutes:data.minutes,art:data.art
+  })
 })
 play(data.start)
 </script></html>

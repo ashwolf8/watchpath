@@ -86,6 +86,9 @@ static NSString *readFile(NSString *n,NSString *type){
 @interface WPCatalog : UIViewController <WKScriptMessageHandler,WKNavigationDelegate>
 @property(nonatomic,strong) WKWebView *web;
 @property(nonatomic,copy) NSString *initial;
+@property(nonatomic,strong) UITextView *offlineView;
+@property(nonatomic,assign) BOOL catalogReady;
+@property(nonatomic,assign) NSInteger requestNumber;
 @property(nonatomic,copy) void (^privateRequest)(NSNumber *,NSDictionary *);
 @property(nonatomic,copy) void (^openPath)(NSString *);
 @property(nonatomic,copy) void (^store)(NSString *,NSString *);
@@ -110,15 +113,37 @@ static NSString *readFile(NSString *n,NSString *type){
  [self.view addSubview:self.web];
  [self loadCatalog];
 }
+- (void)showOffline {
+ if(self.catalogReady||self.offlineView)return;
+ self.navigationItem.title=@"Offline · Tap refresh";
+ NSDictionary *state=[NSJSONSerialization JSONObjectWithData:[self.initial dataUsingEncoding:NSUTF8StringEncoding] options:0 error:nil];
+ NSString *info=state[@"offline"];
+ if(!info.length)info=@"Your saved titles and watch paths are available in My Library. Open a saved title to read its downloaded guide.";
+ UITextView *view=[[UITextView alloc] initWithFrame:self.view.bounds];
+ view.autoresizingMask=UIViewAutoresizingFlexibleWidth|UIViewAutoresizingFlexibleHeight;
+ view.textContainerInset=UIEdgeInsetsMake(24,18,24,18);
+ view.backgroundColor=rgb(0x0c0e12);view.textColor=UIColor.whiteColor;
+ view.font=[UIFont preferredFontForTextStyle:UIFontTextStyleBody];view.adjustsFontForContentSizeCategory=YES;
+ view.editable=NO;view.text=[info stringByAppendingString:@"\n\nReconnect for live listings and playback."];
+ self.offlineView=view;[self.view addSubview:view];
+}
 - (void)loadCatalog {
- [self.web loadRequest:[NSURLRequest requestWithURL:[NSURL URLWithString:@"https://getwatchpath.com/catalog/?v=3452"] cachePolicy:NSURLRequestReloadIgnoringLocalCacheData timeoutInterval:25]];
+ [self.offlineView removeFromSuperview];self.offlineView=nil;
+ self.catalogReady=NO;self.navigationItem.title=@"Loading…";
+ NSInteger serial=++self.requestNumber;
+ __weak WPCatalog *weakSelf=self;
+ dispatch_after(dispatch_time(DISPATCH_TIME_NOW,10*NSEC_PER_SEC),dispatch_get_main_queue(),^{
+  WPCatalog *vc=weakSelf;
+  if(vc&&serial==vc.requestNumber&&!vc.catalogReady&&vc.view.window)[vc showOffline];
+ });
+ [self.web loadRequest:[NSURLRequest requestWithURL:[NSURL URLWithString:@"https://getwatchpath.com/catalog/?v=3480"] cachePolicy:NSURLRequestReloadIgnoringLocalCacheData timeoutInterval:25]];
 }
 - (void)closeCatalog {
  [self.web.configuration.userContentController removeScriptMessageHandlerForName:@"catalog"];
  [self.web stopLoading];[self dismissViewControllerAnimated:YES completion:nil];
 }
 - (void)webView:(WKWebView*)w didFailProvisionalNavigation:(WKNavigation*)nav withError:(NSError*)error {
- if(error.code!=NSURLErrorCancelled)self.navigationItem.title=@"Offline · Tap refresh";
+ if(error.code!=NSURLErrorCancelled)[self showOffline];
 }
 - (void)webView:(WKWebView*)w decidePolicyForNavigationAction:(WKNavigationAction*)a decisionHandler:(void (^)(WKNavigationActionPolicy))answer {
  NSURL *u=a.request.URL;
@@ -157,6 +182,7 @@ static NSString *readFile(NSString *n,NSString *type){
  else if([msg[@"action"] isEqualToString:@"watchPath"]&&[msg[@"id"] isKindOfClass:NSString.class]&&self.openPath){
   self.openPath(msg[@"id"]);[self closeCatalog];
  }else if([msg[@"action"] isEqualToString:@"ready"]){
+  self.catalogReady=YES;[self.offlineView removeFromSuperview];self.offlineView=nil;
   self.navigationItem.title=@"WatchPath";
   [self.web callAsyncJavaScript:@"window.receiveCatalog(JSON.parse(initial))" arguments:@{@"initial":self.initial} inFrame:nil inContentWorld:WKContentWorld.pageWorld completionHandler:nil];
  }else if([msg[@"action"] isEqualToString:@"save"]&&[msg[@"id"] isKindOfClass:NSString.class]&&[msg[@"value"] isKindOfClass:NSString.class]&&self.store)self.store(msg[@"id"],msg[@"value"]);
@@ -422,13 +448,19 @@ static NSString *readFile(NSString *n,NSString *type){
  if(![path hasPrefix:@"/"]||path.length<5)return;
  UIImage *cached=[posterCache objectForKey:path];
  if(cached){image.image=cached;return;}
+ if(!UIAccessibilityIsReduceMotionEnabled()){
+  CABasicAnimation *pulse=[CABasicAnimation animationWithKeyPath:@"backgroundColor"];
+  pulse.fromValue=(__bridge id)rgb(0x171c24).CGColor;pulse.toValue=(__bridge id)rgb(0x333e50).CGColor;
+  pulse.duration=0.85;pulse.autoreverses=YES;pulse.repeatCount=11;
+  [image.layer addAnimation:pulse forKey:@"loading"];
+ }
  NSHashTable *waiting=posterRequests[path];
  if(waiting){[waiting addObject:image];return;}
  waiting=[NSHashTable weakObjectsHashTable];
  posterRequests[path]=waiting;
  [waiting addObject:image];
  NSURL *url=[NSURL URLWithString:[@"https://image.tmdb.org/t/p/w342" stringByAppendingString:path]];
- NSURLRequest *request=[NSURLRequest requestWithURL:url cachePolicy:NSURLRequestUseProtocolCachePolicy timeoutInterval:18];
+ NSURLRequest *request=[NSURLRequest requestWithURL:url cachePolicy:NSURLRequestReturnCacheDataElseLoad timeoutInterval:18];
  [[posterSession dataTaskWithRequest:request completionHandler:^(NSData *data,NSURLResponse *response,NSError *error){
   UIImage *poster=nil;
   if(!error&&data.length&&data.length<=2500000&&[(NSHTTPURLResponse *)response statusCode]==200)
@@ -437,7 +469,8 @@ static NSString *readFile(NSString *n,NSString *type){
   dispatch_async(dispatch_get_main_queue(),^{
    [self->posterRequests removeObjectForKey:path];
    for(UIImageView *view in waiting){
-    if(!poster){view.image=[UIImage systemImageNamed:@"film"];view.contentMode=UIViewContentModeCenter;view.tintColor=rgb(0x969ca8);continue;}
+         [view.layer removeAnimationForKey:@"loading"];
+     if(!poster){view.image=[UIImage systemImageNamed:@"film"];view.contentMode=UIViewContentModeCenter;view.tintColor=rgb(0x969ca8);continue;}
     view.image=poster;
     if(!UIAccessibilityIsReduceMotionEnabled()){
      view.alpha=0.4;
@@ -773,6 +806,7 @@ static NSString *readFile(NSString *n,NSString *type){
     if([key isEqualToString:@"switch"]||[key isEqualToString:@"reset-title"]||[key isEqualToString:@"restore"]){
      [c clearNoticeUndo];[c refresh:1];[weakCatalog closeCatalog];return;
     }
+    if([key isEqualToString:@"offline-guide"]){[c persist];return;}
     weakCatalog.initial=[[c->js[@"catalogState"] callWithArguments:@[kind]] toString];
     if([key isEqualToString:@"recent"]){[c persist];return;}
     if([key containsString:@"-"]&&![key hasPrefix:@"p:"]){[c persist];if(c->discoverVisible)[c draw:0];if([[c run:@"dirty"] toBool])[c sync];}
@@ -1032,6 +1066,16 @@ static NSString *readFile(NSString *n,NSString *type){
   WPPlayer *player=[WPPlayer new];
   player.modalPresentationStyle=UIModalPresentationFullScreen;
   player.payload=data.toString;
+  NSString *resource=[film hasPrefix:@"lib-"]?[[film componentsSeparatedByString:@"-season-"] firstObject]:film;
+  NSString *posterPath=[NSBundle.mainBundle pathForResource:resource ofType:@"webp" inDirectory:@"Posters"];
+  if(posterPath){
+   NSData *art=[NSData dataWithContentsOfFile:posterPath];
+   NSMutableDictionary *payload=[NSJSONSerialization JSONObjectWithData:[player.payload dataUsingEncoding:NSUTF8StringEncoding] options:NSJSONReadingMutableContainers error:nil];
+   if(payload&&art.length&&art.length<1000000&&[payload[@"series"] boolValue]){
+    payload[@"art"]=[@"data:image/webp;base64," stringByAppendingString:[art base64EncodedStringWithOptions:0]];
+    player.payload=[[NSString alloc] initWithData:[NSJSONSerialization dataWithJSONObject:payload options:0 error:nil] encoding:NSUTF8StringEncoding];
+   }
+  }
   __weak WatchPathController *weakSelf=self;
   player.finished=^(id update){
    WatchPathController *c=weakSelf;

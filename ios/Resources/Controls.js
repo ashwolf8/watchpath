@@ -104,3 +104,57 @@ function watchControls(stop,delay=10,saveDelay=()=>{}){
   }
  }
 }
+
+// The three players use this same end-of-episode card. The player frame
+// remains untouched during playback, and only a confirmed end can start it.
+function nextCountdown(controls){
+ let timer=null,card,stopWhenHidden
+ function stop(){
+  clearInterval(timer);timer=null
+  if(stopWhenHidden)document.removeEventListener('visibilitychange',stopWhenHidden)
+  card?.remove();card=null
+ }
+ function start(label,advance,stage,preview){
+  stop()
+  if(document.hidden)return
+  let seconds=controls.seconds()
+  const cancel=()=>{stop();label.textContent='Autoplay cancelled'}
+  const play=()=>{if(!card||document.hidden)return;stop();advance()}
+  const compact=stage.clientWidth<370
+  stopWhenHidden=()=>{if(document.hidden)cancel()}
+  document.addEventListener('visibilitychange',stopWhenHidden)
+  const node=(tag,txt,css)=>{
+   const n=document.createElement(tag)
+   if(txt)n.textContent=txt
+   n.style.cssText=css||''
+   return n
+  }
+  if(getComputedStyle(stage).position==='static')stage.style.position='relative'
+  card=node('section','','position:absolute;inset:0;display:flex;align-items:center;justify-content:center;gap:clamp(10px,3vw,28px);padding:12px 5%;isolation:isolate;overflow:auto;background:#0a0f16fa;color:white;z-index:3;text-align:left')
+  card.className='wp-up-next';card.setAttribute('aria-label','Up next')
+  if(preview.art){
+   const img=node('img','','object-fit:cover;width:32%;max-width:290px;max-height:90%;border-radius:12px;box-shadow:0 12px 24px #0006')
+   img.alt='';img.onerror=()=>img.remove();img.src=preview.art;card.append(img)
+  }
+  const copy=node('div','','min-width:0;max-width:440px;display:grid;gap:7px;margin-block:auto')
+  const heading=node('b','','color:var(--accent,#c1fa65);font-size:13px')
+  const title=node('strong',preview.title,'font-size:clamp(15px,2.6vw,26px);line-height:1.18;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere')
+  title.dir='auto'
+  const sub=node('span',[preview.label,preview.minutes>0?preview.minutes+' min':''].filter(Boolean).join(' · '),'font-size:13px;color:#c7cfdc')
+  const actions=node('div','','display:flex;gap:8px;flex-wrap:wrap')
+  for(const [text,fn] of [['Play now',play],[compact?'Cancel':'Cancel autoplay',cancel]]){
+   const b=node('button',text,'min-height:40px;border:0;padding:7px 10px;width:auto;border-radius:10px;font:700 13px -apple-system,system-ui,sans-serif;background:'+(fn===play?'var(--accent,#c1fa65);color:#10150a':'#303947;color:#fff'))
+   if(fn===cancel)b.setAttribute('aria-label','Cancel autoplay')
+   b.onclick=fn;actions.append(b)
+  }
+  if(compact){copy.style.gap='4px';card.style.padding='6px 3%'}
+  copy.append(heading,title,sub,actions);card.append(copy);stage.append(card)
+  const update=()=>{heading.textContent='UP NEXT  ·  '+seconds+'s';label.textContent='Next episode in '+seconds+'s'}
+  update()
+  timer=setInterval(()=>{
+   if(document.hidden){cancel();return}
+   if(--seconds>0)update();else play()
+  },1000)
+ }
+ return {start,stop}
+}

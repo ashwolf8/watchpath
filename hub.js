@@ -82,7 +82,7 @@ const destinations={home:'Discover',movies:'Movies',shows:'TV Shows',anime:'Anim
 let collectionBack='home',collectionOrder=deviceStore.getItem('wp:collectionOrder')==='release'?'release':'timeline'
 let browseTerm='',browseCategory='All',browseLimit=15,backPosition=0,pathFilter='all'
 // Category tabs show individual titles until the visitor chooses a watch path.
-const catalogURL='/catalog/?v=3452'
+const catalogURL='/catalog/?v=3480'
 const titleKinds={movies:'movie',shows:'tv',anime:'anime'}
 let showPaths=false,titleState={}
 function switchBrowse(paths){
@@ -231,7 +231,7 @@ async function fetchDiscover(key,feed=false){
  homeRequests.set(key,Date.now())
  try{
   const data=feed?await fetch('/catalog/trending.json',{cache:'no-cache',signal:AbortSignal.timeout(15000)}).then(r=>r.json()):
-   await import('./catalog/metadata.mjs?v=3450').then(m=>key.startsWith('related:')?m.metadata('related',{seed:key.slice(8)},'en'):key.startsWith('scan:')?m.metadata('scan',{keys:key.slice(5)},'en'):m.metadata('cards',{ids:key},'en'))
+   await import('./catalog/metadata.mjs?v=3480').then(m=>key.startsWith('related:')?m.metadata('related',{seed:key.slice(8)},'en'):key.startsWith('scan:')?m.metadata('scan',{keys:key.slice(5)},'en'):m.metadata('cards',{ids:key},'en'))
   if(!discovery.update(JSON.stringify(data),feed))throw Error()
   if(section==='home'&&(feed||key.startsWith('related:')))paintTrending()
   else if(section==='home'||section==='stats'||(section==='saved'&&libraryTab==='resume'))showHub()
@@ -318,7 +318,7 @@ function continueCards(rows,restore=false){
 function discoverHome(recent,groups){
  homeCards.clear()
  const entries=continueRows(recent)
- let html='<div class="wp-personal"><h2>Discover</h2><button class="wp-soon" onclick="openCatalog(\'soon\')">Coming Soon</button><button class="plain" onclick="openCatalog(\'surprise\')">Surprise me</button><button class="plain" aria-pressed="'+hideWatched()+'" onclick="toggleWatched()">'+(hideWatched()?'✓ ':'')+'Hide watched</button></div>'
+ let html='<div class="wp-personal"><h2>Discover</h2><button class="wp-soon" onclick="openCatalog(\'soon\')">Coming Soon</button><button class="plain" onclick="openCatalog(\'surprise\')">Surprise me</button><button class="plain" onclick="openCatalog(\'moods\')">Moods</button><button class="plain" aria-pressed="'+hideWatched()+'" onclick="toggleWatched()">'+(hideWatched()?'✓ ':'')+'Hide watched</button></div>'
  html+=entries.length?wpHeading('Continue Watching',entries.length>3?'resume':null,'See all')+continueCards(entries.slice(0,3)):''
  html+='<section id="wp-trends"></section>'
  const latest=newestReleases(items).filter(({f})=>!hideWatched()||!watched.has(f.id))
@@ -386,7 +386,7 @@ async function libraryArt(rows){
  if(!ids.length)return
  artLoading=true
  try{
-  const {metadata}=await import('./catalog/metadata.mjs?v=3450')
+  const {metadata}=await import('./catalog/metadata.mjs?v=3480')
   discovery.update(JSON.stringify(await metadata('cards',{ids:ids.join(',')},'en')))
  }catch{}finally{
   setTimeout(()=>{artLoading=false;if($('wp-saved-grid'))paintSaved()},350)
@@ -433,6 +433,7 @@ function savedLibrary(mine,recent,releases){
   const restore=hidden.length?'<details class="wp-hidden"><summary>Hidden from Continue Watching ('+hidden.length+')</summary>'+continueCards(hidden,true)+'</details>':''
   return html+restore+(entries.length?continueCards(entries):'<p class="mut">Movies and episodes you start will appear here.</p>')
  }
+ if(navigator.onLine===false)html+='<p class="wp-left">Offline · Saved titles and previously opened guides</p>'
  const filters=[['all','All'],['movie','Movies'],['tv','TV Shows'],['anime','Anime']]
  html+='<div class="wp-library-tools"><div class="wp-filters" role="group" aria-label="Filter saved titles">'+filters.map(([k,t])=>'<button aria-pressed="'+(libraryKind===k)+'" onclick="filterLibrary(\''+k+'\')">'+t+'</button>').join('')+'</div>'
  html+='<select aria-label="Library status" class="wp-status-filter" onchange="libraryList=this.value;libraryLimit=24;paintSaved()">'+Object.entries({'':'All statuses',...libraryStatus.labels}).map(([k,t])=>'<option value="'+k+'"'+(libraryList===k?' selected':'')+'>'+t+'</option>').join('')+'</select>'
@@ -531,7 +532,32 @@ function profileImage(){
  const url=profiles.info(personalData()).people[profileId]?.photo
  return url?'<img width="28" height="28" alt="" class="wp-profile-photo" src="'+url+'">':''
 }
+function guideCache(){
+ try{const list=JSON.parse(deviceStore.getItem('wp:offline-guides')||'[]');return Array.isArray(list)?list:[]}catch{return []}
+}
+function cacheGuide(value){
+ try{
+  const next=watchExtras.put(guideCache(),value)
+  if(next)deviceStore.setItem('wp:offline-guides',JSON.stringify(next))
+ }catch{/* A full cache must never prevent library and progress changes. */}
+}
+function offlineText(id){
+ return watchExtras.offline(id,JSON.parse(deviceStore.getItem('wp:catalog')||'{}'),guideCache())
+}
+function showOffline(text){
+ const dialog=document.createElement('dialog')
+ dialog.className='wp-offline'
+ dialog.setAttribute('aria-label','Offline library')
+ dialog.innerHTML='<div class="wp-heading"><h2>Offline library</h2><button class="plain">Close</button></div><p></p><small>Reconnect for live listings and playback.</small>'
+ dialog.querySelector('p').textContent=text||'Your saved titles and watch paths are available in My Library.'
+ dialog.querySelector('button').onclick=()=>dialog.close()
+ dialog.onclose=()=>dialog.remove()
+ document.body.append(dialog);dialog.showModal()
+}
 function openCatalog(kind,selected=null){
+ const offline=selected?.row?offlineText(selected.row[0]):''
+ if(navigator.onLine===false)return showOffline(offline)
+ let started=false
  const dialog=document.createElement('dialog'),frame=document.createElement('iframe')
  dialog.className='catalog-window';frame.allow='autoplay; fullscreen; picture-in-picture; encrypted-media';frame.allowFullscreen=true;frame.title='WatchPath catalog'
  const close=document.createElement('button')
@@ -549,6 +575,7 @@ function openCatalog(kind,selected=null){
    }).catch(()=>frame.contentWindow?.postMessage({action:'reply',id,result:{status:'offline'}},location.origin))
    return
   }
+  if(action==='save'&&id==='offline-guide'){cacheGuide(value);return}
   if(action==='save'&&id==='switch'&&accountId)return
   if(action==='exit'){dialog.close();return}
   if(action==='watchPath'&&selected?.candidates?.some(c=>c.groups.some(g=>g.key===id))){
@@ -557,7 +584,7 @@ function openCatalog(kind,selected=null){
   }
   const saved=JSON.parse(deviceStore.getItem('wp:catalog')||'{}')
   if(action==='save'&&typeof id==='string'&&typeof value==='string'&&/^(?:switch$|restore$|reset-title$|p:)/.test(id)){writePersonal(id,value,dialog);return}
-  if(action==='ready'){close.hidden=true;frame.contentWindow.postMessage({action:'start',saved,kind,personal:getPersonal(kind),selected,countdown:Number(deviceStore.getItem('wp:delay')),paths:scheduledPaths(items,k=>deviceStore.getItem('wp:'+k),f=>f.im||guide[f.id]?.im?.[0]),player:new URLSearchParams(location.search).get('player')==='bingeapi',autoplay:deviceStore.getItem('wp:auto')==='1',animeLabels:episodeTypes.data,animeFeed:episodeTypes.feed},location.origin)}
+  if(action==='ready'){started=true;close.hidden=true;frame.contentWindow.postMessage({action:'start',saved,kind,personal:getPersonal(kind),offline,selected,countdown:Number(deviceStore.getItem('wp:delay')),paths:scheduledPaths(items,k=>deviceStore.getItem('wp:'+k),f=>f.im||guide[f.id]?.im?.[0]),player:new URLSearchParams(location.search).get('player')==='bingeapi',autoplay:deviceStore.getItem('wp:auto')==='1',animeLabels:episodeTypes.data,animeFeed:episodeTypes.feed},location.origin)}
   if(action==='save'&&id==='delay'&&[3,5,10,15,30].includes(+value)){saveActivity('delay',+value);return}
   if(action==='save'&&/^elapsed-[mt][1-9]\d{0,9}$/.test(id)){
    recordViewing(id.slice(8),Number(value));if(accountId)exchange()
@@ -573,9 +600,14 @@ function openCatalog(kind,selected=null){
    deviceStore.setItem(pendingKey,JSON.stringify(outbox));exchange()
   }
  }
- dialog.onclose=()=>{window.removeEventListener('message',receive);dialog.remove();updateBrowseSaved();refreshDiscover()}
+ dialog.onclose=()=>{window.removeEventListener('message',receive);dialog.remove();updateBrowseSaved();refreshDiscover();episodeInbox.refresh()}
  window.addEventListener('message',receive)
- frame.src=catalogURL+(selected||['profiles','history','reviews','soon','lists','surprise'].includes(kind)||kind.startsWith('review:')?'&detail=1':'')
+ frame.src=catalogURL+(selected||['profiles','history','reviews','soon','lists','surprise','moods','reminders'].includes(kind)||kind.startsWith('review:')?'&detail=1':'')
+ if(offline){
+  const fallback=()=>{if(!started&&dialog.open){dialog.close();showOffline(offline)}}
+  frame.addEventListener('load',()=>setTimeout(fallback,450),{once:true})
+  setTimeout(fallback,10000)
+ }
  dialog.append(frame,close);document.body.append(dialog);dialog.showModal()
 }
 
@@ -585,7 +617,7 @@ function refreshDiscover(){
 }
 addEventListener('storage',refreshDiscover)
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&section==='home')fetchDiscover('trending',true)})
-const initialBrowse=new URLSearchParams(location.search).get('browse')
+const initialBrowse=navigator.onLine===false?'saved':new URLSearchParams(location.search).get('browse')
 if(initialBrowse==='saved'||Object.hasOwn(titleKinds,initialBrowse))addEventListener('DOMContentLoaded',()=>{
  const u=new URL(location.href);u.searchParams.delete('browse');history.replaceState(null,'',u)
  hub(initialBrowse)
@@ -605,7 +637,11 @@ const episodeInbox=(()=>{
  const readSet=key=>{try{return new Set(JSON.parse(deviceStore.getItem(key)||'[]'))}catch{return new Set()}}
  let seen=readSet(storage),dismissed=readSet(deletedStorage),undoTimer,rows=[],identity='',checked=0,epoch=0,message='',loading=false
  let box=null,filter='all'
- const active=()=>rows.filter(v=>!dismissed.has(v.key))
+ const active=()=>{
+  const reminders=watchExtras.reminders(JSON.parse(deviceStore.getItem('wp:catalog')||'{}'),profiles.info(personalData()).reminders)
+  const time=v=>v.time?new Date(v.time).getTime():Date.parse(v.day)
+  return [...rows,...reminders].filter(v=>!dismissed.has(v.key)).sort((a,b)=>time(b)-time(a))
+ }
  const unread=()=>active().filter(v=>!seen.has(v.key))
  function paint(){
   const count=unread().length
@@ -646,7 +682,8 @@ const episodeInbox=(()=>{
    const fresh=!seen.has(v.key)
    const line=add(list,'div','',fresh?'wp-notice-line fresh':'wp-notice-line')
    const b=add(line,'button','',fresh?'wp-notice fresh':'wp-notice')
-   b.type='button';b.setAttribute('aria-label',(fresh?'Unread · ':'')+v.title+' · Season '+v.s+' episode '+v.n+' · '+(v.name||''))
+   const episode=v.watchlist?'Watchlist reminder':'Season '+v.s+' episode '+v.n
+   b.type='button';b.setAttribute('aria-label',(fresh?'Unread · ':'')+v.title+' · '+episode+' · '+(v.name||''))
    const art=add(b,'span','','wp-notice-art')
    if(/^\/[\w-]+\.(jpg|png|webp)$/.test(v.poster)){
     const image=add(art,'img')
@@ -654,13 +691,13 @@ const episodeInbox=(()=>{
    }
    const copy=add(b,'span','','wp-notice-copy')
    add(copy,'strong',v.title).dir='auto'
-   add(copy,'span','S'+v.s+' E'+v.n+(v.name?' · '+v.name:'')).dir='auto'
+   add(copy,'span',v.watchlist?v.name:'S'+v.s+' E'+v.n+(v.name?' · '+v.name:'')).dir='auto'
    add(b,'span','','wp-notice-dot')
    const action=add(line,'button','','wp-notice-mark')
    const label=fresh?'Mark as read':'Mark as unread'
    action.type='button'
    action.title=label
-   action.setAttribute('aria-label',label+' · '+v.title+' S'+v.s+' E'+v.n)
+   action.setAttribute('aria-label',label+' · '+v.title+' '+episode)
    action.innerHTML=wpIcon(fresh?'read':'unread')
    const change=()=>{
     const index=[...list.querySelectorAll('.wp-notice-mark')].indexOf(action)
@@ -672,7 +709,7 @@ const episodeInbox=(()=>{
    action.onclick=change
    const trash=add(line,'button','','wp-notice-delete')
    trash.type='button';trash.title='Delete notification'
-   trash.setAttribute('aria-label',trash.title+' · '+v.title+' S'+v.s+' E'+v.n)
+   trash.setAttribute('aria-label',trash.title+' · '+v.title+' '+episode)
    trash.innerHTML=wpIcon('trash')
    trash.onclick=()=>deleteNotice(v)
    b.oncontextmenu=e=>{
@@ -696,7 +733,7 @@ const episodeInbox=(()=>{
     menu.style.left=Math.max(8,Math.min(e.clientX||rect.left,innerWidth-menu.offsetWidth-8))+'px'
     menu.style.top=Math.max(8,Math.min(e.clientY||rect.top,innerHeight-menu.offsetHeight-8))+'px'
    }
-   b.onclick=()=>{mark([v]);openCatalog('episode:'+v.id+':'+v.s+':'+v.n)}
+   b.onclick=()=>{mark([v]);if(v.watchlist){openCatalog(v.id[0]==='t'?'tv':'movie',{row:[v.id,v.title]});return}openCatalog('episode:'+v.id+':'+v.s+':'+v.n)}
   }
   list.scrollTop=previous
  }
@@ -718,7 +755,7 @@ const episodeInbox=(()=>{
  function restore(records){
   const changed=new Set()
   for(const [k,row] of Object.entries(records)){
-   const match=/^p:(notice|dismiss):(t[1-9]\d{0,8}-\d{1,4}-\d{1,5})$/.exec(k)
+   const match=/^p:(notice|dismiss):(t[1-9]\d{0,8}-\d{1,4}-\d{1,5}|watch-[mt][1-9]\d{0,8}-\d{1,15})$/.exec(k)
    if(!match||typeof row[2]!=='boolean')continue
    const [,kind,key]=match,flags=kind==='notice'?seen:dismissed
    if(flags.has(key)===row[2])continue
@@ -761,7 +798,7 @@ const episodeInbox=(()=>{
  async function refresh(force=false){
   const lib=episodeAlerts.library()
   const key=JSON.stringify(lib)
-  if(key===identity&&!force&&(loading||Date.now()-checked<300000))return
+  if(key===identity&&!force&&(loading||Date.now()-checked<300000)){paint();return}
   if(key!==identity)rows=[]
   identity=key
   const seq=++epoch
@@ -784,11 +821,12 @@ const episodeInbox=(()=>{
   filter='all'
   const d=box=document.createElement('dialog')
   d.id='wp-inbox';d.setAttribute('aria-labelledby','wp-inbox-title')
-  d.innerHTML='<div class="wp-inbox-top"><div><h2 id="wp-inbox-title">New episodes</h2><small class="wp-notice-info" role="status"></small></div><button type="button" class="plain wp-clear-all" hidden>Clear all</button><button type="button" class="plain wp-bell-close" aria-label="Close notifications">×</button></div>'+
+  d.innerHTML='<div class="wp-inbox-top"><div><h2 id="wp-inbox-title">Notifications</h2><small class="wp-notice-info" role="status"></small></div><button type="button" class="plain wp-clear-all" hidden>Clear all</button><button type="button" class="plain wp-bell-close" aria-label="Close notifications">×</button></div>'+
    '<div class="wp-inbox-controls"><button data-view="all">All</button><button data-view="unread">Unread</button><button class="plain wp-read-all">Mark all as read</button></div>'+
-   '<div class="wp-notices"></div><div class="wp-deleted" hidden><span role="status">Notification deleted</span><button type="button" class="plain">Undo</button></div><div class="wp-inbox-bottom"><button class="plain wp-manage">Alert settings</button><button class="plain wp-reload">Refresh</button></div>'
+   '<div class="wp-notices"></div><div class="wp-deleted" hidden><span role="status">Notification deleted</span><button type="button" class="plain">Undo</button></div><div class="wp-inbox-bottom"><button class="plain wp-manage">Alerts</button><button class="plain wp-reminders">Reminders</button><button class="plain wp-reload">Refresh</button></div>'
   d.querySelector('.wp-bell-close').onclick=()=>d.close()
   d.querySelector('.wp-manage').onclick=episodeAlerts.open
+  d.querySelector('.wp-reminders').onclick=()=>openCatalog('reminders')
   d.querySelector('.wp-read-all').onclick=()=>mark(unread())
   d.querySelector('.wp-clear-all').onclick=()=>deleteNotices(active(),true)
   d.querySelector('.wp-reload').onclick=()=>refresh(true)
@@ -810,3 +848,5 @@ const episodeInbox=(()=>{
  addEventListener('DOMContentLoaded',()=>refresh())
  return {open,restore,refresh,latest:()=>rows}
 })()
+
+document.addEventListener('load',e=>{if(e.target instanceof HTMLImageElement)e.target.dataset.ready='1'},true)

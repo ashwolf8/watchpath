@@ -4,7 +4,7 @@ function daysUntil(date){
  const diff=(Date.parse(date)-Date.UTC(now.getFullYear(),now.getMonth(),now.getDate()))/86400000
  return diff<0?'Released':diff===0?'Today':diff===1?'Tomorrow':'In '+diff+' days'
 }
-export function comingSoon({el,btn,metadata,picture,lang,store,change,open,send,panels}){
+export function comingSoon({el,btn,metadata,picture,lang,store,change,open,send,panels,skeleton}){
  const page=el('section',null,'soon-page'),bar=el('div',null,'soon-heading'),tabs=el('div',null,'soon-tabs')
  const grid=el('div',null,'soon-grid'),status=el('p','','hint'),more=btn('Show more',()=>load(number+1))
  const options=[['movie','Movies'],['tv','TV Shows'],['anime','Anime']]
@@ -45,7 +45,7 @@ export function comingSoon({el,btn,metadata,picture,lang,store,change,open,send,
  }
  async function load(p){
   const seq=++epoch
-  if(p===1){rows.clear();grid.replaceChildren()}
+  if(p===1){rows.clear();skeleton(grid,6)}
   more.hidden=true;status.textContent='Checking premiere dates…'
   for(const tab of tabs.children)tab.setAttribute('aria-pressed',String(tab.dataset.kind===kind))
   try{
@@ -55,7 +55,7 @@ export function comingSoon({el,btn,metadata,picture,lang,store,change,open,send,
    number=p;more.hidden=p>=data.pages;status.textContent=rows.size?'Release dates may vary by region.':'No premiere dates listed yet.'
    draw()
   }catch{
-   if(seq===epoch){status.textContent='Could not load premieres. ';status.append(btn('Retry',()=>load(p)))}
+   if(seq===epoch){if(p===1)grid.replaceChildren();status.textContent='Could not load premieres. ';status.append(btn('Retry',()=>load(p)))}
   }
  }
  for(const [key,label] of options){

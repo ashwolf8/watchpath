@@ -1,27 +1,5 @@
 // Each provider returns playable sources on demand. Only full media can update progress.
 const watchPlayer = (() => {
-function nextCountdown(controls){
- let timer=null
- function stop(){
-  if(timer!==null)clearInterval(timer)
-  timer=null
- }
- function start(label,button,advance){
-  stop()
-  let seconds=controls.seconds()
-  const cancel=()=>{stop();button.hidden=true;label.textContent='Autoplay cancelled'}
-  button.hidden=false
-  button.onclick=cancel
-  const update=()=>{label.textContent='Next episode in '+seconds+'s'}
-  update()
-  timer=setInterval(()=>{
-   if(document.hidden){cancel();return}
-   if(--seconds>0){update();return}
-   stop();button.hidden=true;advance()
-  },1000)
- }
- return {start,stop}
-}
 // Save positions independently from watched flags. Never let the initial zero
 // from a loading iframe erase the checkpoint before the seek is acknowledged.
 function trackPosition(frame,origin,start,save,finish,status){
@@ -171,9 +149,8 @@ function formatClock(n){
     retry.textContent='Reload player'
     retry.onclick=()=>show(s)
     retry.hidden=true
-    const countdown=nextCountdown(controls),cancel=document.createElement('button')
-    cancel.textContent='Cancel';cancel.hidden=true
-    foot.append(status,retry,cancel)
+    const countdown=nextCountdown(controls)
+    foot.append(status,retry)
     const key='wp:resume:'+x.id+':'+(s.episode||0)
     const flush=()=>savePlayback(x.id,s.episode||0,null,true)
     const remember=(seconds,force,length,elapsed)=>savePlayback(x.id,s.episode||0,seconds,force,length,elapsed)
@@ -203,10 +180,13 @@ function formatClock(n){
       status.textContent='BingeAPI'
       retry.hidden=true
      }
-     if(event==='play'||event==='error'){countdown.stop();cancel.hidden=true}
+     if(event==='play'||event==='error'){countdown.stop()}
      if(track(event,info)&&s.episode&&deviceStore.getItem('wp:auto')==='1'){
       const next=sources.find(v=>v.episode>s.episode&&!episodes(x).includes(v.episode))
-      if(next)countdown.start(status,cancel,()=>{if(d.open)show(next)})
+      if(next)countdown.start(status,()=>{if(d.open)show(next)},stage,{
+       title,label:[epName(x,next.episode),episodeTypes.path(x,next.episode)].filter(Boolean).join(' · '),
+       minutes:Math.round(estimatedRuntime(x)/(totals[x.id]||sources.length)),art:posterURL(x.id)
+      })
      }
     }
     frame.title=title+' · '+(s.episode?([epName(x,s.episode),episodeTypes.path(x,s.episode)].filter(Boolean).join(' · ')):'Movie')

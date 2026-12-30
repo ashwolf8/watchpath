@@ -834,3 +834,38 @@ await import('./episode-test.mjs')
  assert(a('!!catalogSaves().t22'))
  console.log('Verified time left, personalized surprise picks, sorting, private lists and restoring Continue Watching without changing progress.')
 }
+
+// Saved titles can be opened without the network. Public guide text stays local.
+{
+ const c=vm.createContext({catalog}),a=code=>vm.runInContext(code,c)
+ a(lib+'\n'+read('ios/Resources/Plan.js')+'\nsetup(catalog,"","offline-check")')
+ const put=(id,v)=>a('catalogWrite('+JSON.stringify(id)+','+JSON.stringify(JSON.stringify(v))+')')
+ assert.equal(a("act(render()[0].find(r=>r[1]==='Moods   ›')[8])"),'catalog:moods')
+ const old={title:'Series',state:1,addedAt:Date.now()-15*86400000}
+ assert(put('t55',old))
+ assert(put('m56',{...old,title:'Upcoming',release:'2999-03-01'}))
+ assert(put('m57',{...old,title:'In progress'}))
+ assert(put('m57-0-0',{title:'In progress',seconds:100,duration:5400,done:false,at:Date.now()}))
+ assert.equal(a('inboxEpisodes().map(v=>v.id).join()'),'t55')
+ a('openInbox();const watchKey=inboxEpisodes()[0].key; markNotice(watchKey,true)')
+ assert.equal(a('unreadEpisodes().length'),0)
+ assert(a('deleteNotice(watchKey)'))
+ assert.equal(a('inboxEpisodes().length'),0)
+ assert(a('undoNoticeDeletion([watchKey],owner)'))
+ for(const [days,muted,count] of [[0,[],0],[7,['t55'],0],[30,[],0],[14,[],1]]){
+  assert(put('p:reminders',{watchlist:days,muted,lead:0,quiet:null}))
+  assert.equal(a('inboxEpisodes().length'),count)
+ }
+ assert(put('offline-guide',{id:'t55',s:1,rows:[[1,'Cached chapter','2021-10-30',23,'Recap']]}))
+ assert(!put('offline-guide',{id:'__proto__',s:2,rows:[]}))
+ assert(!a('JSON.stringify(profiles.portable(state)).includes("Cached chapter")'))
+ a('setup(catalog,save(),"offline-check")')
+ assert.match(JSON.parse(a('catalogState("pick:t55")')).offline,/Cached chapter · Recap · 23 min/)
+ a("activateProfile('bbbb11111111',allProfiles())")
+ assert.equal(a('watchExtras.offline("t55",catalogSaves(),localGuides)'),'')
+ assert.equal(a('inboxEpisodes().length'),0)
+ const [next]=episodeQueue([[1,'First','2020-01-01',24,'','/still.jpg']],1,[[1,'',1]])
+ assert.equal(next.still,'/still.jpg')
+ assert.equal(next.minutes,24)
+ console.log('Verified Up Next metadata, Moods, reminder eligibility, dismissal, offline guides and profile isolation.')
+}

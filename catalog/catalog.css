@@ -497,3 +497,35 @@ dialog.pick-stage{--gutter:clamp(26px,4.3vw,56px);width:min(94vw,980px);max-widt
 .pick-stage.pick-loading:after{top:calc(50% - 15px);left:calc(50% - 15px);width:26px;height:26px}
 @keyframes pick-busy{to{transform:rotate(360deg)}}
 @media(prefers-reduced-motion:reduce){.pick-stage[aria-busy=true]:after{animation:none}}
+
+.mood-options{display:grid;gap:12px;grid-template-columns:repeat(6,minmax(0,1fr));margin:28px 0 36px}
+.mood-options button{--tone:#ffd676;display:grid;gap:5px;align-content:start;text-align:left;padding:18px 15px;border-radius:18px;border:1px solid #ffffff1c;background:linear-gradient(135deg,color-mix(in srgb,var(--tone) 20%,#151720),#171922)}
+.mood-options button:nth-child(2){--tone:#ff916e}
+.mood-options button:nth-child(3){--tone:#b0ed9d}
+.mood-options button:nth-child(4){--tone:#71d6ff}
+.mood-options button:nth-child(5){--tone:#ff9ec2}
+.mood-options button:nth-child(6){--tone:#baabff}
+.mood-options button[aria-pressed=true],.mood-options button:hover{color:white;border-color:var(--tone);box-shadow:inset 0 0 0 1px var(--tone)}
+.mood-options svg{width:32px;height:32px;fill:none;stroke:var(--tone);stroke-width:1.6;stroke-linejoin:round;stroke-linecap:round;margin-bottom:10px}
+.mood-options small,.mood-page .soon-title small{color:#c2cad6;font-weight:450}
+.mood-page h2{margin-bottom:16px}
+.mood-page .soon-title{align-content:start}
+@media(max-width:950px){.mood-options{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:570px){.mood-options{grid-template-columns:repeat(2,minmax(0,1fr));margin:18px 0 25px;gap:9px}
+ .mood-options button{grid-template-columns:25px 1fr;gap:1px 8px;padding:12px 10px;font-size:14px;align-items:center}
+ .mood-options svg{grid-row:1/3;width:24px;height:24px;margin:0}
+ .mood-options small{font-size:11px}
+ .mood-page .soon-tabs button{font-size:13px;min-height:44px}
+ .mood-page h1{font-size:29px}}
+.wp-ghost{display:grid;gap:8px;text-align:left;min-width:0}
+.wp-ghost>div{aspect-ratio:2/3;border-radius:14px}
+.wp-ghost i{height:12px;width:85%;border-radius:6px}
+.wp-ghost i:last-child{width:52%;height:10px}
+.wp-ghost>*,.wp-loading-text,.art:has(img:not(.wp-loaded)),.soon-art:has(img:not(.wp-loaded)){background:linear-gradient(104deg,#1b202a 28%,#2c3544 47%,#1b202a 66%);background-size:280% 100%}
+.wp-loading-text{display:block;padding:9px 12px;border-radius:9px;color:#c1c9d6}
+@media(prefers-reduced-motion:no-preference){
+ .wp-ghost>*,.wp-loading-text,.art:has(img:not(.wp-loaded)),.soon-art:has(img:not(.wp-loaded)){animation:wp-sheen 1.65s infinite linear}
+ @keyframes wp-sheen{to{background-position:-155% 0}}
+}
+
+.offline-copy{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.8}

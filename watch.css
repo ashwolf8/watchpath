@@ -376,3 +376,13 @@ dialog.wp-notice-menu::backdrop{background:transparent}
 .wp-left,#wp-saved-grid .wp-left{color:var(--green)}
 @media(max-width:595px){.wp-personal h2{width:100%}.wp-personal .wp-soon{margin-left:0}}
 @media(max-width:370px){.wp-personal button{font-size:12px;padding:7px 5px}}
+
+@media(prefers-reduced-motion:no-preference){
+ .wp-cover:has(img:not([data-ready])),.wp-thumb:has(img:not([data-ready])){background:linear-gradient(104deg,#1b202a 28%,#2c3544 47%,#1b202a 66%);background-size:280% 100%;animation:wp-poster-sheen 1.6s infinite linear}
+ @keyframes wp-poster-sheen{to{background-position:-155% 0}}
+}
+.wp-offline{width:min(95%,660px);max-height:90dvh;overflow:auto;background:#141821;color:white;border:1px solid #333d4b;border-radius:20px;padding:20px}
+.wp-offline p{white-space:pre-wrap;line-height:1.8;overflow-wrap:anywhere}
+.wp-offline .wp-heading{position:sticky;top:0;background:#141821;color:var(--green)}
+.wp-offline .wp-heading button{min-height:44px}
+.wp-inbox-bottom{flex-wrap:wrap}

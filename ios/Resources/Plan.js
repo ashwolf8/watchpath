@@ -1,5 +1,6 @@
 'use strict';
 let db,F,G,state,pending,stamp,device,online=false,sent=null,syncLabel='Sign in',screen='Discover',previous='Home',detail='',query='',goalSearch='',filters={},selected=new Set(),expanded=new Set(),confirmation='',actions=[],elements=[],y=0;
+let localGuides=[]
 let profileId='main',otherProfiles={},lastSync=0
 function allProfiles(){return {...otherProfiles,...profiles.pack(state,profileId)}}
 function activateProfile(id,all){
@@ -10,6 +11,7 @@ function activateProfile(id,all){
 function setup(data,saved,uuid){
  db=JSON.parse(data);db.films.push(...expansionFilms);datedReleases(db.films);F=Object.fromEntries(db.films.map(x=>[x.id,x]));G=Object.fromEntries(db.targets.map(x=>[x.canonical,x]));
  const d=JSON.parse(saved||'{}');activateProfile(d.profile,d.state||{});lastSync=d.lastSync||0;pending=d.pending||{};stamp=d.stamp||0;device=uuid;
+ localGuides=Array.isArray(d.localGuides)?d.localGuides:[]
  searchHistory=d.searchHistory||{};held=d.held||{};remembered=true;owner=d.owner||"";guest=d.guest||null;linked=!!owner;if(linked)syncLabel='Connecting…'
  return linked
 }
@@ -25,7 +27,7 @@ function save(){
   if(dirty())backup[owner]=pending
   return JSON.stringify({state:guest||{},pending:{},stamp,held:backup,searchHistory})
  }
- return JSON.stringify({state:allProfiles(),profile:profileId,lastSync,pending,stamp,linked,guest,owner,held,searchHistory})
+ return JSON.stringify({localGuides,state:allProfiles(),profile:profileId,lastSync,pending,stamp,linked,guest,owner,held,searchHistory})
 }
 function set(k,v){if(state[k]===v)return;stamp=Math.max(stamp+1,Date.now());state[k]=v;pending[profiles.wire(profileId,k)]=[stamp,device,v]}
 function begin(){
@@ -197,7 +199,7 @@ function playback(id){
   const season=pair?.[1]||f.id.match(/-season-(\d+)$/)?.[1]||1
   return {seconds:position(f,i),path:f.episodes&&f.id.startsWith('lib-')?libraryEpisodePath(f,i+1):f.episodes?'tv/'+f.im+'/'+season+'/'+(pair?.[2]||i+1):'movie/'+f.im,label:[label,episodeTypes.path(f,i+1)].filter(Boolean).join(' · '),done:f.episodes?!!state[ep(f,i+1)]:watched(f)}
  })
- return JSON.stringify({delay:state["p:delay"],auto:state["p:auto"]===1,title:f.title,series:!!f.episodes,list,start:firstVideo(f)})
+ return JSON.stringify({delay:state["p:delay"],auto:state["p:auto"]===1,minutes:Math.round(f.minutes/list.length),title:f.title,series:!!f.episodes,list,start:firstVideo(f)})
 }
 function finishVideo(id,i){
  const f=F[id]
@@ -594,7 +596,9 @@ function libraryUI(){
   button('Coming Soon',117,y,119,44,()=> 'catalog:soon','link',14)
   button((hide?'✓ ':'')+'Hide watched',239,y,120,44,()=>set('p:showWatched',hide?1:0),hide?'lime':'panel')
   y+=53
-  line('Surprise me   ›',()=> 'catalog:surprise','link')
+  button('Surprise me   ›',16,y,167,44,()=> 'catalog:surprise','link',15)
+  button('Moods   ›',192,y,167,44,()=> 'catalog:moods','link',15)
+  y+=53
   const entries=discovery.resume(recent,k=>state['p:'+k],catalogSaves())
   if(entries.length)discoverResume(entries.slice(0,3))
   if(entries.length>3)line('See all in My Library   ›',()=>openLibrary('resume'),'link')
@@ -664,6 +668,7 @@ function personalState(kind){
  info.connected=!!owner;info.pending=!!owner&&dirty();info.synced=lastSync
  if(kind==='profiles')info.backup=profiles.portable(state)
  if(kind==='history')info.history=historyRows()
+ if(kind==='moods')info.hideWatched=state['p:showWatched']!==1
  if(kind==='surprise')info.choices=discovery.surprises(catalogSaves(),homeProfile())
  if(kind.startsWith('review:')){
   const f=F[kind.slice(7)]
@@ -680,11 +685,17 @@ function catalogState(kind){
   if(item)selected={row:[id,item.original||item.title],title:item.title,anime:item.kind==='anime',target:discovery.catalog(saved).find(r=>r.id===id)?.target}
   kind=id.startsWith('t')?'tv':'movie'
  }
- const directory=['profiles','history','reviews','soon','lists','surprise'].includes(kind)||kind.startsWith('review:')?null:pathDirectory()
+ const directory=['profiles','history','reviews','soon','lists','surprise','moods','reminders'].includes(kind)||kind.startsWith('review:')?null:pathDirectory()
  const paths=scheduledPaths(db.films,k=>state['p:'+k],f=>f.im)
- return JSON.stringify({kind,personal:personalState(kind),saved,paths,directory,selected,recents:searchHistory[historyOwner()]||[],player:true,countdown:state["p:delay"],autoplay:state['p:auto']===1,animeLabels:episodeTypes.data,animeFeed:episodeTypes.feed})
+ const offline=selected?watchExtras.offline(selected.row[0],saved,localGuides):''
+ return JSON.stringify({kind,offline,personal:personalState(kind),saved,paths,directory,selected,recents:searchHistory[historyOwner()]||[],player:true,countdown:state["p:delay"],autoplay:state['p:auto']===1,animeLabels:episodeTypes.data,animeFeed:episodeTypes.feed})
 }
 function catalogWrite(id,value){
+ if(id==='offline-guide'){
+  const list=watchExtras.put(localGuides,value)
+  if(!list)return false
+  localGuides=list;return true
+ }
  if(id==='switch'&&profiles.valid(value)&&profiles.info(state).people[value]){
   activateProfile(value,allProfiles());openLibrary();selected.clear();inboxItems=[];query='';return true
  }
@@ -755,7 +766,11 @@ function updateInbox(json,reset){
   inboxMessage=result.partial?'Some listings could not refresh.':''
  }catch{inboxMessage='Unable to refresh. Check your connection.'}
 }
-function inboxEpisodes(){return inboxItems.filter(v=>state['p:dismiss:'+v.key]!==true)}
+function inboxEpisodes(){
+ const reminders=watchExtras.reminders(catalogSaves(),profiles.clean('p:reminders',state['p:reminders']))
+ const time=v=>v.time?new Date(v.time).getTime():Date.parse(v.day)
+ return [...inboxItems,...reminders].filter(v=>state['p:dismiss:'+v.key]!==true).sort((a,b)=>time(b)-time(a))
+}
 function unreadEpisodes(){return inboxEpisodes().filter(v=>!state['p:notice:'+v.key])}
 function deleteNotice(key){
  if(screen!=='Inbox'||!inboxEpisodes().some(v=>v.key===key))return false
@@ -787,7 +802,8 @@ function inboxUI(){
  button('Refresh',265,y,94,42,()=> 'inboxRefresh','panel')
  y+=52
  const all=inboxEpisodes(),unread=unreadEpisodes(),visible=inboxUnread?unread:all
- label('New episodes',16,y,222,44,21)
+ line('Reminders   ›',()=> 'catalog:reminders','link')
+ label('Notifications',16,y,222,44,21)
  if(all.length)button('Clear all',247,y,112,44,()=> 'clearNotices','clearAll',14)
  y+=44
  label(unread.length+' unread  ·  Last 30 days',16,y,343,24,14,'mut')
@@ -804,10 +820,10 @@ function inboxUI(){
   const date=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][when.getMonth()]+' '+when.getDate()+', '+when.getFullYear()
   if(previous!==date){label(date,16,y,343,35,14,'mut');y+=37;previous=date}
   const read=!!state['p:notice:'+v.key]
-  const code='S'+v.s+' E'+v.n
-  button(v.title+'\n'+code+(v.name?'  ·  '+v.name:''),16,y,285,76,()=>{
+  const code=v.watchlist?'Watchlist':'S'+v.s+' E'+v.n
+  button(v.title+'\n'+(v.watchlist?v.name:code)+(v.name&&!v.watchlist?'  ·  '+v.name:''),16,y,285,76,()=>{
    markNotice(v.key,true)
-   return 'episode:'+v.id+':'+v.s+':'+v.n
+   return v.watchlist?'catalog:pick:'+v.id:'episode:'+v.id+':'+v.s+':'+v.n
   },read?'noticeRead':'noticeNew',15)
   elements[elements.length-1].push(v.key)
   button((read?'Mark as unread':'Mark as read')+' · '+v.title+' '+code,309,y+13,50,50,()=>markNotice(v.key,!read),read?'markUnread':'markRead',19)

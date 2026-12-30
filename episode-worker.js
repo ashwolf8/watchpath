@@ -22,7 +22,34 @@ self.addEventListener('notificationclick',event=>{
 // Cache only public, versioned TMDB poster images. Never intercept account,
 // catalog, player or push requests. Opaque failures must not fill storage.
 const posters='watchpath-public-posters-v1'
-self.addEventListener('activate',event=>event.waitUntil(self.clients.claim()))
+// Only the public site shell is precached. Library and progress belong to the
+// active profile's own storage. No account, stream or API responses go here.
+const shell='watchpath-library-3480'
+const staticFiles=['/','/watch.css','/hub.js','/alerts.js','/progress.js','/player.js','/cloud.js',
+ '/ios/Resources/Controls.js','/ios/Resources/Releases.js','/ios/Resources/EpisodeTypes.js','/ios/Resources/Library.js']
+self.addEventListener('install',event=>event.waitUntil((async()=>{
+ const cache=await caches.open(shell)
+ await cache.addAll(staticFiles.map(path=>new Request(new URL(path,self.location.origin),{credentials:'omit',cache:'reload'})))
+ await self.skipWaiting()
+})()))
+self.addEventListener('activate',event=>event.waitUntil((async()=>{
+ const names=await caches.keys()
+ await Promise.all(names.filter(name=>name.startsWith('watchpath-library-')&&name!==shell).map(name=>caches.delete(name)))
+ await self.clients.claim()
+})()))
+self.addEventListener('fetch',event=>{
+ const request=event.request,url=new URL(request.url)
+ if(request.method!=='GET'||url.origin!==self.location.origin||!staticFiles.includes(url.pathname))return
+ if(url.pathname==='/'&&request.mode!=='navigate')return
+ event.respondWith((async()=>{
+  try{
+   const response=await fetch(request)
+   if(response.ok||response.status<500)return response
+  }catch{}
+  const cached=await (await caches.open(shell)).match(url.pathname)
+  return cached||Response.error()
+ })())
+})
 let writes=Promise.resolve()
 self.addEventListener('fetch',event=>{
  const req=event.request

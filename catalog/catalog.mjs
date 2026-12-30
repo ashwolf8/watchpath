@@ -1,14 +1,25 @@
 import {lookupRepair,withRepairs,mergeRows} from './repairs.mjs?v=3270'
 import {seriesId,seriesRow,seriesRows,seriesTitle,titleMatches,confirmAired} from './series.mjs?v=3260'
 import {regions,regionalPage} from './origins.mjs?v=3260'
-import {editors} from './personal.mjs?v=3452'
-import {surprise} from './surprise.mjs?v=3452'
-import {comingSoon} from './coming.mjs?v=3450'
-let panels,personalInfo,redrawSoon
-import {scheduleView} from './schedule.mjs?v=3450'
-import {makePlayer,playableDate,playableEpisode,episodeQueue,episodePlan} from './playback.mjs?v=3450'
-import {metadata,clearScheduleCache,cardData,hydrate,rating,runtime,picture} from './metadata.mjs?v=3450'
-import {normal,words,bucket,rank,typo,matchesFilters} from './search.mjs?v=3450'
+import {editors} from './personal.mjs?v=3480'
+import {surprise} from './surprise.mjs?v=3480'
+import {comingSoon} from './coming.mjs?v=3480'
+import {moodPage} from './moods.mjs?v=3480'
+let panels,personalInfo,redrawSoon,offlineCopy
+function skeleton(grid,n=12){
+ const placeholders=[]
+ for(let i=0;i<n;i++){
+  const ghost=el('div',null,'wp-ghost')
+  ghost.setAttribute('aria-hidden','true')
+  ghost.append(el('div'),el('i'),el('i'))
+  placeholders.push(ghost)
+ }
+ grid.replaceChildren(...placeholders)
+}
+import {scheduleView} from './schedule.mjs?v=3480'
+import {makePlayer,playableDate,playableEpisode,episodeQueue,episodePlan} from './playback.mjs?v=3480'
+import {metadata,clearScheduleCache,cardData,hydrate,rating,runtime,picture} from './metadata.mjs?v=3480'
+import {normal,words,bucket,rank,typo,matchesFilters} from './search.mjs?v=3480'
 const $=s=>document.querySelector(s),dlg=$('#detail'),q=$('#q')
 const app=window.webkit?.messageHandlers?.catalog,frame=parent!==window
 const valid=id=>/^[mt][1-9]\d{0,9}$/.test(id)
@@ -165,10 +176,11 @@ function appCandidates(row){
  }
  return [...candidates.values()].slice(0,4)
 }
-function setup({saved,kind,personal,accent,recents:recentTerms,player,autoplay,countdown,animeLabels,animeFeed,paths,browse,selected,directory:pathsData}){
+function setup({saved,kind,personal,offline,accent,recents:recentTerms,player,autoplay,countdown,animeLabels,animeFeed,paths,browse,selected,directory:pathsData}){
  recents=Array.isArray(recentTerms)?recentTerms.filter(x=>typeof x==='string'&&x.length<=120).slice(0,8):[]
  const color=personal?.people?.[personal.current]?.color||accent
  if(libraryTools.colors.includes(color))document.documentElement.style.setProperty('--accent',color)
+ offlineCopy=offline
  setupDirectory(pathsData)
  if(inline){
   mode=params.get('browse')
@@ -188,9 +200,10 @@ function setup({saved,kind,personal,accent,recents:recentTerms,player,autoplay,c
  personalInfo=personal||profiles.info({})
  personalInfo.enabled=!!personal
  panels=editors({el,btn,send,app,personal:personalInfo})
- if(kind==='history'||kind==='profiles'||kind==='reviews'||personal?.path){
+ if(kind==='reminders'||kind==='history'||kind==='profiles'||kind==='reviews'||personal?.path){
   direct=true;document.body.classList.add('title-only')
-  if(kind==='history')panels.history()
+  if(kind==='reminders')panels.preferences(true)
+  else if(kind==='history')panels.history()
   else if(kind==='profiles')panels.accounts()
   else if(kind==='reviews')panels.reviews()
   else panels.review(personal.path.id,personal.path.title,()=>{},personal.path,true)
@@ -203,9 +216,14 @@ function setup({saved,kind,personal,accent,recents:recentTerms,player,autoplay,c
   redrawSoon=kind==='lists'?panels.customLists(open,picture,store):surprise({choices:personalInfo.choices,el,btn,send,store,change,open,lang})
   return
  }
+ if(kind==='moods'){
+  document.body.classList.add('title-only')
+  redrawSoon=moodPage({el,btn,metadata,picture,lang,store,playback,personal:personalInfo,open,send,skeleton})
+  return
+ }
  if(kind==='soon'){
   document.body.classList.add('title-only');mode='soon'
-  redrawSoon=comingSoon({el,btn,metadata,picture,lang,store,change,open,send,panels})
+  redrawSoon=comingSoon({el,btn,metadata,picture,lang,store,change,open,send,panels,skeleton})
   return
  }
  if(/^trailer:[\w-]{11}$/.test(kind)){
@@ -454,6 +472,9 @@ function guideTMDB(id,item,event){
     return rowsFor(s)
    }
    loaded.set(s,rows)
+   if(s>0&&rows.length&&box.isConnected&&dlg.open){
+    send({action:'save',id:'offline-guide',value:JSON.stringify({id,s,rows:rows.map(r=>[r.n,r.title?.slice(0,100),r.date,r.minutes,r.tag])})})
+   }
    return rows
   })
  }
@@ -615,7 +636,7 @@ function guideTMDB(id,item,event){
   number=target
   const part=locate(target)
   paint()
-  panel.replaceChildren(el('span','Loading episode…','hint'))
+  panel.replaceChildren(el('span','Loading episode…','hint wp-loading-text'))
   try{
    const rows=await rowsFor(part.s)
    if(token!==request||!box.isConnected||!dlg.open)return
@@ -958,12 +979,13 @@ function open(row,event,scroll=0){
  information(box,row,cardData(id,lang))
  const refresh=async()=>{
   const seq=++detailSeq
-  status.replaceChildren(el('span','Loading TMDB details…'))
+  status.replaceChildren(el('span','Loading TMDB details…','wp-loading-text'))
   try{
    const [detail,fix]=await Promise.all([metadata('detail',{id},lang),lookupRepair(id)])
    const item=withRepairs(detail,fix)
    if(seq!==detailSeq||!dlg.open)return
    full=item;playback.describe(item)
+   if(item.overview)send({action:'save',id:'offline-guide',value:JSON.stringify({id,s:0,overview:item.overview.slice(0,700),rows:[]})})
    dlg.setAttribute('aria-label',item.title)
    const facts=information(box,row,item)
    renderButtons()
@@ -1000,7 +1022,10 @@ function open(row,event,scroll=0){
    status.replaceChildren()
    if(scroll)requestAnimationFrame(()=>{if(seq===detailSeq)dlg.scrollTop=scroll})
   }catch{
-   if(seq===detailSeq)status.replaceChildren(btn('TMDB unavailable · Retry',refresh))
+   if(seq===detailSeq){
+    status.replaceChildren(btn('TMDB unavailable · Retry',refresh))
+    if(offlineCopy&&selection?.row?.[0]===id)status.append(el('h3','Offline copy'),el('p',offlineCopy,'offline-copy'))
+   }
   }
  }
  function appendAnimeGuide(a){
@@ -1256,6 +1281,7 @@ async function display(){
  $('#retry').hidden=true;$('#prev').disabled=$('#next').disabled=true
  $('#list').replaceChildren();$('#page').textContent=''
  if(directory&&pathView)return appPathList(term)
+ skeleton($('#list'))
  $('#status').textContent='Loading…'
  const discover=mode==='tv'||mode==='movie'
  if((discover||mode==='anime')&&advanced())return filterPage(seq,term)
@@ -1338,6 +1364,7 @@ function problem(){
  $('#retry').hidden=false
 }
 async function init(){
+ if(!meta&&!redrawSoon&&!direct&&!$('#list').childElementCount)skeleton($('#list'))
  try{
   const m=await json('data/manifest.json?v='+Math.floor(Date.now()/3600000))
   if(m.format!==1)throw Error()
@@ -1415,3 +1442,6 @@ window.addEventListener('online',()=>{
 })
 setInterval(()=>{if(!document.hidden&&!dlg.open&&!direct){if(mode==='schedule')display();else init()}},3600000)
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&(meta||mode==='schedule')&&!dlg.open)display()})
+
+// Stop the shimmer after each poster decodes.
+document.addEventListener('load',e=>{if(e.target instanceof HTMLImageElement)e.target.classList.add('wp-loaded')},true)

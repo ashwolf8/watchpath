@@ -1,26 +1,4 @@
-import '../ios/Resources/Releases.js?v=3450'
-function nextCountdown(controls){
- let timer=null
- function stop(){
-  if(timer!==null)clearInterval(timer)
-  timer=null
- }
- function start(label,button,advance){
-  stop()
-  let seconds=controls.seconds()
-  const cancel=()=>{stop();button.hidden=true;label.textContent='Autoplay cancelled'}
-  button.hidden=false
-  button.onclick=cancel
-  const update=()=>{label.textContent='Next episode in '+seconds+'s'}
-  update()
-  timer=setInterval(()=>{
-   if(document.hidden){cancel();return}
-   if(--seconds>0){update();return}
-   stop();button.hidden=true;advance()
-  },1000)
- }
- return {start,stop}
-}
+import '../ios/Resources/Releases.js?v=3480'
 // Save positions independently from watched flags. Never let the initial zero
 // from a loading iframe erase the checkpoint before the seek is acknowledged.
 function trackPosition(frame,origin,start,save,finish,status){
@@ -102,10 +80,10 @@ export function episodeQueue(episodes,season,seasons,tagged){
  // A full list can skip a source number. Every returned row still needs
  // one tile, while the player's actual source numbers must remain intact.
  const irregular=episodes.length===part?.count&&episodes.some(([n],i)=>n!==i+1+(offset||0))
- return episodes.map(([n,title,date,minutes,overview],index)=>{
+ return episodes.map(([n,title,date,minutes,overview,still],index)=>{
   const local=season===0||irregular?index+1:offset!==null?n-offset:
    episodes.length===part?.count?index+1:n>before&&n<=before+(part?.count||0)?n-before:n
-  return {s:season,n,number:before+local,title,date,minutes,overview,tag:offset===null||irregular?'':tagged?.(local)||''}
+  return {s:season,n,number:before+local,title,date,minutes,overview,still,tag:offset===null||irregular?'':tagged?.(local)||''}
  })
 }
 export function makePlayer(send){
@@ -126,8 +104,10 @@ export function makePlayer(send){
   for(const k of marks.keys())if(k.startsWith(id+'-'+s+'-'))return true
   return false
  }
- const details=new Map()
+ const details=new Map(),artwork=new Map()
+ const artURL=p=>/^\/[\w-]+\.(jpg|png|webp)$/.test(p)?'https://image.tmdb.org/t/p/w500'+p:''
  function describe(item){
+  if(item?.id)artwork.set(item.id,{art:artURL(item.backdrop)||artURL(item.poster),minutes:item.runtime})
   if(item?.id)details.set(item.id,{im:item.im,genreIds:item.genreIds?.slice(0,6),origin:item.origin?.slice(0,4)})
  }
  const summary=id=>progress.get(id)
@@ -197,17 +177,17 @@ export function makePlayer(send){
    const v=queue[i],season=v.s??s,k=key(id,season,v.n),prior=get(marks,id,season,v.n)
    name.textContent=title+(season?' · Episode '+(v.number??v.n)+(v.tag?' · '+v.tag:''):'')
    const iframe=document.createElement('iframe'),status=document.createElement('span')
-   const countdown=nextCountdown(controls),cancel=button('Cancel',()=>{}),retry=button('Retry',()=>show(i))
-   let nextIndex=i+1,next,finished=false
+   const countdown=nextCountdown(controls),retry=button('Retry',()=>show(i))
+   let nextIndex=i+1,next,finished=false,ended=false
    const findNext=()=>{
     while(queue[nextIndex]&&watched(id,queue[nextIndex].s??s,queue[nextIndex].n))nextIndex++
     next=queue[nextIndex]
    }
    findNext()
    status.setAttribute('role','status')
-   retry.hidden=cancel.hidden=true
+   retry.hidden=true
    status.textContent='Connecting to BingeAPI…'
-   foot.replaceChildren(status,retry,cancel)
+   foot.replaceChildren(status,retry)
    controls.attach(stage,iframe,i>0?()=>show(i-1):null,!!season,automatic)
    function showNext(){
     foot.append(button('Next · E'+(next.number??next.n)+(next.tag?' · '+next.tag:''),()=>show(nextIndex)))
@@ -223,6 +203,7 @@ export function makePlayer(send){
     findNext()
     if(!next)return loadNext()
     showNext()
+    if(ended)upNext()
     if(finished){marks.get(k).next=hint(next);dirty=true;flush()}
    }
    let stamp=0,dirty=false,secondsPlayed=0
@@ -252,8 +233,18 @@ export function makePlayer(send){
     status.textContent='Watched'
    }
    const track=trackPosition(iframe,playerOrigin,prior?.done?0:prior?.seconds||0,save,finish,msg=>status.textContent=msg)
+   function upNext(){
+    if(!auto||!next||!d.open)return
+    const fallback=artwork.get(id)
+    const v=next,index=nextIndex
+    countdown.start(status,()=>{if(d.open)show(index)},stage,{
+     title:v.title||title,label:['Episode '+(v.number||v.n),v.tag].filter(Boolean).join(' · '),
+     minutes:v.minutes||fallback?.minutes,art:artURL(v.still)||fallback?.art
+    })
+   }
    const fail=()=>{
-    countdown.stop();cancel.hidden=true
+    ended=false
+    countdown.stop()
     status.textContent='Playback unavailable or delayed. Try another server or retry.'
     retry.hidden=false
    }
@@ -264,9 +255,9 @@ export function makePlayer(send){
     controls.event(event,info,()=>show(i,true))
     if(event==='error'){clearTimeout(timer);fail();return}
     if(event==='play'){
-     clearTimeout(timer);retry.hidden=true;countdown.stop();cancel.hidden=true;status.textContent='BingeAPI'
+     ended=false;clearTimeout(timer);retry.hidden=true;countdown.stop();status.textContent='BingeAPI'
     }
-    if(track(event,info)&&auto&&next)countdown.start(status,cancel,()=>{if(d.open)show(nextIndex)})
+    if(track(event,info)){ended=true;upNext()}
    }
    window.addEventListener('message',receive)
    window.addEventListener('pagehide',flush)
