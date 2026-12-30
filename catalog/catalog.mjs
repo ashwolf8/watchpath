@@ -1,8 +1,8 @@
 import {lookupRepair,withRepairs,mergeRows} from './repairs.mjs?v=3270'
 import {seriesId,seriesRow,seriesRows,seriesTitle,titleMatches,confirmAired} from './series.mjs?v=3260'
 import {regions,regionalPage} from './origins.mjs?v=3260'
-import {editors} from './personal.mjs?v=3451'
-import {surprise} from './surprise.mjs?v=3451'
+import {editors} from './personal.mjs?v=3452'
+import {surprise} from './surprise.mjs?v=3452'
 import {comingSoon} from './coming.mjs?v=3450'
 let panels,personalInfo,redrawSoon
 import {scheduleView} from './schedule.mjs?v=3450'

@@ -88,77 +88,108 @@ export function surprise({choices=[],el,btn,send,store,change,open,lang}){
   if(deck.index<=0)return
   deck.index--;show()
  }
- function next(){
-  if(deck.index+1<deck.history.length){deck.index++;show();return}
+ // Keep one upcoming pick ready. A pending request never changes the visible pick.
+ function upcoming(){
+  if(deck.index+1<deck.history.length)return deck.history[deck.index+1]
+  if(deck.upcoming)return deck.upcoming
   if(!deck.bag.length){
    if(deck.items.length===1)return
    deck.bag=deck.items.filter(v=>v!==deck.history.at(-1))
   }
   let n=Math.random()*deck.bag.reduce((sum,v)=>sum+v.weight,0)
-  const pick=deck.bag.find(v=>(n-=v.weight)<0)||deck.bag[0]
-  deck.bag.splice(deck.bag.indexOf(pick),1)
-  deck.history.push(pick)
-  if(deck.history.length>60)deck.history.shift()
-  deck.index=deck.history.length-1;show()
+  deck.upcoming=deck.bag.find(v=>(n-=v.weight)<0)||deck.bag[0]
+  return deck.upcoming
  }
- function show(){
+ function next(){
+  const pick=upcoming()
+  if(!pick)return
+  if(deck.index+1<deck.history.length)deck.index++
+  else{
+   deck.upcoming=null
+   deck.bag.splice(deck.bag.indexOf(pick),1)
+   deck.history.push(pick)
+   if(deck.history.length>60)deck.history.shift()
+   deck.index=deck.history.length-1
+  }
+  show()
+ }
+ const previews=new Map()
+ async function backdrop(path){
+  // Posters are only for the library. Never use one as a temporary scene.
+  for(const size of ['w1280','w780']){
+   const url=picture(path,size)
+   if(!url)return null
+   const img=el('img',null,'pick-wide')
+   img.alt='';img.decoding='async'
+   const loaded=await new Promise(resolve=>{
+    const timeout=setTimeout(()=>resolve(false),6000)
+    img.onload=()=>{clearTimeout(timeout);resolve(true)}
+    img.onerror=()=>{clearTimeout(timeout);resolve(false)}
+    img.src=url
+   })
+   if(!loaded||!img.naturalWidth)continue
+   try{await img.decode()}catch{if(!img.naturalWidth)continue}
+   return img
+  }
+  return null
+ }
+ async function loadPreview(id){
+  const cached=cardData(id,lang)
+  const image=cached?.backdrop?backdrop(cached.backdrop):null
+  const data=await metadata('detail',{id},lang).catch(()=>null)
+  const info=data?.id===id?data:cached
+  const img=await image||((info?.backdrop!==cached?.backdrop)?await backdrop(info?.backdrop):null)
+  return {info,img}
+ }
+ function prepare(pick){
+  const {id}=pick
+  if(!previews.has(id)){
+   if(previews.size>=3)previews.delete(previews.keys().next().value)
+   const task=loadPreview(id)
+   previews.set(id,task)
+   task.then(({img})=>{if(!img&&previews.get(id)===task)previews.delete(id)})
+  }
+  return previews.get(id)
+ }
+ async function show(){
   clearTimeout(timer)
-  const seq=++generation
-  current=deck.history[deck.index]
-  const {id,title,source,poster}=current
-  details=null
+  const seq=++generation,pick=deck.history[deck.index]
+  d.setAttribute('aria-busy','true')
+  if(!current)d.classList.add('pick-loading')
+  const {info,img}=await prepare(pick)
+  if(seq!==generation||!d.open)return
+  const {id,title,source}=pick
+  current=pick;details=info
   back.disabled=deck.index===0
   browse.hidden=deck.items.length<2
   reflect()
   const from=el('div',source==='Recommended'?'Recommended for you':source==='Plan to Watch'?'From your watchlist':'Trending this week','pick-source')
   from.prepend(icon('sparkle'))
-  const name=el('h3',title),facts=el('div',null,'pick-facts'),plot=el('p')
+  const name=el('h3',info?.title||title),facts=el('div',null,'pick-facts'),plot=el('p')
   name.dir=plot.dir='auto'
-  copy.replaceChildren(from,name,facts,plot)
-  live.textContent=title
+  name.classList.toggle('pick-long',name.textContent.length>30)
+  const series=id[0]==='t'
+  const length=series&&info?.episodes?info.episodes+' episode'+(info.episodes===1?'':'s'):runtime(info?.runtime)
+  const labels=[series?'Series':'Movie',info?.date?.slice(0,4),info?.genres?.[0],length]
+  facts.append(...labels.filter(Boolean).map(v=>el('span',v)))
+  if(info?.rating>0&&info.votes)facts.prepend(el('strong','★ '+info.rating.toFixed(1)))
+  const synopsis=info?.overview?.trim()||''
+  const intro=synopsis.match(/^.{55,180}?[.!?؟](?=\s|$)/u)
+  plot.textContent=intro?.[0]||synopsis||(store[id]?'Already on your list. Open the title to see your viewing options.':'Save this pick for later or open the title to explore it now.')
+  // Commit the decoded backdrop and all text in one frame, including on history visits.
   const scene=el('div',null,'pick-scene')
-  scene.append(icon('dice'))
-  art.replaceChildren(scene);ambient.replaceChildren()
-  let wide=false
-  function paintImage(path,landscape){
-   const url=picture(path,landscape?'w1280':'w500')
-   if(!url)return
-   const img=el('img',null,landscape?'pick-wide':'pick-portrait')
-   img.alt='';img.decoding='async'
-   img.onload=()=>{
-    if(seq!==generation||wide)return
-    wide=landscape
-    scene.replaceChildren(img)
-    ambient.replaceChildren(img.cloneNode())
-   }
-   img.src=url
-  }
-  function paint(data){
-   const series=id[0]==='t'
-   const length=series&&data?.episodes?data.episodes+' episode'+(data.episodes===1?'':'s'):runtime(data?.runtime)
-   const labels=[series?'Series':'Movie',data?.date?.slice(0,4),data?.genres?.[0],length]
-   facts.replaceChildren(...labels.filter(Boolean).map(v=>el('span',v)))
-   if(data?.rating>0&&data.votes)facts.prepend(el('strong','★ '+data.rating.toFixed(1)))
-   const synopsis=data?.overview?.trim()||''
-   const intro=synopsis.match(/^.{55,180}?[.!?؟](?=\s|$)/u)
-   plot.textContent=intro?.[0]||synopsis
-   if(data?.title)name.textContent=data.title
-   name.classList.toggle('pick-long',name.textContent.length>30)
-  }
-  const cached=cardData(id,lang)
-  paint(cached)
-  if(poster||cached?.poster)paintImage(poster||cached.poster,false)
-  if(cached?.backdrop)paintImage(cached.backdrop,true)
-  timer=setTimeout(async()=>{
-   try{
-    const data=await metadata('detail',{id},lang)
-    if(seq!==generation||data.id!==id)return
-    details=data;paint(data)
-    if(!poster&&!cached?.poster)paintImage(data.poster,false)
-    if(!wide&&data.backdrop!==cached?.backdrop)paintImage(data.backdrop,true)
-   }catch{/* The title, saved artwork and navigation work without details. */}
-   if(seq===generation&&!plot.textContent)plot.textContent=store[id]?'Already on your list. Open the title to see your viewing options.':'Save this pick for later or open the title to explore it now.'
-  },110)
+  if(img)scene.append(img)
+  art.replaceChildren(scene)
+  ambient.replaceChildren(...(img?[img.cloneNode()]:[]))
+  copy.replaceChildren(from,name,facts,plot)
+  d.classList.remove('pick-loading')
+  d.removeAttribute('aria-busy')
+  live.textContent=name.textContent
+  if(!navigator.connection?.saveData)timer=setTimeout(()=>{
+   if(!d.open||document.hidden||seq!==generation)return
+   const following=upcoming()
+   if(following)prepare(following)
+  },350)
  }
  d.addEventListener('keydown',e=>{
   if(e.altKey||e.metaKey||e.ctrlKey||e.shiftKey||e.repeat)return

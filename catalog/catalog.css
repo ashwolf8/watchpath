@@ -405,12 +405,9 @@ dialog.pick-stage{--gutter:clamp(26px,4.3vw,56px);width:min(94vw,980px);max-widt
 .pick-stage[open]{display:flex;flex-direction:column;min-height:min(600px,80dvh);padding:0 var(--gutter) var(--gutter)}
 .pick-stage::backdrop{background:#04070c38}
 .pick-stage:focus{outline:none}
-.pick-scene:has(svg){background:radial-gradient(ellipse at 72% 32%,#c1fa652b,transparent 46%),repeating-radial-gradient(circle at 81% 25%,transparent 0 54px,#ffffff0c 55px 56px)}
-.pick-scene:has(svg) svg{color:#fff2;width:clamp(82px,16vw,174px);height:auto;position:absolute;top:18%;right:10%;transform:rotate(16deg)}
 .pick-art,.pick-art:after,.pick-scene,.pick-scene img{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
 .pick-art{z-index:-1;overflow:hidden;min-height:100%;background:radial-gradient(ellipse at 88% 23%,#3b5256 1%,transparent 60%),linear-gradient(130deg,#171d28,#232c3c)}
 .pick-scene img{object-fit:cover;object-position:center 30%}
-.pick-scene .pick-portrait{width:50%;left:50%;mask-image:linear-gradient(to right,transparent,#000 28%)}
 .pick-art:after{content:"";background:linear-gradient(90deg,#090d13f5 0%,#090d13bc 28%,#090d132a 65%,transparent 95%),linear-gradient(0deg,#080b11f5 0%,#080b11ad 20%,transparent 67%,#080b1170)}
 .pick-stage svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex-shrink:0}
 .pick-stage button{display:inline-flex;align-items:center;justify-content:center;gap:10px;min-height:48px;padding:10px 20px;line-height:1.2;font-size:15px;font-weight:650;white-space:nowrap;border-radius:14px;border:1px solid #ffffff3d;background:#141923a3;backdrop-filter:blur(16px);touch-action:manipulation}
@@ -449,11 +446,7 @@ dialog.pick-stage{--gutter:clamp(26px,4.3vw,56px);width:min(94vw,980px);max-widt
 @media(prefers-reduced-motion:no-preference){
  .pick-stage button{transition:background .2s,transform .2s,border-color .2s}
  .pick-stage button:enabled:active{transform:scale(.96)}
- .pick-stage .pick-scene img{animation:pick-image .45s ease-out}
- .surprise-card>*{animation:pick-in .32s ease-out}
  .pick-stage .pick-shuffle:hover svg{transform:rotate(-10deg)}
- @keyframes pick-image{from{opacity:0;transform:scale(1.035)}}
- @keyframes pick-in{from{opacity:0;transform:translateY(7px)}}
 }
 @media(max-width:765px){
  .pick-top h2{font-size:18px;gap:8px}
@@ -468,13 +461,11 @@ dialog.pick-stage{--gutter:clamp(26px,4.3vw,56px);width:min(94vw,980px);max-widt
  .pick-stage[open]{min-height:min(690px,88dvh)}
  .pick-top{padding-top:15px;margin:0;gap:10px}
  .pick-tabs{margin:clamp(75px,14dvh,155px) 0 0;background:#090e16d9}
- .pick-scene:has(svg) svg{right:calc(50% - 41px);top:20%}
  .pick-tabs button{min-height:35px;padding-inline:15px}
  .pick-top h2{font-size:20px}
  .pick-stage .pick-close{margin-right:-5px}
  .pick-art{height:100%;background:radial-gradient(ellipse at 75% 26%,#425b61,transparent 55%),#0b0e15}
  .pick-scene{height:62%}
- .pick-scene .pick-portrait{width:100%;left:0;mask-image:none}
  .pick-scene img{object-position:50% 28%}
  .pick-art:after{background:linear-gradient(0deg,#0b0e15 0%,#0b0e15 38%,#0b0e15cc 48%,#0b0e1512 73%,#0b0e1599 100%)}
  .surprise-card{max-width:none;padding-top:22px}
@@ -500,3 +491,9 @@ dialog.pick-stage{--gutter:clamp(26px,4.3vw,56px);width:min(94vw,980px);max-widt
  .pick-actions{margin-top:18px}
  .pick-stage[open]{padding-bottom:16px}
 }
+.pick-stage.pick-loading{background:transparent;border-color:transparent;box-shadow:none;animation:none}
+.pick-loading :is(.pick-art,.pick-top h2,.pick-tabs,.surprise-card,.pick-actions){visibility:hidden}
+.pick-stage[aria-busy=true]:after{content:"";position:absolute;pointer-events:none;top:26px;right:86px;height:20px;width:20px;border-radius:50%;border:2px solid #ffffff42;border-top-color:var(--accent);animation:pick-busy .8s linear infinite}
+.pick-stage.pick-loading:after{top:calc(50% - 15px);left:calc(50% - 15px);width:26px;height:26px}
+@keyframes pick-busy{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){.pick-stage[aria-busy=true]:after{animation:none}}
