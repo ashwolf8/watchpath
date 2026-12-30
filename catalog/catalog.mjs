@@ -1,13 +1,13 @@
 import {lookupRepair,withRepairs,mergeRows} from './repairs.mjs?v=3270'
 import {seriesId,seriesRow,seriesRows,seriesTitle,titleMatches,confirmAired} from './series.mjs?v=3260'
 import {regions,regionalPage} from './origins.mjs?v=3260'
-import {editors} from './personal.mjs?v=3440'
-import {comingSoon} from './coming.mjs?v=3440'
+import {editors} from './personal.mjs?v=3450'
+import {comingSoon} from './coming.mjs?v=3450'
 let panels,personalInfo,redrawSoon
-import {scheduleView} from './schedule.mjs?v=3440'
-import {makePlayer,playableDate,playableEpisode,episodeQueue,episodePlan} from './playback.mjs?v=3440'
-import {metadata,clearScheduleCache,cardData,hydrate,rating,runtime,picture} from './metadata.mjs?v=3440'
-import {normal,words,bucket,rank,typo,matchesFilters} from './search.mjs?v=3440'
+import {scheduleView} from './schedule.mjs?v=3450'
+import {makePlayer,playableDate,playableEpisode,episodeQueue,episodePlan} from './playback.mjs?v=3450'
+import {metadata,clearScheduleCache,cardData,hydrate,rating,runtime,picture} from './metadata.mjs?v=3450'
+import {normal,words,bucket,rank,typo,matchesFilters} from './search.mjs?v=3450'
 const $=s=>document.querySelector(s),dlg=$('#detail'),q=$('#q')
 const app=window.webkit?.messageHandlers?.catalog,frame=parent!==window
 const valid=id=>/^[mt][1-9]\d{0,9}$/.test(id)
@@ -62,6 +62,7 @@ function load(record){
  }
 }
 function change(id,obj){
+ if(obj)obj.addedAt=store[id]?store[id].addedAt||store[id].listAt||store[id].watchedAt:Date.now()
  if(obj)store[id]=obj;else delete store[id]
  const value=obj?JSON.stringify(obj):''
  // Keep existing library keys intact. Never translate a fragment's playback
@@ -196,6 +197,11 @@ function setup({saved,kind,personal,accent,recents:recentTerms,player,autoplay,c
  }
  playback.setup({saved,player,autoplay,countdown});episodeTypes.update(animeLabels);episodeTypes.install(animeFeed)
  load(saved)
+ if(kind==='lists'||kind==='surprise'){
+  document.body.classList.add('title-only')
+  redrawSoon=kind==='lists'?panels.customLists(open,picture,store):panels.surprise(open,picture)
+  return
+ }
  if(kind==='soon'){
   document.body.classList.add('title-only');mode='soon'
   redrawSoon=comingSoon({el,btn,metadata,picture,lang,store,change,open,send,panels})
@@ -515,12 +521,19 @@ function guideTMDB(id,item,event){
  }
 
  function paint(){
-  const count=Math.min(plan.total,playback.summary(id)?.count||0)
+  const summary=playback.summary(id)
+  const fullMark=store[id]?.state===2&&(!store[id].watchedAt||store[id].watchedAt>=(summary?.at||0))
+  const count=fullMark?plan.total:Math.min(plan.total,summary?.count||0)
   const shortcut=box.closest('article')?.querySelector('.jump-episodes')
   if(shortcut)shortcut.textContent='Episodes · '+count+' / '+plan.total+' ↓'
   status.hidden=special
   bar.max=plan.total||1;bar.value=count
+  const sample=[...loaded].filter(([s])=>s>0).flatMap(([,rows])=>rows.map(v=>v.minutes).filter(m=>m>0&&m<1440))
+  const typical=sample.length?sample.reduce((a,b)=>a+b,0)/sample.length:item.runtime
+  const estimate=watchProgress.remaining(plan.total,typical,summary,fullMark)
   counter.textContent=count+' of '+plan.total+' watched · '+Math.floor(100*count/(plan.total||1))+'%'
+  if(fullMark&&summary?.count!==plan.total)counter.textContent='Marked complete · '+(summary?.count||0)+' episodes tracked individually'
+  if(estimate?.left)counter.textContent+=' · '+watchProgress.line(estimate)
   start=Math.floor((number-1)/size)*size+1
   const end=Math.min(start+size-1,total())
   label.textContent=special?'Specials':'Episodes'
@@ -648,7 +661,7 @@ function guideTMDB(id,item,event){
    if(rows&&panel.querySelector('.episode-caption'))displayRow(rows,rows.findIndex(r=>r.number===number))
   })
  })
- return {box,action}
+ return {box,action,paint}
 }
 
 // All entry points share this detail view, including direct episode links.
@@ -898,15 +911,15 @@ function open(row,event,scroll=0){
  if(trail.length)article.append(btn('‹ Back',backTitle,'title-back'))
  const box=el('div'),extra=el('div'),buttons=el('div',null,'buttons')
  const status=el('div','Loading TMDB details…','hint')
- let full
+ let full,activeGuide
  const renderButtons=refreshTitleButtons=()=>{
   const play=buttons.querySelector('.play')
   const entry=store[id]
   const current=libraryStatus.of(entry,playback.summary(id))
   const changeTo=(state,list)=>{
    const card=cardData(id,lang)
-   change(id,state?{im:full?.im||entry?.im,release:full?.date||entry?.release||card?.date,genreIds:full?.genreIds?.slice(0,6),origin:full?.origin?.slice(0,4),title:seriesTitle(id,card?.title||entry?.title||title,lang).slice(0,500),state,list,listAt:list?Date.now():undefined,watchedAt:state===2?Date.now():undefined,anime:!!anime[id]||entry?.anime===true||(selection?.row[0]===id&&selection.anime===true),poster:card?.poster||entry?.poster||''}:null)
-   renderButtons()
+   change(id,state?{runtime:full?.runtime||entry?.runtime,episodes:episodePlan(full?.seasons||[]).total||entry?.episodes,rating:full?.rating||card?.rating||entry?.rating,im:full?.im||entry?.im,release:full?.date||entry?.release||card?.date,genreIds:full?.genreIds?.slice(0,6),origin:full?.origin?.slice(0,4),title:seriesTitle(id,card?.title||entry?.title||title,lang).slice(0,500),state,list,listAt:list?Date.now():undefined,watchedAt:state===2?Date.now():undefined,anime:!!anime[id]||entry?.anime===true||(selection?.row[0]===id&&selection.anime===true),poster:card?.poster||entry?.poster||''}:null)
+   renderButtons();activeGuide?.paint?.()
   }
   buttons.replaceChildren(btn(entry?'Remove from saved':'+ Save',()=>changeTo(entry?0:1),'primary'),btn(current==='completed'?'✓ Watched':'Mark watched',()=>current==='completed'?changeTo(1,'planned'):changeTo(2,'completed')))
   if(entry){
@@ -920,6 +933,7 @@ function open(row,event,scroll=0){
   if(panels&&personalInfo&&personalInfo.enabled){
    const score=personalInfo.journal[id]?.rating
    buttons.append(btn(score?'★ '+score+'/10 · Review':'Rate & review',()=>panels.review(id,full?.title||entry?.title||title,renderButtons)))
+   buttons.append(btn('Add to list',()=>panels.chooseList({id,title:full?.title||entry?.title||title,poster:full?.poster||entry?.poster||cardData(id,lang)?.poster})))
    if(entry)buttons.append(panels.mute(id))
    buttons.append(btn('•••',()=>panels.options(id,full?.title||entry?.title||title,renderButtons),'title-options'))
    buttons.lastChild.setAttribute('aria-label','Title options')
@@ -957,6 +971,7 @@ function open(row,event,scroll=0){
    extra.append(facts)
    creditsAndPicks(item,extras)
    const guide=item.seasons?.length?guideTMDB(id,{...item,title:seriesTitle(id,item.title,lang)},event):null
+   activeGuide=guide
    shortcuts.replaceChildren()
    const jumpTo=node=>{
     node.tabIndex=-1

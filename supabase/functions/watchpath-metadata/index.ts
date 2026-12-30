@@ -48,10 +48,11 @@ async function info(id:string,lang:string,full=false){
  const base=await get(addr(id),'en-US',lang==='ar-SA'&&!full?{append_to_response:'translations'}:full?{append_to_response:'credits,videos,external_ids',include_video_language:'ar,en,null'}:{})
  const meta=basic(base,type(id))
  if(meta.id!==id)throw 404
+ const runtime=base.runtime||base.episode_run_time?.[0]||base.last_episode_to_air?.runtime
  if(!full){
   const ar=base.translations?.translations?.find((x:any)=>x.iso_639_1==='ar')?.data
   if(ar){meta.title=ar.title||ar.name||meta.title;meta.overview=ar.overview||meta.overview}
-  return meta
+  return {...meta,runtime,episodes:base.number_of_episodes}
  }
  const d=lang==='ar-SA'?await get(addr(id),lang,{append_to_response:'credits,videos',include_video_language:'ar,en,null'}).catch(()=>base):base
  if(d.id!==base.id)throw 404
@@ -60,7 +61,7 @@ async function info(id:string,lang:string,full=false){
  meta.poster=d.poster_path||meta.poster
  meta.backdrop=d.backdrop_path||meta.backdrop
  const trailers=(d.videos?.results||[]).filter((v:any)=>v.site==='YouTube'&&v.official&&v.type==='Trailer'&&/^[\w-]{11}$/.test(v.key))
- return {...meta,im:base.external_ids?.imdb_id||base.imdb_id,runtime:base.runtime||base.episode_run_time?.[0],genres:d.genres?.map((g:any)=>g.name),
+ return {...meta,im:base.external_ids?.imdb_id||base.imdb_id,runtime,genres:d.genres?.map((g:any)=>g.name),
   collection:base.belongs_to_collection?.id,
   people:(d.credits?.cast||base.credits?.cast||[]).filter((p:any)=>!p.adult&&p.id&&p.name).slice(0,16)
    .map((p:any)=>({id:p.id,name:p.name,role:p.character?.slice(0,120),photo:p.profile_path})),

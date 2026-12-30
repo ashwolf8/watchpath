@@ -123,6 +123,8 @@ const profiles=(()=>{
   if(/^p:forgot:(?:all|[mt]\d+-\d+-\d+|path-[a-z0-9-]{1,150}:\d+)$/.test(key)&&/^\d{1,15}$/.test(value))return Number(value)
   if(value.length>(key.startsWith('p:avatar:')?25000:3800))return
   const v=parse(value)
+  if(/^p:list:[a-f0-9]{12}$/.test(key)&&typeof v.name==='string'&&v.name.length<=60&&typeof v.deleted==='boolean'&&(v.deleted||v.name.trim()))return {name:v.name.trim(),deleted:v.deleted}
+  if(/^p:member:[a-f0-9]{12}:[mt][1-9]\d{0,9}$/.test(key)&&typeof v.title==='string'&&v.title.length<=500&&typeof v.active==='boolean')return {title:v.title,active:v.active,poster:/^\/[\w.-]+$/.test(v.poster)?v.poster:'',at:Number.isSafeInteger(v.at)?v.at:0}
   if(/^p:avoid:[mt][1-9]\d{0,9}$/.test(key)&&typeof v.title==='string'&&v.title.length<=500&&typeof v.hide==='boolean')return {title:v.title,hide:v.hide}
   if(key==='p:reminders'){
    if(![0,15,60,1440].includes(v.lead)||!Array.isArray(v.muted)||v.muted.length>500||v.muted.some(x=>typeof x!=='string'||!/^(?:[mt][1-9]\d{0,8}|tt\d{5,10})$/.test(x)))return
@@ -135,14 +137,22 @@ const profiles=(()=>{
    return {title:v.title,note:v.note,rating:v.rating,replays:v.replays,at:Number.isSafeInteger(v.at)?v.at:0,seed:/^[mt]tt\d{5,10}$/.test(v.seed)?v.seed:''}
  }
  function info(state,current='main'){
-  const people={main:{name:'Main',icon:avatars[0]}},journal={},dismissed={}
+  const people={main:{name:'Main',icon:avatars[0]}},journal={},dismissed={},lists={},members={}
   for(const [k,v] of Object.entries(state)){
+   if(k.startsWith('p:list:')){
+    const list=clean(k,v)
+    if(list&&!list.deleted)lists[k.slice(7)]=list.name
+   }
+   if(k.startsWith('p:member:')){
+    const [, ,key,id]=k.split(':'),item=clean(k,v)
+    if(item?.active)(members[key]??={})[id]=item
+   }
    if(k.startsWith('p:avatar:')){const person=clean(k,v);if(person)people[k.slice(9)]=person}
    if(k.startsWith('p:avoid:')&&clean(k,v)?.hide)dismissed[k.slice(8)]=clean(k,v).title
    if(k.startsWith('p:journal:')&&clean(k,v))journal[k.slice(10)]=clean(k,v)
   }
   const reminders=clean('p:reminders',state['p:reminders'])||{lead:0,quiet:null,muted:[]}
-  return {people,current,journal,reminders,dismissed}
+  return {people,current,journal,reminders,dismissed,lists,members}
  }
  function alerts(saved,reminders){
   const cutoff=new Date(Date.now()-172800000).toISOString().slice(0,10)
@@ -163,7 +173,7 @@ const profiles=(()=>{
     if(k.startsWith('p:catalog:t')&&k.endsWith('-0')&&(!Array.isArray(x.ranges)||x.ranges.some(pair=>!Array.isArray(pair)||pair.length!==2||!pair.every(n=>Number.isInteger(n)&&n>0&&n<100000))))continue
     if(typeof x.im!=='string'||!/^tt\d{5,10}$/.test(x.im))delete x.im
     result[k]=JSON.stringify(x)
-   }else if(/^p:(?:journal:|avoid:|forgot:)/.test(k)&&clean(k,v))result[k]=v
+   }else if(/^p:(?:journal:|avoid:|forgot:|list:|member:)/.test(k)&&clean(k,v))result[k]=v
    else if(/^(?:w:[a-z0-9-]+|e:[a-z0-9-]+:\d+|s:[a-z0-9-]+:[a-z0-9-]+)$/.test(k)&&k.length<210&&v===true)result[k]=true
    else if(/^r:[a-z0-9-]{1,150}$/.test(k)&&[1,2,3,4,5].includes(v))result[k]=v
    else if(/^p:(?:(?:played|length|resume):[a-z0-9-]{1,150}:\d+|(?:activity|follow|last):[a-z0-9-]{1,150}|time:\d{4}-\d\d-\d\d:[a-z0-9-]{1,155})$/.test(k)&&Number.isSafeInteger(v)&&v>=0&&v<(/played|activity/.test(k)?8640000000000000:86401))result[k]=v

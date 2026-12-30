@@ -32,7 +32,7 @@ export function comingSoon({el,btn,metadata,picture,lang,store,change,open,send,
    const label=el('strong',title);label.dir='auto';show.append(art,day,label)
    const action=btn('',()=>{
     if(store[id])return open([id,title])
-    change(id,{title:title.slice(0,500),state:1,release:date,poster:v.poster||'',genreIds:v.genreIds?.slice(0,6),origin:v.origin?.slice(0,4),anime:kind==='anime'||v.genreIds?.includes(16)&&v.language==='ja',list:'planned',listAt:Date.now()})
+    change(id,{title:title.slice(0,500),state:1,release:date,rating:v.rating,poster:v.poster||'',genreIds:v.genreIds?.slice(0,6),origin:v.origin?.slice(0,4),anime:kind==='anime'||v.genreIds?.includes(16)&&v.language==='ja',list:'planned',listAt:Date.now()})
     refresh()
    })
    const refresh=()=>{

@@ -197,6 +197,7 @@ globalThis.watchProgress=(()=>{
     const batch=s&&marks.get(key(id,s,0))
     const covered=batch&&batch.ranges.some(([a,b])=>n>=a&&n<=b)
     if(covered&&batch.at>=m.at)continue
+    if(!m.done&&m.seconds>0)(row.partial??=[]).push(m)
     row.count+=Number(m.done)-(covered?1:0)
    }
    if(m.at>=row.at){
@@ -216,7 +217,42 @@ globalThis.watchProgress=(()=>{
   }
   return list
  }
- return {parse,get,key,summaries,coord}
+ // Use actual playback lengths for started episodes and the series runtime for the rest.
+ function remaining(total,minutes,r,completed=false){
+  if(!Number.isInteger(total)||total<=0||total>100000)return null
+  const left=completed?0:Math.max(0,total-(r?.count||0))
+  const typical=minutes>0&&minutes<1440?Math.round(minutes*60):r?.last?.duration
+  const partial=r?.partial||[]
+  let seconds=0,unknown=0
+  for(const p of partial.slice(0,left)){
+   const duration=p.duration>0&&p.duration<86400?p.duration:typical
+   if(duration>0&&duration<86400)seconds+=Math.max(0,duration-p.seconds)
+   else unknown++
+  }
+  if(left>partial.length){
+   if(typical>0&&typical<86400)seconds+=(left-partial.length)*typical
+   else unknown++
+  }
+  seconds=unknown?null:seconds
+  const mins=Math.ceil(seconds/60),hours=Math.floor(mins/60)
+  const time=[hours?hours+'h':'',mins%60?mins%60+'m':''].filter(Boolean).join(' ')
+  return {left,seconds,time}
+ }
+ function line(result){
+  if(!result)return ''
+  const {left,time}=result
+  return left?left+' episode'+(left===1?'':'s')+' left'+(time?' · About '+time:''):'All episodes watched'
+ }
+ function path(f,total,done,read){
+  const partial=[]
+  let count=0
+  for(let n=1;n<=total;n++){
+   if(done(n))count++
+   else if(Number(read('resume:'+f.id+':'+n))>0)partial.push({seconds:Number(read('resume:'+f.id+':'+n)),duration:Number(read('length:'+f.id+':'+n))})
+  }
+  return line(remaining(total,f.minutes/total,{count,partial}))
+ }
+ return {parse,get,key,summaries,coord,remaining,line,path}
 })()
 
 
@@ -254,11 +290,17 @@ const discovery=(()=>{
    if(!Array.isArray(raw.items))return false
    const list=raw.items.filter(x=>valid(x?.id)&&typeof x.title==='string'&&x.title.trim()).map(x=>({
     genreIds:Array.isArray(x.genreIds)?x.genreIds:null,origin:Array.isArray(x.origin)?x.origin:null,
+    runtime:Number(x.runtime)||0,episodes:Number(x.episodes)||0,
     rating:Number(x.rating)||0,id:x.id,title:x.title.slice(0,300),original:typeof x.original==='string'?x.original.slice(0,300):'',
     poster:/^\/[\w-]+\.(jpg|png|webp)$/.test(x.poster)?x.poster:'',
     date:/^\d{4}-\d\d-\d\d$/.test(x.date)?x.date:''
    }))
-   for(const item of list)cards.set(item.id,item)
+   for(const item of list){
+    const prev=cards.get(item.id)
+    if(!item.runtime&&prev?.runtime)item.runtime=prev.runtime
+    if(!item.episodes&&prev?.episodes)item.episodes=prev.episodes
+    cards.set(item.id,item)
+   }
    if(/^[mt](?:tt)?[0-9]\d{0,9}$/.test(raw.seed))suggestions.set(raw.seed,{list,source:raw.source})
    if(feed&&list.length)trending=list
    return list.length>0
@@ -347,7 +389,7 @@ const discovery=(()=>{
   for(const key of keys)requested.set(key,Date.now())
   return keys.join(',')
  }
- function resume(paths,read,saved,identify=f=>f.im){
+ function resume(paths,read,saved,identify=f=>f.im,hiddenOnly=false){
   const listed=new Set()
   const rows=paths.map(f=>{
    const n=Number(read('last:'+f.id))||0
@@ -358,7 +400,7 @@ const discovery=(()=>{
   const ordered=rows.concat(catalog(saved)).filter(r=>{
    r.hide='hide:'+(r.f?'path-'+r.f.id:'catalog-'+r.id)
    const hidden=Number(read(r.hide))
-   return !hidden||r.at>hidden
+   return hiddenOnly?!!hidden&&r.at<=hidden:!hidden||r.at>hidden
   }).sort((a,b)=>(b.rank||b.at)-(a.rank||a.at))
   return ordered.filter(r=>{
    const f=r.f,im=f?identify(f):r.im
@@ -498,20 +540,65 @@ const discovery=(()=>{
     const poster=item?.poster||(typeof b.poster==='string'&&/^\/[\w-]+\.(jpg|png|webp)$/.test(b.poster)?b.poster:'')
     const r=progress.get(id),status=libraryStatus.of(b,r,returned.has(id)),watched=status==='completed'
     if(list&&status!==list)continue
-    out.push({id,title,original:item?.original||b.title,kind,poster,status,watched,pct:watched?100:r?.pct,
+    const total=id[0]==='m'?1:Math.max(item?.episodes||0,b.episodes||0,r?.last.total||0)
+    const estimate=watchProgress.remaining(total,item?.runtime||b.runtime,r,watched)
+    const partial=(r?.partial||[]).reduce((v,k)=>v+(k.duration>k.seconds?k.seconds/k.duration:0),0)
+    const seriesPct=total?Math.min(99,Math.floor(100*((r?.count||0)+partial)/total)):0
+    const percent=watched?100:id[0]==='t'&&total?seriesPct:r?.pct||0
+    out.push({id,title,original:item?.original||b.title,kind,poster,status,watched,pct:percent||r?.pct,
+     progress:percent,added:Number(b.addedAt)||0,rating:Number(item?.rating||b.rating)||0,date:Date.parse(item?.date||b.release)||-Infinity,
+     left:estimate?.seconds??null,time:estimate?.time||'',
      sub:({tv:'TV Show',movie:'Movie',anime:'Anime'})[kind]+' · '+libraryStatus.labels[status]+(!watched&&r?.count&&Number.isSafeInteger(r.last.total)&&r.last.total?' · '+r.count+'/'+r.last.total:'')})
    }catch{}
   }
   return out
  }
  const libraryRequests=new Map()
- function needed(rows){
+ function needed(rows,sort){
   const now=Date.now()
-  const ids=rows.filter(r=>!cards.has(r.id)&&now-(libraryRequests.get(r.id)||0)>60000).slice(0,6).map(r=>r.id)
+  const ids=rows.filter(r=>{
+   if(now-(libraryRequests.get(r.id)||0)<=60000)return false
+   const card=cards.get(r.id)
+   return !card||sort==='left'&&r.left==null||sort==='progress'&&r.id.startsWith('t')&&!card.episodes
+  }).slice(0,6).map(r=>r.id)
   for(const id of ids)libraryRequests.set(id,now)
   return ids
  }
- return {profile,seedRequest,personalize,card:id=>cards.get(id),update,resume,scanKeys,catalog,missing,picks,indexAnime,bookmarks,needed}
+ const sorts={added:'Recently added',rating:'Top rated',date:'Newest release',progress:'Most progress',left:'Least time left',title:'Title A–Z'}
+ function sorted(rows,sort){
+  if(sort==='title')return rows.sort((a,b)=>a.title.localeCompare(b.title))
+  if(sort==='left')return rows.sort((a,b)=>Number(a.watched)-Number(b.watched)||(a.left??Infinity)-(b.left??Infinity))
+  const field=({rating:'rating',progress:'progress',date:'date',added:'added'})[sort]||'added'
+  return rows.sort((a,b)=>b[field]-a[field])
+ }
+ // The profile supplies the same exclusions and genre preferences as Discover.
+ function surprises(saved,p){
+  const today=new Date().toISOString().slice(0,10)
+  const {recommended,because,trends}=personalize(p,true,[],[])
+  const started=watchProgress.summaries(p.marks)
+  const result=new Map()
+  for(const x of [...bookmarks(saved),...recommended,...because,...trends]){
+   const r=started.get(x.id)
+   if(result.has(x.id)||p.blocked.has(x.id)||p.seen(x)||r?.count||r?.partial?.length||x.status&&x.status!=='planned')continue
+   let b
+   try{b=JSON.parse(saved[x.id]||'{}')}catch{continue}
+   const card=cards.get(x.id),release=card?.date||b?.release
+   if(release&&release>today||b?.list==='watching')continue
+   const genres=card?.genreIds||b?.genreIds||[]
+   const boost=genres.reduce((n,g)=>n+Math.max(-1,Math.min(3,p.affinities.get(g)||0)),0)
+   result.set(x.id,{id:x.id,title:x.title,poster:x.poster,source:x.status?'Plan to Watch':trends.includes(x)?'Trending':'Recommended',weight:Math.max(1,(x.status?6:trends.includes(x)?1:4)+boost)})
+  }
+  return [...result.values()]
+ }
+ function caption(r,sort){
+  if(sort==='rating')return r.rating?'★ '+r.rating.toFixed(1)+' / 10':'Unrated'
+  if(sort==='date')return Number.isFinite(r.date)?new Date(r.date).toISOString().slice(0,10):'Date unknown'
+  if(sort==='progress')return r.progress+'% watched'
+  if(r.time)return '~'+r.time+' left'
+  if(sort==='left')return r.left===0?'Finished':'Runtime unknown'
+  return ''
+ }
+ return {caption,sorts,sorted,surprises,profile,seedRequest,personalize,card:id=>cards.get(id),update,resume,scanKeys,catalog,missing,picks,indexAnime,bookmarks,needed}
 })()
 
 // The two clients share local calendar boundaries and the same statistics.

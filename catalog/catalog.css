@@ -390,3 +390,14 @@ dialog.personal:focus{outline:0}.personal-body button:focus-visible,.month-grid 
 @media(max-width:490px){.soon-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:22px 12px}.soon-tabs button{flex:auto;font-size:14px;padding-inline:8px}.soon-title strong{font-size:15px}}
 
 .soon-fallback{display:grid;height:100%;place-items:center;font-size:17px;padding:12px 12px 46px;text-align:center;overflow-wrap:anywhere;color:#f1f4f9}
+
+.new-list,.list-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.new-list input{flex:1 1 125px}
+.list-row button{min-width:0;flex:1 0 auto}
+.list-row .list-item{display:flex;flex:1 1 132px;gap:12px;align-items:center;text-align:start}
+.list-item img{width:38px;height:56px;object-fit:cover;border-radius:5px}
+.list-item span{min-width:0}
+.list-results{display:grid;gap:8px;grid-template-columns:minmax(0,1fr)}
+.surprise-card{text-align:center;display:grid;justify-items:center;gap:10px}
+.surprise-card img{max-height:36dvh;max-width:70%;object-fit:contain;border-radius:14px}
+.surprise-card .hint{color:var(--accent);font-weight:600}

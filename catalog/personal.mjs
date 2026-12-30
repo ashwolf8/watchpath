@@ -1,4 +1,4 @@
-import {accountTools} from './account-tools.mjs?v=3440'
+import {accountTools} from './account-tools.mjs?v=3450'
 // Profile, review and reminder editors run in the same catalog on both devices.
 export function editors({el,btn,send,app,personal}){
  const {people,current,journal,reminders}=personal
@@ -148,5 +148,120 @@ export function editors({el,btn,send,app,personal}){
   })
   b.dataset.reminder=id;b.title='Toggle release notifications for this title';return b
  }
- return {review,reviews,accounts,preferences,mute,exportFile,...tools}
+ // Store membership separately so edits to different titles sync independently.
+ const lists=personal.lists||{},members=personal.members||{}
+ function membership(key,item,active){
+  const {id,title,poster}=item
+  const record={title:title.slice(0,500),poster:poster||'',active,at:Date.now()}
+  if(active)(members[key]??={})[id]=record
+  else if(members[key])delete members[key][id]
+  write('p:member:'+key+':'+id,record)
+ }
+ function listName(body,key,done){
+  const form=el('form',null,'new-list'),input=el('input'),error=note()
+  input.placeholder='List name';input.maxLength=60;input.required=true
+  input.setAttribute('aria-label','List name')
+  input.value=lists[key]||''
+  const submit=el('button',key?'Save name':'Create list','primary')
+  form.append(input,submit)
+  form.onsubmit=e=>{
+   e.preventDefault()
+   const name=input.value.trim()
+   if(!name){error.textContent='Enter a list name.';return}
+   if(Object.keys(lists).some(k=>k!==key&&lists[k].toLowerCase()===name.toLowerCase())){error.textContent='That name is already in use.';return}
+   const id=key||Array.from(crypto.getRandomValues(new Uint8Array(6)),v=>v.toString(16).padStart(2,'0')).join('')
+   lists[id]=name;write('p:list:'+id,{name,deleted:false})
+   done(id)
+  }
+  body.append(form,error)
+ }
+ function chooseList(item){
+  const {body,d}=panel('Add to list')
+  function draw(){
+   body.replaceChildren(el('h3',item.title))
+   for(const [key,name] of Object.entries(lists)){
+    const active=!!members[key]?.[item.id]
+    const b=btn((active?'✓  ':'＋  ')+name,()=>{membership(key,item,!active);draw()})
+    b.setAttribute('aria-pressed',String(active));body.append(b)
+   }
+   listName(body,null,key=>{membership(key,item,true);draw()})
+   body.append(btn('Done',()=>d.close()))
+  }
+  draw()
+ }
+ function customLists(open,picture,store){
+  const {body}=panel('My lists',true)
+  let key
+  function draw(){
+   body.replaceChildren()
+   if(!lists[key]){
+    listName(body,null,id=>{key=id;draw()})
+    if(!Object.keys(lists).length)body.append(note('Create a list here or choose Add to list on a movie, show or anime.'))
+    for(const [id,name] of Object.entries(lists)){
+     const n=Object.keys(members[id]||{}).length
+     body.append(btn(name+'  ·  '+n+(n===1?' title':' titles')+'  ›',()=>{key=id;draw()}))
+    }
+    return
+   }
+   const menu=el('div',null,'list-row')
+   menu.append(btn('‹ All lists',()=>{key=null;draw()}),btn('Rename',()=>{
+    const {body,d}=panel('Rename list')
+    listName(body,key,()=>{draw();d.close()})
+   }),btn('Delete',()=>{
+    const {body,d}=panel('Delete list?')
+    body.append(note('Delete “'+lists[key]+'”? Saved titles and progress will stay in your library.'),btn('Delete list',()=>{
+     write('p:list:'+key,{name:'',deleted:true});delete lists[key];delete members[key];key=null;d.close();draw()
+    }),btn('Cancel',()=>d.close()))
+   }))
+   body.append(menu,el('h3',lists[key]))
+   const rows=Object.entries(members[key]||{}).sort((a,b)=>b[1].at-a[1].at)
+   if(!rows.length)body.append(note('Choose Add to list on any title or add a saved title below.'))
+   for(const [id,v] of rows){
+    const row=el('div',null,'list-row'),b=btn('',()=>open([id,v.title]),'list-item')
+    if(v.poster){const img=el('img');img.src=picture(v.poster);img.loading='lazy';img.alt='';b.append(img)}
+    const label=el('span',v.title);label.dir='auto';b.append(label)
+    const remove=btn('Remove',()=>{membership(key,{id,...v},false);draw()})
+    remove.setAttribute('aria-label','Remove '+v.title+' from list')
+    row.append(b,remove);body.append(row)
+   }
+   const rest=Object.entries(store).filter(([id])=>!members[key]?.[id])
+   if(rest.length)body.append(btn('Add saved titles',()=>{
+    const {body,d}=panel('Add saved titles'),q=el('input'),results=el('div',null,'list-results')
+    q.type='search';q.placeholder='Search saved titles';q.setAttribute('aria-label',q.placeholder)
+    const show=()=>{
+     results.replaceChildren()
+     for(const [id,v] of rest.filter(([,v])=>v.title.toLowerCase().includes(q.value.toLowerCase()))){
+      const active=!!members[key]?.[id]
+      const b=btn((active?'✓  ':'＋  ')+v.title,()=>{membership(key,{...v,id},!active);show();draw()})
+      b.setAttribute('aria-pressed',String(active));results.append(b)
+     }
+     if(!results.childElementCount)results.append(note('No saved titles match.'))
+    }
+    q.oninput=show;body.append(q,btn('Done',()=>d.close(),'primary'),results);show()
+   },'primary'))
+  }
+  draw()
+  return draw
+ }
+ function surprise(open,picture){
+  const {body}=panel('Surprise me',true)
+  const choices=personal.choices||[]
+  let pool=choices.slice(),last
+  function draw(){
+   if(!choices.length){body.replaceChildren(note('No unwatched picks yet. Save something to Plan to Watch, or try again when Discover has loaded.'));return}
+   if(!pool.length)pool=choices.filter(x=>x!==last)
+   if(!pool.length)return
+   let n=Math.random()*pool.reduce((s,v)=>s+v.weight,0)
+   const pick=pool.find(v=>(n-=v.weight)<0)||pool[0]
+   last=pick;pool=pool.filter(x=>x!==pick)
+   const card=el('div',null,'surprise-card')
+   if(pick.poster){const img=el('img');img.src=picture(pick.poster);img.alt='';card.append(img)}
+   card.append(note(pick.source),el('h3',pick.title))
+   body.replaceChildren(card,btn('View title',()=>open([pick.id,pick.title]),'primary'))
+   if(choices.length>1)body.append(btn('Pick another',draw))
+  }
+  draw()
+  return ()=>{}
+ }
+ return {chooseList,customLists,surprise,review,reviews,accounts,preferences,mute,exportFile,...tools}
 }

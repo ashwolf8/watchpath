@@ -35,7 +35,39 @@ function watchControls(stop,delay=10,saveDelay=()=>{}){
  for(const n of [3,5,10,15,30])wait.add(new Option('Next in '+n+'s',n))
  wait.value=String([3,5,10,15,30].includes(delay)?delay:10)
  wait.onchange=()=>saveDelay(Number(wait.value))
- function clear(){deadline=0;clearTimeout(timer);clearTimeout(failed);document.removeEventListener('visibilitychange',check);bar.remove()}
+ // Keep a real button outside the cross-origin frame. Taps on video stay with the player.
+ let playing=false,idle,root,hidden=false
+ const reveal=document.createElement('button')
+ reveal.type='button';reveal.textContent='Show controls'
+ reveal.style.cssText='align-self:center;justify-self:center;margin:4px auto;padding:0 16px;min-height:44px;max-width:100%;color:white;background:#222833;border:1px solid #394251;border-radius:12px;font:600 13px system-ui;touch-action:manipulation'
+ const style=document.createElement('style')
+ style.textContent='.wp-quiet>.wp-transport,.wp-quiet>footer,.wp-quiet>.catalog-controls,.wp-quiet>#status{display:none!important}'
+ function compact(on){
+  hidden=on
+  root?.classList.toggle('wp-quiet',on)
+  reveal.style.display=on?'block':'none'
+ }
+ function schedule(){
+  clearTimeout(idle)
+  if(playing&&!hidden)idle=setTimeout(()=>{
+   if(!playing||!frame?.isConnected||root.querySelector('select:focus, :focus-visible:not(iframe):not(.wp-close)')?.closest('.wp-transport,footer,.catalog-controls'))return
+   compact(true)
+  },3500)
+ }
+ function wake(e){
+  if(e?.type==='pointermove'&&(e.pointerType!=='mouse'||e.target===reveal))return
+  if(e?.target===reveal&&e.type!=='click')return
+  if(hidden)compact(false)
+  schedule()
+ }
+ reveal.onclick=()=>{wake();bar.querySelector('button')?.focus({preventScroll:true})}
+ const events=['pointermove','pointerdown','keydown','focusin','focusout']
+ function detach(){
+  clearTimeout(idle)
+  for(const name of events)root?.removeEventListener(name,wake)
+  compact(false);style.remove();reveal.remove();playing=false
+ }
+ function clear(){detach();deadline=0;clearTimeout(timer);clearTimeout(failed);document.removeEventListener('visibilitychange',check);bar.remove()}
  function check(){
   clearTimeout(timer)
   if(!deadline)return
@@ -56,9 +88,13 @@ function watchControls(stop,delay=10,saveDelay=()=>{}){
    if(prev){const b=control('button','Previous episode');b.textContent='‹ Prev';b.className='prior';b.onclick=prev;bar.prepend(b)}
    wait.hidden=!series
    if(!series)wait.style.display='none';else wait.style.display=''
-   stage.after(bar)
+   detach();root=stage.parentElement
+   stage.after(bar,reveal);root.append(style)
+   for(const name of events)root.addEventListener(name,wake)
   },
   event(event,n,reload){
+   if(event==='play'&&!playing){playing=true;schedule()}
+   if(['pause','ended','error','waiting'].includes(event)){playing=false;wake()}
    if(event==='play'||event==='ended')clearTimeout(failed)
    if(event==='duration'&&Number.isFinite(n)&&n>0&&n<86400)duration=n
    if(event==='time'&&Number.isFinite(n)&&n>=0&&n<=duration)position=n

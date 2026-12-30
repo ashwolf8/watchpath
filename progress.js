@@ -274,6 +274,7 @@ function getPersonal(kind){
  data.pending=!!Object.keys(outbox).length
  if(kind==='profiles')data.backup=portableLibrary()
  if(kind==='history')data.history=historyRows()
+ if(kind==='surprise')data.choices=discovery.surprises(discoverData(),webProfile())
  if(kind.startsWith('review:')){
   const f=items.find(f=>'review:'+f.id===kind)
   if(f)data.path={id:'path-'+f.id,title:f.title,rating:2*(myScores[f.id]||0),seed:(totals[f.id]?'t':'m')+(f.im||guide[f.id]?.im?.[0])}
@@ -294,7 +295,7 @@ function storePersonal(records){
  const a=JSON.parse(deviceStore.getItem('wp:personal')||'{}'),b=JSON.parse(rawStore.getItem(accountBase+'wp:people')||'{}')
  let changed=false
  for(const [key,row] of Object.entries(records)){
-  if(!/^p:(journal:|reminders$|avatar:|forgot:|avoid:)/.test(key)||!profiles.clean(key,row[2]))continue
+  if(!/^p:(journal:|reminders$|avatar:|forgot:|avoid:|list:|member:)/.test(key)||!profiles.clean(key,row[2]))continue
   const store=key.startsWith('p:avatar:')?b:a
   if(store[key]!==row[2]){store[key]=row[2];changed=true}
  }
