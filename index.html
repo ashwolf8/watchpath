@@ -123,7 +123,7 @@ button:focus-visible,summary:focus-visible{outline:2px solid var(--green);outlin
 @media(min-width:681px){#heading button{color:var(--green)}}
 </style>
 <header><div class="row spread"><a href="./" class=brand onclick="event.preventDefault();hub('home')" aria-label="WatchPath home"><svg viewBox="0 0 36 36" fill="#c1fa65"><path d="M3 4Q3 1 6 3L29 16Q33 18 29 20L6 33Q3 35 3 32L3 24L14 18L3 12Z"/><path fill="#0c0e12" d="M3 9L19 18L3 27Z"/><path d="M1 13L10 18L1 23Z"/></svg>WatchPath</a><nav aria-label="Main"></nav><div class="row headerActions"><button type="button" class="wp-bell" id="wp-notifications" aria-label="Notifications" aria-haspopup="dialog"></button><a id="signIn" href="./account.html?v=9">Sign in</a><button class=plain id=settings aria-label=Settings></button></div></div></header>
-<link rel="stylesheet" href="watch.css?v=3430"><main><div id="library"></div><div id="planner"><div class="row spread top"><div><div class=cap>Road to</div><button class=target aria-label="Choose movie" onclick="pickTarget()"><h1></h1><svg viewBox="0 0 20 20"><path d="M3 7L10 14L17 7" stroke="currentColor" stroke-width="2" fill="none"/></svg></button><select aria-label="Target movie" id=targetMovie></select><button id=targetInfo class=plain onclick="why(targetMeta().id,true)">Movie details ›</button></div><div id=paths class=tabs></div></div>
+<link rel="stylesheet" href="watch.css?v=3440"><main><div id="library"></div><div id="planner"><div class="row spread top"><div><div class=cap>Road to</div><button class=target aria-label="Choose movie" onclick="pickTarget()"><h1></h1><svg viewBox="0 0 20 20"><path d="M3 7L10 14L17 7" stroke="currentColor" stroke-width="2" fill="none"/></svg></button><select aria-label="Target movie" id=targetMovie></select><button id=targetInfo class=plain onclick="why(targetMeta().id,true)">Movie details ›</button></div><div id=paths class=tabs></div></div>
 <div id=hero></div><div class=progress></div>
 <div id=heading class="row spread"></div>
 <div class=row id=filters hidden><input placeholder="Search your watchlist" aria-label="Search your watchlist" id=search><div id=types class=tabs></div><button id=filter></button></div>
@@ -135,7 +135,7 @@ button:focus-visible,summary:focus-visible{outline:2px solid var(--green);outlin
   <select id="phaseFilter"><option value="all">All phases</option></select>
   <select id="relevance"><option value="all">All priorities</option><option value="essential">Essential</option><option value="useful">Useful</option><option value="completion">Completion</option></select>
   <select id="status"><option value="all">All statuses</option><option value="skipped">Skipped</option><option value="unwatched">Unwatched</option><option value="watched">Watched</option></select>
-<button class=primary onclick="options.close()">Show results</button><button class=plain onclick="resetFilters();draw()">Clear filters</button></dialog><select id=phaseActionSelect hidden></select><script src="player.js?v=3430"></script><script src="cloud.js?v=9"></script><script>
+<button class=primary onclick="options.close()">Show results</button><button class=plain onclick="resetFilters();draw()">Clear filters</button></dialog><select id=phaseActionSelect hidden></select><script src="player.js?v=3440"></script><script src="cloud.js?v=3440"></script><script>
 const accountId=typeof cloud==='object'&&cloud.owner()
 const rawStore=(()=>{try{const store=window.localStorage;store.setItem('wp-test','1');store.removeItem('wp-test');return store}catch{document.getElementById('localNotice').textContent='Storage is unavailable. Changes last only until this page closes.';const m=new Map();return {getItem:k=>m.get(k),setItem:(k,v)=>m.set(k,v),removeItem:k=>m.delete(k)}}})()
 const accountBase=accountId?accountId+':':''
@@ -812,7 +812,7 @@ function positionPanel(value){
  deviceStore.setItem('watchpath-panel-position',value)
 }
 positionPanel(deviceStore.getItem('watchpath-panel-position')||'static')
-</script><script src="ios/Resources/Controls.js?v=3430"></script><script src="progress.js?v=3430"></script><script src="ios/Resources/Library.js?v=3430"></script><script src="ios/Resources/EpisodeTypes.js?v=3430"></script><script src="ios/Resources/Releases.js?v=3430"></script><script src="alerts.js?v=3430"></script><script src="hub.js?v=3430"></script><script>
+</script><script src="ios/Resources/Controls.js?v=3440"></script><script src="progress.js?v=3440"></script><script src="ios/Resources/Library.js?v=3440"></script><script src="ios/Resources/EpisodeTypes.js?v=3440"></script><script src="ios/Resources/Releases.js?v=3440"></script><script src="alerts.js?v=3440"></script><script src="hub.js?v=3440"></script><script>
 populateTargets();draw();startReleases();
 // Keep the account entry point available even if sync is offline.
 if(accountId&&typeof beginSync==='function'){

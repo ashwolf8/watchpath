@@ -16,7 +16,8 @@ static NSString *versionLine(void) {
 }
 static NSString *const storage=@"watchpath.v2.personal";
 static CGRect box(double x,double y,double w,double h){return (CGRect){{x,y},{w,h}};}
-static UIColor *rgb(unsigned n){return [UIColor colorWithRed:(n>>16)/255.0 green:((n>>8)&255)/255.0 blue:(n&255)/255.0 alpha:1];}
+static unsigned themeAccent=0xc1fa65;
+static UIColor *rgb(unsigned n){if(n==0xc1fa65)n=themeAccent;return [UIColor colorWithRed:(n>>16)/255.0 green:((n>>8)&255)/255.0 blue:(n&255)/255.0 alpha:1];}
 static NSString *readFile(NSString *n,NSString *type){
  NSString *path=[[NSBundle mainBundle] pathForResource:n ofType:type]; return path?[NSString stringWithContentsOfFile:path encoding:4 error:0]:0;
 }
@@ -85,6 +86,7 @@ static NSString *readFile(NSString *n,NSString *type){
 @interface WPCatalog : UIViewController <WKScriptMessageHandler,WKNavigationDelegate>
 @property(nonatomic,strong) WKWebView *web;
 @property(nonatomic,copy) NSString *initial;
+@property(nonatomic,copy) void (^privateRequest)(NSNumber *,NSDictionary *);
 @property(nonatomic,copy) void (^openPath)(NSString *);
 @property(nonatomic,copy) void (^store)(NSString *,NSString *);
 @end
@@ -109,7 +111,7 @@ static NSString *readFile(NSString *n,NSString *type){
  [self loadCatalog];
 }
 - (void)loadCatalog {
- [self.web loadRequest:[NSURLRequest requestWithURL:[NSURL URLWithString:@"https://getwatchpath.com/catalog/?v=3430"] cachePolicy:NSURLRequestReloadIgnoringLocalCacheData timeoutInterval:25]];
+ [self.web loadRequest:[NSURLRequest requestWithURL:[NSURL URLWithString:@"https://getwatchpath.com/catalog/?v=3440"] cachePolicy:NSURLRequestReloadIgnoringLocalCacheData timeoutInterval:25]];
 }
 - (void)closeCatalog {
  [self.web.configuration.userContentController removeScriptMessageHandlerForName:@"catalog"];
@@ -147,6 +149,9 @@ static NSString *readFile(NSString *n,NSString *type){
   share.popoverPresentationController.barButtonItem=self.navigationItem.rightBarButtonItem;
   share.completionWithItemsHandler=^(UIActivityType type,BOOL completed,NSArray *items,NSError *error){[NSFileManager.defaultManager removeItemAtURL:file error:nil];};
   [self presentViewController:share animated:YES completion:nil];return;
+ }
+ if([msg[@"action"] isEqualToString:@"private"]&&self.privateRequest&&[msg[@"id"] isKindOfClass:NSNumber.class]&&[msg[@"value"] isKindOfClass:NSDictionary.class]&&[m.body length]<8000){
+  self.privateRequest(msg[@"id"],msg[@"value"]);return;
  }
  if([msg[@"action"] isEqualToString:@"exit"])[self closeCatalog];
  else if([msg[@"action"] isEqualToString:@"watchPath"]&&[msg[@"id"] isKindOfClass:NSString.class]&&self.openPath){
@@ -260,6 +265,7 @@ static NSString *readFile(NSString *n,NSString *type){
  NSString *alertOwner,*alertSnapshot;
  NSInteger alertEpoch,inboxEpoch;
  NSCache *posterCache;
+ NSURLSession *posterSession;
  NSMutableDictionary<NSString *,NSHashTable<UIImageView *> *> *posterRequests;
  NSString *requestedCards;
  BOOL discoverVisible;
@@ -316,6 +322,11 @@ static NSString *readFile(NSString *n,NSString *type){
  JSValue *result=[js[@"setup"] callWithArguments:@[catalog,saved,[NSUUID UUID].UUIDString]];
  if(!result||js.exception){[self problem:@"Could not open progress. Your saved data was retained."];return;}
  reconnect=[result toBool];
+ NSURLSessionConfiguration *posterConfig=NSURLSessionConfiguration.defaultSessionConfiguration;
+ posterConfig.URLCache=[[NSURLCache alloc] initWithMemoryCapacity:6*1024*1024 diskCapacity:80*1024*1024 diskPath:@"WatchPathArt"];
+ posterConfig.HTTPMaximumConnectionsPerHost=4;
+ posterConfig.HTTPCookieStorage=nil;
+ posterSession=[NSURLSession sessionWithConfiguration:posterConfig];
  posterCache=[NSCache new];posterCache.countLimit=90;posterCache.totalCostLimit=36*1024*1024;
  posterRequests=[NSMutableDictionary new];
  NSString *snapshot=[NSUserDefaults.standardUserDefaults stringForKey:@"wp.trending.v1"];
@@ -334,7 +345,11 @@ static NSString *readFile(NSString *n,NSString *type){
  checkLogin=[self button:@"Check sign-in" style:@"lime" size:14 tag:-6];
  checkLogin.hidden=1;[self.view addSubview:checkLogin];
  __weak WatchPathController *weakSelf=self;
- [NSTimer scheduledTimerWithTimeInterval:30 repeats:1 block:^(NSTimer *t){[weakSelf sync];[weakSelf refreshCatalog];}];
+ NSTimer *refreshTimer=[NSTimer scheduledTimerWithTimeInterval:30 repeats:1 block:^(NSTimer *t){
+  if(UIApplication.sharedApplication.applicationState!=UIApplicationStateActive)return;
+  [weakSelf sync];[weakSelf refreshCatalog];
+ }];
+ refreshTimer.tolerance=5;
  [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(syncOnWake:) name:UIApplicationDidBecomeActiveNotification object:nil];
  launched=1;
  alertOwner=[NSUserDefaults.standardUserDefaults stringForKey:@"wp.episodeAlerts.owner"];
@@ -414,7 +429,7 @@ static NSString *readFile(NSString *n,NSString *type){
  [waiting addObject:image];
  NSURL *url=[NSURL URLWithString:[@"https://image.tmdb.org/t/p/w342" stringByAppendingString:path]];
  NSURLRequest *request=[NSURLRequest requestWithURL:url cachePolicy:NSURLRequestUseProtocolCachePolicy timeoutInterval:18];
- [[[NSURLSession sharedSession] dataTaskWithRequest:request completionHandler:^(NSData *data,NSURLResponse *response,NSError *error){
+ [[posterSession dataTaskWithRequest:request completionHandler:^(NSData *data,NSURLResponse *response,NSError *error){
   UIImage *poster=nil;
   if(!error&&data.length&&data.length<=2500000&&[(NSHTTPURLResponse *)response statusCode]==200)
    poster=[UIImage imageWithData:data];
@@ -486,6 +501,10 @@ static NSString *readFile(NSString *n,NSString *type){
  }] resume];
 }
 
+- (void)didReceiveMemoryWarning {
+ [super didReceiveMemoryWarning];
+ [posterCache removeAllObjects];
+}
 - (void)syncOnWake:(NSNotification*)note {if(launched){[self refreshCatalog];[self updateEpisodeAlerts];[self refreshBellPermission];[self episodeTap];}if(launched&&ready)[self sync];}
 - (void)viewDidAppear:(BOOL)anim {
  [super viewDidAppear:anim];
@@ -586,6 +605,7 @@ static NSString *readFile(NSString *n,NSString *type){
  @try { [self paint:top]; } @catch(...) { [self step:@"Rendering"];[self problem:@"Unable to complete this step"]; }
 }
 - (void)paint:(BOOL)top {
+ themeAccent=[[self run:@"activeColor"] toUInt32];
  NSArray *model=[[self run:@"render"] toArray];
  if(js.exception||model.count<4){[self problem:@"Planner returned an invalid screen"];return;}
  if(![model[2] isEqualToString:@"Inbox"])[self clearNoticeUndo];
@@ -609,8 +629,14 @@ static NSString *readFile(NSString *n,NSString *type){
   }else if([kind isEqualToString:@"image"]){
    UIImageView *iv=[UIImageView new];iv.backgroundColor=rgb(0x1b1e26);
    NSString *p=[[NSBundle mainBundle] pathForResource:([s hasPrefix:@"lib-"]?[[s componentsSeparatedByString:@"-season-"] firstObject]:s) ofType:@"webp" inDirectory:@"Posters"];
-   if([style isEqualToString:@"remote"])[self loadPoster:s into:iv];
-   else if(p)iv.image=[UIImage imageWithContentsOfFile:p];
+   if([style isEqualToString:@"avatar"]&&[s hasPrefix:@"data:image/jpeg;base64,"]&&s.length<25000){
+    iv.image=[UIImage imageWithData:[[NSData alloc] initWithBase64EncodedString:[s substringFromIndex:23] options:0]];
+   }else if([style isEqualToString:@"remote"])[self loadPoster:s into:iv];
+   else if(p){
+    UIImage *local=[posterCache objectForKey:p];
+    if(!local){local=[UIImage imageWithContentsOfFile:p];if(local)[posterCache setObject:local forKey:p cost:(NSUInteger)(local.size.width*local.size.height*4)];}
+    iv.image=local;
+   }
    iv.contentMode=2;iv.clipsToBounds=1;iv.layer.cornerRadius=13;v=iv;
   }else if([kind isEqualToString:@"bar"]){
    v=[UIView new];v.backgroundColor=rgb([style isEqualToString:@"lime"]?0xc1fa65:0x2b2e36);v.layer.cornerRadius=3;
@@ -715,6 +741,26 @@ static NSString *readFile(NSString *n,NSString *type){
   vc.initial=[[js[@"catalogState"] callWithArguments:@[kind]] toString];
   __weak WatchPathController *weakSelf=self;
   __weak WPCatalog *weakCatalog=vc;
+  vc.privateRequest=^(NSNumber *requestId, NSDictionary *payload){
+   WatchPathController *c=weakSelf;
+   if(!c||!weakCatalog)return;
+   void (^reply)(NSDictionary *)=^(NSDictionary *result){
+    [weakCatalog.web callAsyncJavaScript:@"window.watchReply(token,result)" arguments:@{@"token":requestId,@"result":result} inFrame:nil inContentWorld:WKContentWorld.pageWorld completionHandler:nil];
+   };
+   NSString *owner=[[c run:@"accountOwner"] toString];
+   if(!owner.length||!c->ready||![c->auth.URL.absoluteString isEqualToString:endpoint]){reply(@{@"status":@"offline"});return;}
+   [c->auth callAsyncJavaScript:@"return await window.wpAccount.tools(payload,owner)" arguments:@{@"payload":payload,@"owner":owner} inFrame:nil inContentWorld:WKContentWorld.pageWorld completionHandler:^(id res,NSError *error){
+    WatchPathController *live=weakSelf;
+    if(!live||!weakCatalog||![owner isEqualToString:[[live run:@"accountOwner"] toString]])return;
+    if(error||![res isKindOfClass:NSDictionary.class]){reply(@{@"status":@"offline"});return;}
+    if([payload[@"op"] isEqual:@"enter"]&&[res[@"status"] isEqual:@"ok"]&&[payload[@"slot"] isKindOfClass:NSString.class]){
+     if([[live->js[@"catalogWrite"] callWithArguments:@[@"switch",payload[@"slot"]]] toBool]){
+      [live clearNoticeUndo];[live refresh:1];[weakCatalog closeCatalog];return;
+     }
+    }
+    reply(res);
+   }];
+  };
   vc.openPath=^(NSString *path){
    WatchPathController *c=weakSelf;
    if(c&&[[c->js[@"openPath"] callWithArguments:@[path]] toBool])[c draw:1];
@@ -722,8 +768,9 @@ static NSString *readFile(NSString *n,NSString *type){
   vc.store=^(NSString *key,NSString *value){
    WatchPathController *c=weakSelf;
    if(!c)return;
+   if([key isEqualToString:@"switch"]&&[[[c run:@"accountOwner"] toString] length])return;
    if([[c->js[@"catalogWrite"] callWithArguments:@[key,value]] toBool]){
-    if([key isEqualToString:@"switch"]||[key isEqualToString:@"restore"]){
+    if([key isEqualToString:@"switch"]||[key isEqualToString:@"reset-title"]||[key isEqualToString:@"restore"]){
      [c clearNoticeUndo];[c refresh:1];[weakCatalog closeCatalog];return;
     }
     weakCatalog.initial=[[c->js[@"catalogState"] callWithArguments:@[kind]] toString];

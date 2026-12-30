@@ -362,22 +362,21 @@ function viewing(f){
  if(info&&n)info.text=epLabel(f,n)+' · '+info.text
  return info
 }
+function historyRows(){return libraryTools.history(catalogSaves(),db.films,k=>state['p:'+k],state)}
 function recentPlays(){
- const rows=watchStats.history(catalogSaves())
- for(const f of db.films){
-  for(let n=f.episodes||0;n>=(f.episodes?1:0);n--){
-   const date=state['p:played:'+f.id+':'+n]
-   if(Number.isSafeInteger(date)&&date>0)rows.push({date,f,n})
-  }
- }
+ const rows=historyRows()
  head('Watch history')
  if(!rows.length)para('Movies and episodes you play will appear here.')
- for(const {date,f,n,title} of rows.sort((a,b)=>b.date-a.date).slice(0,15)){
-  label(title||f.title+(n?' · '+epLabel(f,n):''),16,y,343,38,15)
+ else line('Manage history   ›',()=> 'catalog:history','link')
+ for(const {date,title} of rows.slice(0,15)){
+  label(title,16,y,343,38,15)
   label(new Date(date).toLocaleString(),16,y+38,343,21,12,'mut');y+=70
  }
 }
-
+function activeColor(){
+ const key='p:avatar:'+profileId
+ return parseInt((profiles.clean(key,state[key])?.color||libraryTools.colors[0]).slice(1),16)
+}
 let groupKey='marvel',groupFrom='Library',byTimeline=false,settingsFrom='Library'
 function catalogSaves(){
  const out={}
@@ -390,7 +389,8 @@ function discoverUpdate(text,feed){return discovery.update(text,feed)}
 function homeProfile(){
  const paths=db.films.filter(watched).map(f=>({id:(f.episodes?'t':'m')+f.im,title:f.title,
   at:state['p:activity:'+f.id]||state['p:played:'+f.id+':0']||0}))
- return discovery.profile(catalogSaves(),paths,profiles.info(state).journal)
+ const {journal,dismissed}=profiles.info(state)
+ return discovery.profile(catalogSaves(),paths,journal,dismissed)
 }
 function discoverMissing(){
  if(screen==='Stats')return watchStats.missing(catalogSaves())
@@ -583,8 +583,9 @@ function libraryUI(){
   recentPlays();head('By collection');mine.forEach(shelf)
  }else if(screen==='Discover'){
   const hide=state['p:showWatched']!==1
-  label('Discover',16,y,168,42,22)
-  button((hide?'✓ ':'')+'Hide watched',189,y,170,42,()=>set('p:showWatched',hide?1:0),hide?'lime':'panel')
+  label('Discover',16,y,99,42,21)
+  button('Coming Soon',117,y,119,44,()=> 'catalog:soon','link',14)
+  button((hide?'✓ ':'')+'Hide watched',239,y,120,44,()=>set('p:showWatched',hide?1:0),hide?'lime':'panel')
   y+=53
   const entries=discovery.resume(recent,k=>state['p:'+k],catalogSaves())
   if(entries.length)discoverResume(entries.slice(0,3))
@@ -606,7 +607,8 @@ function libraryUI(){
   button('My Progress',267,y,92,44,()=>go('Stats'),'link',12)
   y+=52
   const person=profiles.info(state).people[profileId]
-  button((person?.icon||'🎬')+' '+(person?.name||'Main').slice(0,12)+' · Profiles',16,y,206,44,()=> 'catalog:profiles','panel',14)
+  button((person?.photo?'     ':person?.icon||'🎬')+' '+(person?.name||'Main').slice(0,12)+' · Profiles',16,y,206,44,()=> 'catalog:profiles','panel',14)
+  if(person?.photo)add('image',person.photo,22,y+6,32,32,0,'avatar')
   button('My ratings',230,y,129,44,()=> 'catalog:reviews','panel',14);y+=52
   segment(['Saved titles','In progress','Watch paths'],['titles','resume','paths'],libraryTab,t=>{
    libraryTab=t;return 'top'
@@ -647,6 +649,7 @@ function personalState(kind){
  }
  info.connected=!!owner;info.pending=!!owner&&dirty();info.synced=lastSync
  if(kind==='profiles')info.backup=profiles.portable(state)
+ if(kind==='history')info.history=historyRows()
  if(kind.startsWith('review:')){
   const f=F[kind.slice(7)]
   if(f)info.path={id:'path-'+f.id,title:f.title,rating:2*(state['r:'+f.id]||0),seed:(f.episodes?'t':'m')+f.im}
@@ -662,13 +665,17 @@ function catalogState(kind){
   if(item)selected={row:[id,item.original||item.title],title:item.title,anime:item.kind==='anime',target:discovery.catalog(saved).find(r=>r.id===id)?.target}
   kind=id.startsWith('t')?'tv':'movie'
  }
- const directory=kind==='profiles'||kind==='reviews'||kind.startsWith('review:')?null:pathDirectory()
+ const directory=['profiles','history','reviews','soon'].includes(kind)||kind.startsWith('review:')?null:pathDirectory()
  const paths=scheduledPaths(db.films,k=>state['p:'+k],f=>f.im)
  return JSON.stringify({kind,personal:personalState(kind),saved,paths,directory,selected,recents:searchHistory[historyOwner()]||[],player:true,countdown:state["p:delay"],autoplay:state['p:auto']===1,animeLabels:episodeTypes.data,animeFeed:episodeTypes.feed})
 }
 function catalogWrite(id,value){
  if(id==='switch'&&profiles.valid(value)&&profiles.info(state).people[value]){
   activateProfile(value,allProfiles());openLibrary();selected.clear();inboxItems=[];query='';return true
+ }
+ if(id==='reset-title'){
+  for(const [k,v] of Object.entries(libraryTools.reset(state,value)))set(k,v)
+  return true
  }
  if(id==='restore'){
   try{
@@ -708,7 +715,7 @@ function alertStatus(value){alertText=value}
 function alertLibrary(zone){
  const paths=scheduledPaths(db.films,k=>state['p:'+k],f=>f.im),saved=catalogSaves()
  const tv=Object.keys(saved).filter(id=>/^t[1-9]\d{0,8}$/.test(id)).sort()
- return JSON.stringify({action:'plan',...profiles.alerts(saved,profiles.info(state).reminders),zone,paths:paths.sort(),tv})
+ return JSON.stringify({action:'plan',...profiles.alerts(saved,profiles.clean('p:reminders',state['p:reminders'])||{}),zone,paths:paths.sort(),tv})
 }
 
 // Reading a release notice leaves the watched and playback keys untouched.

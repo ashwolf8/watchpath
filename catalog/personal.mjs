@@ -1,3 +1,4 @@
+import {accountTools} from './account-tools.mjs?v=3440'
 // Profile, review and reminder editors run in the same catalog on both devices.
 export function editors({el,btn,send,app,personal}){
  const {people,current,journal,reminders}=personal
@@ -22,6 +23,7 @@ export function editors({el,btn,send,app,personal}){
  function note(text=''){
   const p=el('p',text,'hint');p.setAttribute('role','status');return p
  }
+ const tools=accountTools({el,btn,send,app,personal,panel,field,note,select,write})
  function review(id,title,done=()=>{},path=null,exit=false){
   const {body,d}=panel('Rate & review',exit)
   const old=journal[id]||path||{}
@@ -40,6 +42,7 @@ export function editors({el,btn,send,app,personal}){
   },'primary')
   const status=note('Visible to people with access to this profile. Tap a selected score to clear it.')
   body.append(el('h3',title),el('b','Your rating out of 10'),rating,field('Private review',notes),field('Rewatches · log repeat viewings',count),status,save)
+  if(id.startsWith('path-'))body.append(btn('Report a problem',()=>tools.report(id,title)),btn('Reset progress',()=>tools.reset(id,title)))
  }
  function reviews(){
   const {body}=panel('My ratings',true)
@@ -72,29 +75,37 @@ export function editors({el,btn,send,app,personal}){
    const name=el('input'),icons=el('div',null,'avatars')
    name.maxLength=32;name.value=v.name||'';name.placeholder='Display name';name.required=true
    let icon=v.icon||profiles.avatars[0]
+   let editor
    const paint=()=>[...icons.children].forEach(b=>b.setAttribute('aria-pressed',String(b.textContent===icon)))
-   for(const i of profiles.avatars)icons.append(btn(i,()=>{icon=i;paint()}))
+   for(const i of profiles.avatars)icons.append(btn(i,()=>{editor.remove();icon=i;paint()}))
    paint()
-   body.append(field('Profile name',name),el('b','Avatar'),icons,btn(id?'Save changes':'Create profile',()=>{
+   const save=btn(id?'Save changes':'Create profile',()=>{
     name.value=name.value.trim()
     if(!name.reportValidity())return
     id=id||crypto.randomUUID().replaceAll('-','').slice(0,12)
-    people[id]={name:name.value,icon};write('p:avatar:'+id,people[id])
+    people[id]={name:name.value,icon,...editor.get()};write('p:avatar:'+id,people[id])
+    if(id===current)document.documentElement.style.setProperty('--accent',people[id].color)
     d.close();draw()
-   },'primary'))
+   },'primary')
+   body.append(field('Profile name',name),el('b','Avatar'),icons)
+   editor=tools.photoEditor(body,v,save)
+   body.append(save)
   }
   function draw(){
    list.replaceChildren()
    for(const [id,v] of Object.entries(people)){
-    const row=el('div'),b=btn(v.icon+'  '+v.name+(id===current?'   ✓':''),()=>write('switch',id))
-    b.disabled=id===current;row.append(b,btn('Edit',()=>edit(id)));list.append(row)
+    const row=el('div'),b=btn((v.photo?'':v.icon+'  ')+v.name+(id===current?'   ✓':''),()=>tools.enter(id,b))
+    if(v.photo){const img=el('img',null,'profile-thumb');img.src=v.photo;img.alt='';b.prepend(img)}
+    b.disabled=id===current;row.append(b);if(id===current||!personal.connected)row.append(btn('Edit',()=>edit(id)));list.append(row)
    }
    list.append(btn('+ New profile',()=>edit()))
   }
   draw()
   const file=el('input');file.type='file';file.accept='.json,application/json';file.hidden=true
   const sync=personal.connected?(personal.synced?'Last synced '+new Date(personal.synced).toLocaleString():'Waiting for first sync')+(personal.pending?' · Changes pending':''):'Guest · Saved on this device'
-  body.append(note(sync),list,note('Switch profiles to change libraries and reminders. Anyone using this account can open each profile.'),el('h3','Library backup'),note('Includes this profile’s saved titles, progress, reviews and viewing history. Keep the file private. Restore only adds missing entries.'),actions,file,status)
+  body.append(note(sync),list,note('Profiles share one account. Switching signed-in profiles requires a connection. A PIN protects switching on updated clients.'))
+  tools.security(body)
+  body.append(btn('Hidden recommendations',tools.hidden),el('h3','Library backup'),note('Includes this profile’s saved titles, progress, reviews and viewing history. Keep the file private. Restore only adds missing entries.'),actions,file,status)
   actions.append(btn('Export backup',async()=>{
    exportFile(JSON.stringify({watchpath:1,records:personal.backup}),'json')
   }),btn('Restore backup',()=>file.click()))
@@ -137,5 +148,5 @@ export function editors({el,btn,send,app,personal}){
   })
   b.dataset.reminder=id;b.title='Toggle release notifications for this title';return b
  }
- return {review,reviews,accounts,preferences,mute,exportFile}
+ return {review,reviews,accounts,preferences,mute,exportFile,...tools}
 }

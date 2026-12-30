@@ -1,12 +1,13 @@
 import {lookupRepair,withRepairs,mergeRows} from './repairs.mjs?v=3270'
 import {seriesId,seriesRow,seriesRows,seriesTitle,titleMatches,confirmAired} from './series.mjs?v=3260'
 import {regions,regionalPage} from './origins.mjs?v=3260'
-import {editors} from './personal.mjs?v=3420'
-let panels,personalInfo
-import {scheduleView} from './schedule.mjs?v=3420'
-import {makePlayer,playableDate,playableEpisode,episodeQueue,episodePlan} from './playback.mjs?v=3420'
-import {metadata,clearScheduleCache,cardData,hydrate,rating,runtime,picture} from './metadata.mjs?v=3420'
-import {normal,words,bucket,rank,typo,matchesFilters} from './search.mjs?v=3420'
+import {editors} from './personal.mjs?v=3440'
+import {comingSoon} from './coming.mjs?v=3440'
+let panels,personalInfo,redrawSoon
+import {scheduleView} from './schedule.mjs?v=3440'
+import {makePlayer,playableDate,playableEpisode,episodeQueue,episodePlan} from './playback.mjs?v=3440'
+import {metadata,clearScheduleCache,cardData,hydrate,rating,runtime,picture} from './metadata.mjs?v=3440'
+import {normal,words,bucket,rank,typo,matchesFilters} from './search.mjs?v=3440'
 const $=s=>document.querySelector(s),dlg=$('#detail'),q=$('#q')
 const app=window.webkit?.messageHandlers?.catalog,frame=parent!==window
 const valid=id=>/^[mt][1-9]\d{0,9}$/.test(id)
@@ -162,8 +163,10 @@ function appCandidates(row){
  }
  return [...candidates.values()].slice(0,4)
 }
-function setup({saved,kind,personal,recents:recentTerms,player,autoplay,countdown,animeLabels,animeFeed,paths,browse,selected,directory:pathsData}){
+function setup({saved,kind,personal,accent,recents:recentTerms,player,autoplay,countdown,animeLabels,animeFeed,paths,browse,selected,directory:pathsData}){
  recents=Array.isArray(recentTerms)?recentTerms.filter(x=>typeof x==='string'&&x.length<=120).slice(0,8):[]
+ const color=personal?.people?.[personal.current]?.color||accent
+ if(libraryTools.colors.includes(color))document.documentElement.style.setProperty('--accent',color)
  setupDirectory(pathsData)
  if(inline){
   mode=params.get('browse')
@@ -183,15 +186,21 @@ function setup({saved,kind,personal,recents:recentTerms,player,autoplay,countdow
  personalInfo=personal||profiles.info({})
  personalInfo.enabled=!!personal
  panels=editors({el,btn,send,app,personal:personalInfo})
- if(kind==='profiles'||kind==='reviews'||personal?.path){
+ if(kind==='history'||kind==='profiles'||kind==='reviews'||personal?.path){
   direct=true;document.body.classList.add('title-only')
-  if(kind==='profiles')panels.accounts()
+  if(kind==='history')panels.history()
+  else if(kind==='profiles')panels.accounts()
   else if(kind==='reviews')panels.reviews()
   else panels.review(personal.path.id,personal.path.title,()=>{},personal.path,true)
   return
  }
  playback.setup({saved,player,autoplay,countdown});episodeTypes.update(animeLabels);episodeTypes.install(animeFeed)
  load(saved)
+ if(kind==='soon'){
+  document.body.classList.add('title-only');mode='soon'
+  redrawSoon=comingSoon({el,btn,metadata,picture,lang,store,change,open,send,panels})
+  return
+ }
  if(/^trailer:[\w-]{11}$/.test(kind)){
   direct=true
   showTrailer(kind.slice(8)).addEventListener('close',()=>send({action:'exit'}))
@@ -213,6 +222,7 @@ function setup({saved,kind,personal,recents:recentTerms,player,autoplay,countdow
  if(handoff){mode=handoff[1];directOpen(handoff[1],handoff[2]);return}
  if(Object.hasOwn(modes,kind))mode=kind
  if(meta||directory||mode==='saved'||mode==='schedule')display()
+ if(app&&!meta&&mode!=='schedule')init()
 }
 window.receiveCatalog=setup
 window.addEventListener('message',e=>{
@@ -231,7 +241,7 @@ window.addEventListener('message',e=>{
 })
 $('#back').onclick=()=>frame||app?send({action:'exit'}):location.assign('/')
 $('.close').onclick=()=>dlg.close()
-dlg.onclose=()=>{trail.length=0;currentTitle=null;focused='';detailSeq++;guideSeq++;if(direct)send({action:'exit'});else display()}
+dlg.onclose=()=>{trail.length=0;currentTitle=null;focused='';detailSeq++;guideSeq++;if(direct)send({action:'exit'});else if(redrawSoon)redrawSoon();else display()}
 function current(){return meta?.day||''}
 async function json(url){
  const r=await fetch(url,{signal:AbortSignal.timeout(20000),credentials:'omit',cache:'no-cache'})
@@ -557,6 +567,7 @@ function guideTMDB(id,item,event){
   caption.append(el('b',word()+' '+number))
   if(tag)caption.append(el('span',tag,'tag '+tag))
   if(playback.watched(id,s,n))caption.append(el('span','✓ Watched'))
+  if(personalInfo?.enabled)caption.append(btn('Report',()=>panels.report(id,title,'S'+s+' E'+n+' · Episode '+number),'report-episode'))
   text.append(caption)
   if(row.title)text.append(localText('div',row.title,'episode-title'))
   const upcoming=date>new Date().toISOString().slice(0,10)
@@ -753,6 +764,7 @@ function creditsAndPicks(item,host){
    const rows=[]
    for(const x of data.items){
     if(!valid(x.id)||!x.title||used.has(x.id))continue
+    if(i&&personalInfo?.dismissed?.[x.id])continue
     if(i&&libraryStatus.of(store[x.id],playback.summary(x.id))==='completed')continue
     used.add(x.id);rows.push(x)
     if(i&&rows.length===12)break
@@ -837,7 +849,7 @@ async function directOpen(kind,imdb){
 // A similar title is only a candidate. Confirm its TMDB ID before offering an order.
 async function relatedPaths(row,box){
  const id=row[0]
- const candidates=directory?appCandidates(row):selection?.row[0]===id?selection.candidates:[]
+ const candidates=directory?appCandidates(row):selection?.row[0]===id?(selection.candidates||[]):[]
  const matches=new Map()
  for(const {imdb,groups} of candidates){
   try{
@@ -909,11 +921,13 @@ function open(row,event,scroll=0){
    const score=personalInfo.journal[id]?.rating
    buttons.append(btn(score?'★ '+score+'/10 · Review':'Rate & review',()=>panels.review(id,full?.title||entry?.title||title,renderButtons)))
    if(entry)buttons.append(panels.mute(id))
+   buttons.append(btn('•••',()=>panels.options(id,full?.title||entry?.title||title,renderButtons),'title-options'))
+   buttons.lastChild.setAttribute('aria-label','Title options')
   }
-  if(entry&&type(id)==='tv')buttons.append(btn('View schedule',()=>{
+  if(!redrawSoon&&entry&&type(id)==='tv')buttons.append(btn('View schedule',()=>{
    document.body.classList.remove('title-only')
    direct=false;mode='schedule';calendarRange=0;page=0;dlg.close();scrollTo(0,0)
-   if(titleOnly&&!meta)init()
+   if(!meta&&!app&&!titleOnly)init()
   },'calendar-link'))
   if(full?.trailer&&/^[\w-]{11}$/.test(full.trailer))buttons.prepend(btn('▶ Trailer',()=>showTrailer(full.trailer),'watch-trailer'))
   if(play)buttons.prepend(play)
@@ -1212,7 +1226,7 @@ async function results(query){
  return rows
 }
 async function display(){
- if(direct)return
+ if(direct||redrawSoon)return
  const seq=++generation,term=normal(q.value),start=page*pageSize
  document.querySelectorAll('[data-k]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.k===mode)))
  const schedule=mode==='schedule'
@@ -1377,10 +1391,10 @@ if(inline){
 if(titleOnly)document.body.classList.add('title-only')
 if(frame||app)send({action:'ready'})
 else location.replace('/?catalog=movie')
-if(!titleOnly&&!direct)init()
+if(!app&&!titleOnly&&!direct)init()
 window.addEventListener('online',()=>{
  if(document.hidden||dlg.open||direct)return
- if(!meta&&!titleOnly)init()
+ if(!meta&&!titleOnly&&!redrawSoon&&mode!=='schedule')init()
  else if(mode==='schedule'||!$('#retry').hidden)display()
 })
 setInterval(()=>{if(!document.hidden&&!dlg.open&&!direct){if(mode==='schedule')display();else init()}},3600000)

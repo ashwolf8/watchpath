@@ -1,4 +1,4 @@
-import '../ios/Resources/Releases.js?v=3420'
+import '../ios/Resources/Releases.js?v=3440'
 function nextCountdown(controls){
  let timer=null
  function stop(){

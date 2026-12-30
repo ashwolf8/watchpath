@@ -376,9 +376,9 @@ const discovery=(()=>{
 
  function missing(saved){return catalog(saved).slice(0,6).filter(r=>!cards.has(r.id)).map(r=>r.id)}
  const suggestions=new Map(),asked=new Map()
- function profile(saved,paths=[],journal={}){
+ function profile(saved,paths=[],journal={},dismissed={}){
   const marks=watchProgress.parse(saved),progress=watchProgress.summaries(marks)
-  const done=new Set(),blocked=new Set(),seeds=[],names=new Set()
+  const affinities=new Map(),done=new Set(),blocked=new Set(Object.keys(dismissed)),seeds=[],names=new Set()
   const clean=t=>String(t||'').toLowerCase().replace(/\s*[-·–—]?\s*season\s+\d+$/i,'').replace(/[^\p{L}\p{N}]/gu,'')
   const add=(id,title,at,watched)=>{
    if(typeof title!=='string'||!title||!valid(id)&&!(/^[mt]tt\d{5,10}$/).test(id))return
@@ -390,6 +390,10 @@ const discovery=(()=>{
    let b
    try{b=JSON.parse(saved[id]||'null')}catch{}
    const status=libraryStatus.of(b,r)
+   const genres=[r?.last?.genreIds,b?.genreIds,cards.get(id)?.genreIds].find(Array.isArray)||[]
+   const score=journal[id]?.rating||0
+   const influence=blocked.has(id)||score&&score<=4?-2:score>=8?3:status==='completed'||r?.count?2:r?.last?.seconds?1:0
+   for(const g of genres)if(Number.isInteger(g))affinities.set(g,(affinities.get(g)||0)+influence)
    if(libraryStatus.paused(status)){blocked.add(id);continue}
    const watched=status==='completed'||!!r?.count
    if(status==='completed')done.add(id)
@@ -412,7 +416,7 @@ const discovery=(()=>{
    if(source){known.add(source);if(v.watched)done.add(source)}
   }
   const seen=x=>done.has(x.id)||names.has(clean(x.title))||!!x.original&&names.has(clean(x.original))
-  return {seeds:unique.slice(0,3),known,seen,blocked,marks}
+  return {seeds:unique.slice(0,3),known,seen,blocked,marks,affinities,scores}
  }
  function seedRequest(p){
   const seed=p.seeds.find(x=>Date.now()-(asked.get(x.id)||0)>3600000)
@@ -423,6 +427,7 @@ const discovery=(()=>{
  function personalize(p,hide,episodes,releases){
   const today=new Date().toISOString().slice(0,10)
   const used=new Set(),because=[],recommended=[],fresh=[]
+  const affinity=x=>(x.genreIds||[]).reduce((n,g)=>n+Math.min(5,Math.max(-4,p.affinities?.get(g)||0)),0)
   const available=x=>x.date&&x.date<=today&&x.poster&&!used.has(x.id)&&!p.blocked.has(x.id)&&(!hide||!p.seen(x))
   const take=(list,x)=>{used.add(x.id);list.push(x)}
   const first=p.seeds.find(v=>v.watched&&suggestions.get(v.id)?.list.length)
@@ -432,7 +437,7 @@ const discovery=(()=>{
    rows.forEach((x,i)=>{
     if(p.known.has(x.id)||!available(x))return
     if(first===seed&&because.length<6){take(because,x);return}
-    const score=(scores.get(x.id)?.score||0)+(seed.watched?2:1)*(20-i)+x.rating
+    const score=(scores.get(x.id)?.score||0)+(seed.watched?2:1)*(20-i)+x.rating+affinity(x)+(p.scores?.get(seed.id)||0)
     scores.set(x.id,{x,score})
    })
   }
@@ -443,7 +448,7 @@ const discovery=(()=>{
   const trends=picks(releases,40).filter(available)
   // Use weekly titles of the same media type while similar lists are unavailable.
   if(p.seeds.length&&recommended.length<3&&trends.length>6){
-   for(const x of trends.slice(6).reverse()){
+   for(const x of trends.slice(6).sort((a,b)=>affinity(b)-affinity(a))){
     if(!p.known.has(x.id)&&p.seeds.some(v=>v.id[0]===x.id[0]))take(recommended,x)
     if(recommended.length>=3)break
    }
@@ -631,7 +636,7 @@ globalThis.watchStats=(()=>{
    const [id,s,n]=k.split('-')
    const title=discovery.card(id)?.title||m.title
    if(typeof title!=='string'||!title||m.at>8640000000000000)continue
-   rows.push({date:m.at,title:title+(+n?' · S'+s+' E'+n:'')})
+   rows.push({key:k,id,date:m.at,title:title+(+n?' · S'+s+' E'+n:'')})
   }
   return rows
  }

@@ -82,7 +82,7 @@ const destinations={home:'Discover',movies:'Movies',shows:'TV Shows',anime:'Anim
 let collectionBack='home',collectionOrder=deviceStore.getItem('wp:collectionOrder')==='release'?'release':'timeline'
 let browseTerm='',browseCategory='All',browseLimit=15,backPosition=0,pathFilter='all'
 // Category tabs show individual titles until the visitor chooses a watch path.
-const catalogURL='/catalog/?v=3430'
+const catalogURL='/catalog/?v=3440'
 const titleKinds={movies:'movie',shows:'tv',anime:'anime'}
 let showPaths=false,titleState={}
 function switchBrowse(paths){
@@ -127,7 +127,7 @@ addEventListener('message',e=>{
  const {action,height,row,display,alias,query,page,sort,region,regionYear,value}=e.data||{}
  const kind=frame.dataset.kind
  if(action==='ready'){
-  frame.contentWindow.postMessage({action:'start',kind,saved:browseSaved(),browse:titleState,recents:JSON.parse(deviceStore.getItem('wp:recent-search')||'[]')},location.origin)
+  frame.contentWindow.postMessage({action:'start',kind,saved:browseSaved(),accent:document.body.style.getPropertyValue('--green'),browse:titleState,recents:JSON.parse(deviceStore.getItem('wp:recent-search')||'[]')},location.origin)
  }else if(action==='recent'&&typeof value==='string'&&value.length<=2500){
   try{
    const list=JSON.parse(value)
@@ -231,7 +231,7 @@ async function fetchDiscover(key,feed=false){
  homeRequests.set(key,Date.now())
  try{
   const data=feed?await fetch('/catalog/trending.json',{cache:'no-cache',signal:AbortSignal.timeout(15000)}).then(r=>r.json()):
-   await import('./catalog/metadata.mjs?v=3430').then(m=>key.startsWith('related:')?m.metadata('related',{seed:key.slice(8)},'en'):key.startsWith('scan:')?m.metadata('scan',{keys:key.slice(5)},'en'):m.metadata('cards',{ids:key},'en'))
+   await import('./catalog/metadata.mjs?v=3440').then(m=>key.startsWith('related:')?m.metadata('related',{seed:key.slice(8)},'en'):key.startsWith('scan:')?m.metadata('scan',{keys:key.slice(5)},'en'):m.metadata('cards',{ids:key},'en'))
   if(!discovery.update(JSON.stringify(data),feed))throw Error()
   if(section==='home'&&(feed||key.startsWith('related:')))paintTrending()
   else if(section==='home'||section==='stats'||(section==='saved'&&libraryTab==='resume'))showHub()
@@ -258,7 +258,8 @@ function paintTrending(){
   id:(totals[f.id]?'t':'m')+(f.im||guide[f.id]?.im?.[0]),title:f.title,
   at:Number(deviceStore.getItem('wp:activity:'+f.id)||deviceStore.getItem('wp:played:'+f.id+':0'))||0
  }))
- const profile=discovery.profile(discoverData(),paths,profiles.info(personalData()).journal)
+ const {journal,dismissed}=profiles.info(personalData())
+ const profile=discovery.profile(discoverData(),paths,journal,dismissed)
  const key=discovery.seedRequest(profile)
  if(key)fetchDiscover(key)
  const {recommended,because,title,trends,fresh}=discovery.personalize(profile,hideWatched(),episodeInbox.latest(),newestReleases(items))
@@ -309,7 +310,7 @@ function continueCards(rows){
 function discoverHome(recent,groups){
  homeCards.clear()
  const entries=continueRows(recent)
- let html='<div class="wp-personal"><h2>Discover</h2><button class="plain" aria-pressed="'+hideWatched()+'" onclick="toggleWatched()">'+(hideWatched()?'✓ ':'')+'Hide watched</button></div>'
+ let html='<div class="wp-personal"><h2>Discover</h2><button class="wp-soon" onclick="openCatalog(\'soon\')">Coming Soon</button><button class="plain" aria-pressed="'+hideWatched()+'" onclick="toggleWatched()">'+(hideWatched()?'✓ ':'')+'Hide watched</button></div>'
  html+=entries.length?wpHeading('Continue Watching',entries.length>3?'resume':null,'See all')+continueCards(entries.slice(0,3)):''
  html+='<section id="wp-trends"></section>'
  const latest=newestReleases(items).filter(({f})=>!hideWatched()||!watched.has(f.id))
@@ -377,7 +378,7 @@ async function libraryArt(rows){
  if(!ids.length)return
  artLoading=true
  try{
-  const {metadata}=await import('./catalog/metadata.mjs?v=3430')
+  const {metadata}=await import('./catalog/metadata.mjs?v=3440')
   discovery.update(JSON.stringify(await metadata('cards',{ids:ids.join(',')},'en')))
  }catch{}finally{
   setTimeout(()=>{artLoading=false;if($('wp-saved-grid'))paintSaved()},350)
@@ -411,7 +412,7 @@ function paintSaved(){
 }
 function savedLibrary(mine,recent,releases){
  const tabs=[['titles','Saved titles'],['resume','In progress'],['paths','Watch paths']]
- let html='<div class="wp-heading wp-library-heading"><h2>My Library</h2><div><button class="plain" onclick="openCatalog(\'profiles\')">'+wpSafe(profileButton())+'</button><button class="plain" onclick="openCatalog(\'reviews\')">My ratings</button><button class="plain" onclick="hub(\'stats\')">My Progress '+wpIcon('arrow')+'</button></div></div>'
+ let html='<div class="wp-heading wp-library-heading"><h2>My Library</h2><div><button class="plain" onclick="openCatalog(\'profiles\')">'+profileImage()+wpSafe(profileButton())+'</button><button class="plain" onclick="openCatalog(\'reviews\')">My ratings</button><button class="plain" onclick="hub(\'stats\')">My Progress '+wpIcon('arrow')+'</button></div></div>'
  html+='<div class="wp-switch wp-library-tabs" role="group" aria-label="Library views">'+tabs.map(([k,t])=>'<button aria-pressed="'+(libraryTab===k)+'" onclick="setLibraryTab(\''+k+'\')">'+t+'</button>').join('')+'</div>'
  if(libraryTab==='paths'){
   return html+wpHeading('Saved paths','explore','Browse all')+(mine.length?wpShelves(mine):'<p class="mut">Use + on a watch path to save it here.</p>')+releases
@@ -511,7 +512,11 @@ function showHub(){
 }
 function profileButton(){
  const v=profiles.info(personalData(),profileId).people[profileId]
- return (v?.icon||'🎬')+' '+(v?.name||'Main')+' · Profiles'
+ return (v?.photo?'':v?.icon||'🎬')+' '+(v?.name||'Main')+' · Profiles'
+}
+function profileImage(){
+ const url=profiles.info(personalData()).people[profileId]?.photo
+ return url?'<img width="28" height="28" alt="" class="wp-profile-photo" src="'+url+'">':''
 }
 function openCatalog(kind,selected=null){
  const dialog=document.createElement('dialog'),frame=document.createElement('iframe')
@@ -522,13 +527,23 @@ function openCatalog(kind,selected=null){
  function receive(e){
   if(e.origin!==location.origin||e.source!==frame.contentWindow)return
   const {action,id,value}=e.data||{}
+  if(action==='private'){
+   if(!accountId||typeof value!=='object'||!value||!Number.isInteger(id))return
+   cloud.tools(value,accountId).then(result=>{
+    if(!dialog.open||cloud.owner()!==accountId)return
+    if(result.status==='ok'&&value.op==='enter'){writePersonal('switch',value.slot,dialog);return}
+    frame.contentWindow.postMessage({action:'reply',id,result},location.origin)
+   }).catch(()=>frame.contentWindow?.postMessage({action:'reply',id,result:{status:'offline'}},location.origin))
+   return
+  }
+  if(action==='save'&&id==='switch'&&accountId)return
   if(action==='exit'){dialog.close();return}
-  if(action==='watchPath'&&selected?.candidates.some(c=>c.groups.some(g=>g.key===id))){
+  if(action==='watchPath'&&selected?.candidates?.some(c=>c.groups.some(g=>g.key===id))){
    dialog.close();hub(id)
    return
   }
   const saved=JSON.parse(deviceStore.getItem('wp:catalog')||'{}')
-  if(action==='save'&&typeof id==='string'&&typeof value==='string'&&/^(?:switch$|restore$|p:)/.test(id)){writePersonal(id,value,dialog);return}
+  if(action==='save'&&typeof id==='string'&&typeof value==='string'&&/^(?:switch$|restore$|reset-title$|p:)/.test(id)){writePersonal(id,value,dialog);return}
   if(action==='ready'){close.hidden=true;frame.contentWindow.postMessage({action:'start',saved,kind,personal:getPersonal(kind),selected,countdown:Number(deviceStore.getItem('wp:delay')),paths:scheduledPaths(items,k=>deviceStore.getItem('wp:'+k),f=>f.im||guide[f.id]?.im?.[0]),player:new URLSearchParams(location.search).get('player')==='bingeapi',autoplay:deviceStore.getItem('wp:auto')==='1',animeLabels:episodeTypes.data,animeFeed:episodeTypes.feed},location.origin)}
   if(action==='save'&&id==='delay'&&[3,5,10,15,30].includes(+value)){saveActivity('delay',+value);return}
   if(action==='save'&&/^elapsed-[mt][1-9]\d{0,9}$/.test(id)){
@@ -547,7 +562,7 @@ function openCatalog(kind,selected=null){
  }
  dialog.onclose=()=>{window.removeEventListener('message',receive);dialog.remove();updateBrowseSaved();refreshDiscover()}
  window.addEventListener('message',receive)
- frame.src=catalogURL+(selected?'&detail=1':'')
+ frame.src=catalogURL+(selected||['profiles','history','reviews','soon'].includes(kind)||kind.startsWith('review:')?'&detail=1':'')
  dialog.append(frame,close);document.body.append(dialog);dialog.showModal()
 }
 

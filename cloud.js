@@ -22,7 +22,7 @@ const cloud=(()=>{
   if(!s.access_token&&signup)return false
   save(s,remember);return true
  }
- async function exchange(changes,id){
+ async function exchange(changes,id,tools=null){
   const run=async()=>{
    let s=read()
    if(!id||owner()!==id)throw Error('Sign in again.')
@@ -31,7 +31,8 @@ const cloud=(()=>{
     if(s.user?.id!==id||owner()!==id)throw Error('Account changed.')
     save(s)
    }
-   const result=await post('/rest/v1/rpc/sync_watchpath',{changes},s.access_token)
+   const result=tools?await post('/rest/v1/rpc/watchpath_tools',{payload:tools},s.access_token):
+    await post('/rest/v1/rpc/sync_watchpath',{changes},s.access_token)
    if(owner()!==id)throw Error('Account changed.')
    return result
   }
@@ -62,5 +63,5 @@ const cloud=(()=>{
   const s=await post('/auth/v1/token?grant_type=pkce',{auth_code:code,code_verifier:state.verifier})
   save(s,state.remember)
  }
- return {enabled:!!url&&!!key,owner,read,login,exchange,logout,settings,recover,recoveryUser,reset,authorize,complete,remembered:()=>!sessionStorage.getItem(sessionKey)}
+ return {enabled:!!url&&!!key,owner,read,login,exchange,tools:(payload,id)=>exchange({},id,payload),logout,settings,recover,recoveryUser,reset,authorize,complete,remembered:()=>!sessionStorage.getItem(sessionKey)}
 })()

@@ -363,3 +363,9 @@ dialog.wp-notice-menu::backdrop{background:transparent}
 
 .wp-library-heading>div{flex-wrap:wrap}.wp-library-heading>div button{max-width:100%;overflow-wrap:anywhere}
 @media(prefers-reduced-motion:reduce){*,*::after,*::before{scroll-behavior:auto!important;animation-duration:0s!important;transition-duration:0s!important}}
+
+.wp-profile-photo{border-radius:50%;object-fit:cover;vertical-align:middle}
+.wp-personal{flex-wrap:wrap}
+.wp-personal .wp-soon{margin-left:auto;color:var(--green);background:#181f25}
+@media(max-width:470px){.wp-personal h2{font-size:21px}.wp-personal button{font-size:13px;padding:9px 8px}.wp-personal{gap:5px}}
+@media(max-width:370px){.wp-personal h2{width:100%}.wp-personal .wp-soon{margin-left:0}}

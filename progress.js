@@ -237,18 +237,20 @@ function posterMeter(x){
  const info=viewing(x)||totals[x.id]&&{pct:100*episodes(x).length/totals[x.id]}
  return info?.pct?'<i class="wp-meter" aria-label="'+info.pct+'% played"><i style="width:'+info.pct+'%"></i></i>':''
 }
-function recentPlays(){
- const rows=watchStats.history(JSON.parse(deviceStore.getItem('wp:catalog')||'{}'))
- for(const x of items){
-  for(let n=totals[x.id]||0;n>=(totals[x.id]?1:0);n--){
-   const date=Number(deviceStore.getItem('wp:played:'+x.id+':'+n))
-   if(date>0)rows.push({date,x,n})
-  }
- }
- const html=rows.sort((a,b)=>b.date-a.date).slice(0,15).map(({x,date,n,title})=>
-  '<div class="line row spread"><b>'+(x?displayTitle(x.title):wpSafe(title))+(n?' · '+epName(x,n):'')+'</b><small class="mut">'+new Date(date).toLocaleString(undefined,{day:'numeric',month:'short',year:'numeric',hour:'numeric',minute:'2-digit'})+'</small></div>').join('')
- return (html||'<p class="mut">Movies and episodes you play will appear here.</p>')
+function historyRows(){
+ return libraryTools.history(JSON.parse(deviceStore.getItem('wp:catalog')||'{}'),items.map(f=>({id:f.id,title:f.title,episodes:totals[f.id],episodeOffset:f.episodeOffset})),k=>deviceStore.getItem('wp:'+k),personalData())
 }
+function recentPlays(){
+ const rows=historyRows()
+ const html=rows.slice(0,15).map(({date,title})=>
+  '<div class="line row spread"><b>'+wpSafe(title)+'</b><small class="mut">'+new Date(date).toLocaleString(undefined,{day:'numeric',month:'short',year:'numeric',hour:'numeric',minute:'2-digit'})+'</small></div>').join('')
+ return html?'<button class="plain" onclick="openCatalog(\'history\')">Manage history →</button>'+html:'<p class="mut">Movies and episodes you play will appear here.</p>'
+}
+function applyAccent(){
+ const person=profiles.info(personalData()).people[profileId]
+ document.body.style.setProperty('--green',person?.color||libraryTools.colors[0])
+}
+addEventListener('DOMContentLoaded',applyAccent)
 function setAuto(on){
  deviceStore.setItem('wp:auto',on?'1':'0')
  if(!accountId)return
@@ -271,6 +273,7 @@ function getPersonal(kind){
  }
  data.pending=!!Object.keys(outbox).length
  if(kind==='profiles')data.backup=portableLibrary()
+ if(kind==='history')data.history=historyRows()
  if(kind.startsWith('review:')){
   const f=items.find(f=>'review:'+f.id===kind)
   if(f)data.path={id:'path-'+f.id,title:f.title,rating:2*(myScores[f.id]||0),seed:(totals[f.id]?'t':'m')+(f.im||guide[f.id]?.im?.[0])}
@@ -291,14 +294,15 @@ function storePersonal(records){
  const a=JSON.parse(deviceStore.getItem('wp:personal')||'{}'),b=JSON.parse(rawStore.getItem(accountBase+'wp:people')||'{}')
  let changed=false
  for(const [key,row] of Object.entries(records)){
-  if(!/^p:(journal:|reminders$|avatar:)/.test(key)||!profiles.clean(key,row[2]))continue
+  if(!/^p:(journal:|reminders$|avatar:|forgot:|avoid:)/.test(key)||!profiles.clean(key,row[2]))continue
   const store=key.startsWith('p:avatar:')?b:a
   if(store[key]!==row[2]){store[key]=row[2];changed=true}
  }
  if(changed){
   deviceStore.setItem('wp:personal',JSON.stringify(a));rawStore.setItem(accountBase+'wp:people',JSON.stringify(b))
   if(typeof episodeAlerts!=='undefined')episodeAlerts.sync()
-  if(['home','saved'].includes(section))showHub()
+  applyAccent()
+  if(['home','saved','stats'].includes(section))showHub()
  }
 }
 function writePersonal(key,value,dialog){
@@ -309,7 +313,15 @@ function writePersonal(key,value,dialog){
   location.reload();return
  }
  let changes={}
- if(key==='restore'){
+ if(key==='reset-title'){
+  if(!(/^(?:[mt]\d+|path-[a-z0-9-]{1,150})$/.test(value)))return
+  changes=libraryTools.reset(portableLibrary(),value)
+  if(value.startsWith('path-')){
+   const id=value.slice(5)
+   watched.delete(id);delete historyData.episodes[id]
+   deviceStore.setItem(TRACK,JSON.stringify(historyData));before=snapshot();save()
+  }
+ }else if(key==='restore'){
   const existing=portableLibrary()
   for(const [k,v] of Object.entries(profiles.portable(JSON.parse(value))))if(!(k in existing))changes[k]=v
   const merged={...snapshot(),...changes}
@@ -325,6 +337,6 @@ function writePersonal(key,value,dialog){
  }
  if(accountId){deviceStore.setItem(pendingKey,JSON.stringify(outbox));exchange()}
  restorePlayback(rows)
- if(key==='restore'){dialog.close();showHub()}
+ if(key==='restore'||key==='reset-title'){dialog.close();if(key==='reset-title'&&$('modal').open)$('modal').close();draw()}
  if(key.startsWith('p:journal:path-')&&$('ratingArea'))$('ratingArea').innerHTML=stars(key.slice(15))
 }

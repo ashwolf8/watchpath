@@ -127,6 +127,18 @@ Deno.serve(async req=>{
    })
    return reply({seed,source:key,items},200,3600)
   }
+  if(arg('op')==='soon'&&['movie','tv','anime'].includes(kind)){
+   const anime=kind==='anime',media=anime?'tv':kind
+   const page=arg('page')||'1'
+   if(!/^(?:[1-9]|[1-4][0-9]|50)$/.test(page))return reply({error:'page'},400)
+   const day=(offset:number)=>new Date(Date.now()+offset*86400000).toISOString().slice(0,10)
+   const field=media==='movie'?'primary_release_date':'first_air_date'
+   const data=await get('discover/'+media,lang,{page,sort_by:'popularity.desc',include_adult:'false',
+    [field+'.gte']:day(0),[field+'.lte']:day(365),...(anime?{with_genres:'16',with_original_language:'ja'}:{})})
+   const items=data.results.filter((v:any)=>!v.adult&&(v.name||v.title)).map((v:any)=>basic(v,media))
+    .filter((v:any)=>v.date>=day(0)&&v.date<=day(365)).sort((a:any,b:any)=>a.date.localeCompare(b.date))
+   return reply({items,pages:Math.min(50,data.total_pages)},200,1800)
+  }
   if(arg('op')==='filter'&&(kind==='movie'||kind==='tv')){
    const p=arg('page')||'1',year=arg('year'),country=arg('country'),genre=arg('genre'),score=arg('rating')
    if(!/^[1-9]\d{0,2}$/.test(p)||Number(p)>500||year&&!/^(18|19|20|21)\d\d$/.test(year)||
@@ -173,7 +185,7 @@ Deno.serve(async req=>{
    const event=(e:any)=>e?.season_number>0&&e?.episode_number>0&&e.air_date?[e.episode_number,e.name,e.air_date,e.season_number]:null
    const seasons=show.seasons?.filter((s:any)=>s.season_number>0).map((s:any)=>[s.season_number,s.air_date,s.episode_count])||[]
    return reply({id,title:show.name||show.original_name,poster:show.poster_path,im:show.external_ids?.imdb_id,
-    tvdb:show.external_ids?.tvdb_id,status:show.status,next:event(show.next_episode_to_air),last:event(show.last_episode_to_air),seasons},200,1200)
+    tvdb:show.external_ids?.tvdb_id,status:show.status,next:event(show.next_episode_to_air)||(!show.last_episode_to_air&&show.first_air_date>=new Date().toISOString().slice(0,10)?[1,'Premiere',show.first_air_date,1]:null),last:event(show.last_episode_to_air),seasons},200,1200)
   }
   if(arg('op')==='detail'&&valid.test(id))return reply(await info(id,lang,true),200,3600)
   if(arg('op')==='cards'){

@@ -119,26 +119,30 @@ const profiles=(()=>{
  }
  function pack(data,id){return Object.fromEntries(Object.entries(data).map(([k,v])=>[wire(id,k),v]))}
  function clean(key,value){
-  if(typeof value!=='string'||value.length>3800)return
+  if(typeof value!=='string')return
+  if(/^p:forgot:(?:all|[mt]\d+-\d+-\d+|path-[a-z0-9-]{1,150}:\d+)$/.test(key)&&/^\d{1,15}$/.test(value))return Number(value)
+  if(value.length>(key.startsWith('p:avatar:')?25000:3800))return
   const v=parse(value)
+  if(/^p:avoid:[mt][1-9]\d{0,9}$/.test(key)&&typeof v.title==='string'&&v.title.length<=500&&typeof v.hide==='boolean')return {title:v.title,hide:v.hide}
   if(key==='p:reminders'){
    if(![0,15,60,1440].includes(v.lead)||!Array.isArray(v.muted)||v.muted.length>500||v.muted.some(x=>typeof x!=='string'||!/^(?:[mt][1-9]\d{0,8}|tt\d{5,10})$/.test(x)))return
    const quiet=v.quiet
    if(quiet&&(!Array.isArray(quiet)||quiet.length!==2||!quiet.every(n=>Number.isInteger(n)&&n>=0&&n<=23)||quiet[0]===quiet[1]))return
    return {lead:v.lead,quiet:quiet||null,muted:[...new Set(v.muted)]}
   }
-  if(key.startsWith('p:avatar:')&&valid(key.slice(9))&&typeof v.name==='string'&&v.name.trim()&&v.name.length<=32&&avatars.includes(v.icon))return {name:v.name.trim(),icon:v.icon}
+  if(key.startsWith('p:avatar:')&&valid(key.slice(9))&&typeof v.name==='string'&&v.name.trim()&&v.name.length<=32&&avatars.includes(v.icon))return {name:v.name.trim(),icon:v.icon,color:libraryTools.colors.includes(v.color)?v.color:libraryTools.colors[0],photo:libraryTools.photo(v.photo)?v.photo:''}
   if(key.startsWith('p:journal:')&&title(key.slice(10))&&typeof v.title==='string'&&v.title.length<=500&&typeof v.note==='string'&&v.note.length<=1200&&Number.isInteger(v.rating)&&v.rating>=0&&v.rating<=10&&Number.isInteger(v.replays)&&v.replays>=0&&v.replays<=9999)
    return {title:v.title,note:v.note,rating:v.rating,replays:v.replays,at:Number.isSafeInteger(v.at)?v.at:0,seed:/^[mt]tt\d{5,10}$/.test(v.seed)?v.seed:''}
  }
  function info(state,current='main'){
-  const people={main:{name:'Main',icon:avatars[0]}},journal={}
+  const people={main:{name:'Main',icon:avatars[0]}},journal={},dismissed={}
   for(const [k,v] of Object.entries(state)){
-   if(k.startsWith('p:avatar:')&&clean(k,v))people[k.slice(9)]=clean(k,v)
+   if(k.startsWith('p:avatar:')){const person=clean(k,v);if(person)people[k.slice(9)]=person}
+   if(k.startsWith('p:avoid:')&&clean(k,v)?.hide)dismissed[k.slice(8)]=clean(k,v).title
    if(k.startsWith('p:journal:')&&clean(k,v))journal[k.slice(10)]=clean(k,v)
   }
   const reminders=clean('p:reminders',state['p:reminders'])||{lead:0,quiet:null,muted:[]}
-  return {people,current,journal,reminders}
+  return {people,current,journal,reminders,dismissed}
  }
  function alerts(saved,reminders){
   const cutoff=new Date(Date.now()-172800000).toISOString().slice(0,10)
@@ -159,7 +163,7 @@ const profiles=(()=>{
     if(k.startsWith('p:catalog:t')&&k.endsWith('-0')&&(!Array.isArray(x.ranges)||x.ranges.some(pair=>!Array.isArray(pair)||pair.length!==2||!pair.every(n=>Number.isInteger(n)&&n>0&&n<100000))))continue
     if(typeof x.im!=='string'||!/^tt\d{5,10}$/.test(x.im))delete x.im
     result[k]=JSON.stringify(x)
-   }else if(k.startsWith('p:journal:')&&clean(k,v))result[k]=JSON.stringify(clean(k,v))
+   }else if(/^p:(?:journal:|avoid:|forgot:)/.test(k)&&clean(k,v))result[k]=v
    else if(/^(?:w:[a-z0-9-]+|e:[a-z0-9-]+:\d+|s:[a-z0-9-]+:[a-z0-9-]+)$/.test(k)&&k.length<210&&v===true)result[k]=true
    else if(/^r:[a-z0-9-]{1,150}$/.test(k)&&[1,2,3,4,5].includes(v))result[k]=v
    else if(/^p:(?:(?:played|length|resume):[a-z0-9-]{1,150}:\d+|(?:activity|follow|last):[a-z0-9-]{1,150}|time:\d{4}-\d\d-\d\d:[a-z0-9-]{1,155})$/.test(k)&&Number.isSafeInteger(v)&&v>=0&&v<(/played|activity/.test(k)?8640000000000000:86401))result[k]=v
@@ -167,4 +171,46 @@ const profiles=(()=>{
   return result
  }
  return {valid,pack,split,wire,avatars,clean,info,alerts,portable}
+})()
+
+
+// History visibility is independent of progress. A later viewing is visible again.
+const libraryTools=(()=>{
+ const colors=['#c1fa65','#74ddff','#c9a2ff','#ffabcb','#ffd16d','#60efd0']
+ const photo=s=>typeof s==='string'&&s.length<=24000&&/^data:image\/jpeg;base64,\/9j\/[A-Za-z0-9+/]+=*$/.test(s)
+ function visible(rows,records){
+  const since=Number(records['p:forgot:all'])||0
+  return rows.filter(r=>r.date>Math.max(since,Number(records['p:forgot:'+r.key])||0)).sort((a,b)=>b.date-a.date)
+ }
+ function history(saved,films,read,state){
+  const list=watchStats.history(saved)
+  for(const f of films){
+   const count=f.episodes||0
+   for(let n=count;n>=(count?1:0);n--){
+    const date=Number(read('played:'+f.id+':'+n))
+    if(Number.isSafeInteger(date)&&date>0)list.push({date,key:'path-'+f.id+':'+n,id:'path-'+f.id,title:f.title+(n?' · E'+((f.episodeOffset||0)+n):'')})
+   }
+  }
+  return visible(list,state)
+ }
+ function reset(data,id){
+  const changes={}
+  if(/^path-[a-z0-9-]{1,150}$/.test(id)){
+   const ref=id.slice(5)
+   for(const k of Object.keys(data)){
+    if(k==='w:'+ref||k.startsWith('e:'+ref+':'))changes[k]=false
+    const parts=k.split(':')
+    if(parts[0]==='p'&&parts[2]===ref&&['activity','last','resume','played','length'].includes(parts[1]))changes[k]=0
+   }
+  }else if(/^[mt][1-9]\d{0,9}$/.test(id)){
+   const k='p:catalog:'+id
+   for(const key of Object.keys(data))if(key.startsWith(k+'-'))changes[key]=''
+   if(data[k])try{
+    const b=JSON.parse(data[k])
+    changes[k]=JSON.stringify({...b,state:1,list:'planned',listAt:Date.now(),watchedAt:undefined})
+   }catch{}
+  }
+  return changes
+ }
+ return {colors,photo,visible,history,reset}
 })()

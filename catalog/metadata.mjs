@@ -34,12 +34,20 @@ export async function metadata(op,args,lang){
  const hit=cacheLookup(cache,query)
  if(hit)return hit
  if(requests.has(query))return requests.get(query)
+ const shelf='wp-releases:'+query
+ if(op==='soon')try{
+  const saved=JSON.parse(sessionStorage.getItem(shelf))
+  if(saved?.expires>Date.now()&&Array.isArray(saved.data?.items))return saved.data
+ }catch{}
  const task=(async()=>{
   const res=await fetch(endpoint+'?'+query,{headers:{apikey},credentials:'omit',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(15000)})
   if(!res.ok)throw Error(String(res.status))
   const data=await res.json()
   if(!data||data.error)throw Error('Unavailable')
   if(op!=='cards')remember(cache,query,data,70)
+  if(op==='soon'&&Number(args.page)===1)try{
+   sessionStorage.setItem(shelf,JSON.stringify({expires:Date.now()+900000,data}))
+  }catch{}
   // Compact cast and collection credits have no synopsis or backdrop.
   // Do not replace richer metadata cached from the full record.
   for(const item of data.items||[data]){
