@@ -82,7 +82,7 @@ const destinations={home:'Discover',movies:'Movies',shows:'TV Shows',anime:'Anim
 let collectionBack='home',collectionOrder=deviceStore.getItem('wp:collectionOrder')==='release'?'release':'timeline'
 let browseTerm='',browseCategory='All',browseLimit=15,backPosition=0,pathFilter='all'
 // Category tabs show individual titles until the visitor chooses a watch path.
-const catalogURL='/catalog/?v=3420'
+const catalogURL='/catalog/?v=3430'
 const titleKinds={movies:'movie',shows:'tv',anime:'anime'}
 let showPaths=false,titleState={}
 function switchBrowse(paths){
@@ -231,7 +231,7 @@ async function fetchDiscover(key,feed=false){
  homeRequests.set(key,Date.now())
  try{
   const data=feed?await fetch('/catalog/trending.json',{cache:'no-cache',signal:AbortSignal.timeout(15000)}).then(r=>r.json()):
-   await import('./catalog/metadata.mjs?v=3420').then(m=>key.startsWith('related:')?m.metadata('related',{seed:key.slice(8)},'en'):key.startsWith('scan:')?m.metadata('scan',{keys:key.slice(5)},'en'):m.metadata('cards',{ids:key},'en'))
+   await import('./catalog/metadata.mjs?v=3430').then(m=>key.startsWith('related:')?m.metadata('related',{seed:key.slice(8)},'en'):key.startsWith('scan:')?m.metadata('scan',{keys:key.slice(5)},'en'):m.metadata('cards',{ids:key},'en'))
   if(!discovery.update(JSON.stringify(data),feed))throw Error()
   if(section==='home'&&(feed||key.startsWith('related:')))paintTrending()
   else if(section==='home'||section==='stats'||(section==='saved'&&libraryTab==='resume'))showHub()
@@ -377,7 +377,7 @@ async function libraryArt(rows){
  if(!ids.length)return
  artLoading=true
  try{
-  const {metadata}=await import('./catalog/metadata.mjs?v=3420')
+  const {metadata}=await import('./catalog/metadata.mjs?v=3430')
   discovery.update(JSON.stringify(await metadata('cards',{ids:ids.join(',')},'en')))
  }catch{}finally{
   setTimeout(()=>{artLoading=false;if($('wp-saved-grid'))paintSaved()},350)
@@ -411,7 +411,7 @@ function paintSaved(){
 }
 function savedLibrary(mine,recent,releases){
  const tabs=[['titles','Saved titles'],['resume','In progress'],['paths','Watch paths']]
- let html='<div class="wp-heading wp-library-heading"><h2>My Library</h2><div><button class="plain" onclick="openCatalog(\'profiles\')">'+wpSafe(profileButton())+'</button><button class="plain" onclick="openCatalog(\'reviews\')">My ratings</button><button class="plain" onclick="openCatalog(\'schedule\')">'+wpIcon('calendar')+' Schedule</button><button class="plain" onclick="hub(\'stats\')">My Progress '+wpIcon('arrow')+'</button></div></div>'
+ let html='<div class="wp-heading wp-library-heading"><h2>My Library</h2><div><button class="plain" onclick="openCatalog(\'profiles\')">'+wpSafe(profileButton())+'</button><button class="plain" onclick="openCatalog(\'reviews\')">My ratings</button><button class="plain" onclick="hub(\'stats\')">My Progress '+wpIcon('arrow')+'</button></div></div>'
  html+='<div class="wp-switch wp-library-tabs" role="group" aria-label="Library views">'+tabs.map(([k,t])=>'<button aria-pressed="'+(libraryTab===k)+'" onclick="setLibraryTab(\''+k+'\')">'+t+'</button>').join('')+'</div>'
  if(libraryTab==='paths'){
   return html+wpHeading('Saved paths','explore','Browse all')+(mine.length?wpShelves(mine):'<p class="mut">Use + on a watch path to save it here.</p>')+releases
@@ -455,9 +455,10 @@ function showHub(){
  const group=groups.find(g=>g.key===section)
  const current=group?collectionBack:section
  nav.innerHTML=['home','movies','shows','anime','saved'].map(k=>{
+  const name=k==='saved'?'<span><span class="wp-library-prefix">My </span>Library</span>':destinations[k]
   const on=k===(current==='explore'?'home':current==='stats'?'saved':current)
-  return `<button ${on?'class="on" aria-current="page"':''} onclick="hub('${k}')">${wpIcon(k)}${destinations[k]}</button>`
- }).join('')
+  return `<button ${on?'class="on" aria-current="page"':''} onclick="hub('${k}')">${wpIcon(k)}${name}</button>`
+ }).join('')+'<button id="wp-schedule" type="button" aria-haspopup="dialog" onclick="openCatalog(\'schedule\')">'+wpIcon('calendar')+'Schedule</button>'
  const releases=soon.length?wpHeading('Upcoming releases')+soon.map(({f,when})=>`<button class="line plain spread" onclick="why('${f.id}')"><b>${wpTitle(f)}</b><span class="green">${when}</span></button>`).join(''):''
  const categoryView=Object.hasOwn(titleKinds,section)
  const browse=section==='explore'||(categoryView&&showPaths)

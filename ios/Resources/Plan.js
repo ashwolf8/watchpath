@@ -250,6 +250,19 @@ function details(f){
 function toggle(f){complete(f,!watched(f))}
 function reveal(k){if(expanded.has(k))expanded.delete(k);else expanded.add(k)}
 function mainTabs(){return screen==='Inbox'||['Discover','Library','Explore','Stats','Collection'].includes(screen)||screen==='Details'&&['Discover','Library','Explore','Stats','Collection'].includes(previous)||screen==='Settings'&&['Discover','Library','Explore','Stats','Collection'].includes(settingsFrom)}
+function mainNavigation(){
+ const items=[
+  ['Discover','house',()=>go('Discover'),screen==='Discover'],
+  ['Movies','film',()=> 'catalog:movie'],
+  ['TV Shows','tv',()=> 'catalog:tv'],
+  ['Anime','sparkles',()=> 'catalog:anime'],
+  ['Library','bookmark',()=>openLibrary(),screen==='Library'||screen==='Stats'],
+  ['Schedule','calendar',()=> 'catalog:schedule']
+ ]
+ const row={top:y,items:items.map(([title,symbol,fn,selected])=>[title,symbol,actions.push(fn)-1,!!selected])}
+ y+=57
+ return row
+}
 function render(){
  y=10;actions=[null];elements=[]
  const g=target(),plan=rows(),left=plan.filter(f=>!watched(f)&&!skipped(f))
@@ -258,6 +271,7 @@ function render(){
  const unread=unreadEpisodes().length
  button(unread+' unread notifications',224,y,44,44,openInbox,unread?'alertBellOn':'alertBellOff',20)
  button('Settings',282,y,77,42,()=>{settingsFrom=screen;return go('Settings')},'panel',12);y+=55
+ const navigation=mainTabs()?mainNavigation():null
  if(['Home','Watchlist','Progress'].includes(screen)){
  line('‹  My Library',()=>go('Library'),'link')
  label('ROAD TO',16,y,160,19,11,'green');y+=22
@@ -329,7 +343,7 @@ function render(){
  line('Reset all progress',()=>{confirmation=()=>{for(const k of Object.keys(state))if(/^[wes]:/.test(k)&&state[k])set(k,false)};return 'confirm'})
  }
  }
- return [elements,y+24,screen,mainTabs()]
+ return [elements,y+24,screen,!!navigation,navigation]
 }
 function confirmAction(){if(confirmation)confirmation();confirmation=null}
 function tab(i){if(mainTabs())return i===2?openLibrary():go(['Discover','Explore'][i]);if(filters.status==='skipped'&&i!==1)delete filters.status;return go(['Home','Watchlist','Progress'][i])}
@@ -589,7 +603,6 @@ function libraryUI(){
   link('Episode data by TVmaze','https://www.tvmaze.com/')
  }else{
   label('My Library',16,y,138,44,21)
-  button('Schedule',155,y,110,44,()=> 'catalog:schedule','link',12)
   button('My Progress',267,y,92,44,()=>go('Stats'),'link',12)
   y+=52
   const person=profiles.info(state).people[profileId]

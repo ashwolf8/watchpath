@@ -109,7 +109,7 @@ static NSString *readFile(NSString *n,NSString *type){
  [self loadCatalog];
 }
 - (void)loadCatalog {
- [self.web loadRequest:[NSURLRequest requestWithURL:[NSURL URLWithString:@"https://getwatchpath.com/catalog/?v=3420"] cachePolicy:NSURLRequestReloadIgnoringLocalCacheData timeoutInterval:25]];
+ [self.web loadRequest:[NSURLRequest requestWithURL:[NSURL URLWithString:@"https://getwatchpath.com/catalog/?v=3430"] cachePolicy:NSURLRequestReloadIgnoringLocalCacheData timeoutInterval:25]];
 }
 - (void)closeCatalog {
  [self.web.configuration.userContentController removeScriptMessageHandlerForName:@"catalog"];
@@ -243,7 +243,7 @@ static NSString *readFile(NSString *n,NSString *type){
 }
 @end
 
-@interface WatchPathController : UIViewController <WKNavigationDelegate,ASWebAuthenticationPresentationContextProviding>
+@interface WatchPathController : UIViewController <WKNavigationDelegate,UIScrollViewDelegate,ASWebAuthenticationPresentationContextProviding>
 @end
 @implementation WatchPathController {
  JSContext *js;
@@ -269,7 +269,7 @@ static NSString *readFile(NSString *n,NSString *type){
  UIButton *start;
  NSString *stage;
  NSInteger generation,attempt;
- double lastWidth;
+ double lastWidth,mainBarTop;
 }
 - (JSValue*)run:(NSString*)name {return [js[name] callWithArguments:[NSArray array]];}
 - (void)persist {[[NSUserDefaults standardUserDefaults] setObject:[[self run:@"save"] toString] forKey:storage];}
@@ -327,7 +327,7 @@ static NSString *readFile(NSString *n,NSString *type){
  NSString *labels=[NSUserDefaults.standardUserDefaults stringForKey:@"wp.animeLabels.v1"];
  if(labels)[js[@"installAnimeLabels"] callWithArguments:@[labels]];
  [self step:@"Preparing controls"];
- scroll=[UIScrollView new];scroll.contentInsetAdjustmentBehavior=2;[self.view addSubview:scroll];
+ scroll=[UIScrollView new];scroll.delegate=self;scroll.contentInsetAdjustmentBehavior=2;[self.view addSubview:scroll];
  tabs=[UIView new];tabs.backgroundColor=rgb(0x15171e);[self.view addSubview:tabs];
  cancel=[self button:@"Close sign-in" style:@"panel" size:15 tag:-4];
  cancel.hidden=1;[self.view addSubview:cancel];
@@ -496,13 +496,21 @@ static NSString *readFile(NSString *n,NSString *type){
  [super viewDidLayoutSubviews];
  [self layoutTracker];
 }
+- (void)scrollViewDidScroll:(UIScrollView *)view {
+ if(view!=scroll||tabs.superview!=scroll)return;
+ CGRect frame=tabs.frame;
+ frame.origin.y=MAX(mainBarTop,scroll.contentOffset.y);
+ tabs.frame=frame;
+}
 - (void)layoutTracker {
  UIEdgeInsets e=self.view.safeAreaInsets;
  double w=self.view.bounds.size.width,h=self.view.bounds.size.height-e.top-e.bottom;
  message.frame=box(16,e.top+h*0.31,w-32,130);
  start.frame=box(34,e.top+h*0.31+148,w-68,52);
  if(!launched||w<=0||h<100)return;
- scroll.frame=box(0,e.top,w,h-57);tabs.frame=box(0,e.top+h-57,w,57);
+ BOOL atTop=tabs.superview==scroll;
+ scroll.frame=box(0,e.top,w,atTop?h:h-57);
+ if(!atTop)tabs.frame=box(0,e.top+h-57,w,57);
  noticeUndo.frame=box(16,CGRectGetMaxY(scroll.frame)-56,w-32,48);
  cancel.frame=box(8,e.top,w*0.5-12,42);checkLogin.frame=box(4+w*0.5,e.top,w*0.5-12,42);auth.frame=box(0,e.top+46,w,h-46);
  if(w!=lastWidth&&w>0){lastWidth=w;[self draw:0];}
@@ -661,36 +669,45 @@ static NSString *readFile(NSString *n,NSString *type){
   content.alpha=0.6;
   [UIView animateWithDuration:0.16 animations:^{self->content.alpha=1;}];
  }
+ BOOL library=[model[3] boolValue];
+ UIEdgeInsets safe=self.view.safeAreaInsets;
+ double available=self.view.bounds.size.height-safe.top-safe.bottom;
+ scroll.frame=box(0,safe.top,lastWidth,available-(library?0:57));
  [scroll addSubview:content];scroll.contentSize=(CGSize){lastWidth,height};
  double maxY=height-scroll.bounds.size.height;
  scroll.contentOffset=(CGPoint){0,top||maxY<0?0:offset.y>maxY?maxY:offset.y};
- CGRect tf=tabs.frame;[tabs removeFromSuperview];tabs=[[UIView alloc] initWithFrame:tf];tabs.backgroundColor=rgb(0x090b10);
- BOOL library=[model[3] boolValue];
+ [tabs removeFromSuperview];tabs=[UIView new];tabs.backgroundColor=rgb(0x090b10);
  if(library){
-  NSArray *names=@[@"Discover",@"Movies",@"TV Shows",@"Anime",@"Library"];
-  NSArray *symbols=@[@"house",@"film",@"tv",@"sparkles",@"bookmark"];
-  for(NSInteger i=0;i<5;i++){
-   BOOL active=i==0?[model[2] isEqualToString:@"Discover"]:i==4&&([model[2] isEqualToString:@"Library"]||[model[2] isEqualToString:@"Stats"]);
+  NSDictionary *navigation=model[4];
+  NSArray *items=navigation[@"items"];
+  mainBarTop=[navigation[@"top"] doubleValue]*scale;
+  double width=lastWidth/items.count;
+  tabs.frame=box(0,MAX(mainBarTop,scroll.contentOffset.y),lastWidth,57*scale);
+  for(NSUInteger i=0;i<items.count;i++){
+   NSArray *item=items[i];
+   BOOL active=[item[3] boolValue];
    UIButtonConfiguration *cfg=[UIButtonConfiguration plainButtonConfiguration];
-   cfg.image=[UIImage systemImageNamed:symbols[i] withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:17]];
+   cfg.image=[UIImage systemImageNamed:item[1] withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:17]];
    cfg.imagePlacement=NSDirectionalRectEdgeTop;cfg.imagePadding=4;
    cfg.contentInsets=NSDirectionalEdgeInsetsMake(2,0,2,0);
    cfg.baseForegroundColor=rgb(active?0xc1fa65:0xb3bece);
-   cfg.attributedTitle=[[NSAttributedString alloc] initWithString:names[i] attributes:@{NSFontAttributeName:[UIFont systemFontOfSize:11 weight:UIFontWeightMedium]}];
+   cfg.attributedTitle=[[NSAttributedString alloc] initWithString:item[0] attributes:@{NSFontAttributeName:[UIFont systemFontOfSize:MIN(11,width/5.4) weight:UIFontWeightMedium]}];
    UIButton *b=[UIButton buttonWithConfiguration:cfg primaryAction:nil];
-   b.tag=-20-i;b.frame=box(lastWidth*i/5,3,lastWidth/5,51);
+   b.tag=[item[2] integerValue];b.frame=box(width*i,0,width,CGRectGetHeight(tabs.bounds));
+   b.accessibilityLabel=item[0];
    if(active)b.accessibilityTraits|=UIAccessibilityTraitSelected;
    [b addTarget:self action:@selector(press:) forControlEvents:UIControlEventTouchUpInside];
    [tabs addSubview:b];
   }
  }else{
+  tabs.frame=box(0,safe.top+available-57,lastWidth,57);
   NSArray *names=@[@"Home",@"Watchlist",@"Progress"];
   for(NSInteger i=0;i<3;i++){
    UIButton *b=[self button:names[i] style:[model[2] isEqualToString:names[i]]?@"link":@"panel" size:14 tag:-1-i];
    b.frame=box(lastWidth*i/3+3,5,lastWidth/3-6,46);[tabs addSubview:b];
   }
  }
- if(!visible)[self.view addSubview:tabs];
+ if(library)[scroll addSubview:tabs];else if(!visible)[self.view addSubview:tabs];
 }
 - (void)openCatalogKind:(NSString *)kind {
   WPCatalog *vc=[WPCatalog new];
@@ -935,12 +952,6 @@ static NSString *readFile(NSString *n,NSString *type){
 }
 - (void)press:(UIButton*)b {
  NSInteger t=b.tag;
- if(t<=-20&&t>=-24){
-  NSInteger i=-20-t;
-  if(i>0&&i<4){[self openCatalogKind:@[@"movie",@"tv",@"anime"][i-1]];return;}
-  if(i==0)[js[@"go"] callWithArguments:@[@"Discover"]];else [self run:@"openLibrary"];
-  [self draw:1];return;
- }
  if(t==-5){[self launchTracker];return;}
  if(t==-6){[self checkConnection];return;}
  if(t==-4){[self stopAuth];return;}
