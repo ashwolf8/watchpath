@@ -243,25 +243,5 @@ export function editors({el,btn,send,app,personal}){
   draw()
   return draw
  }
- function surprise(open,picture){
-  const {body}=panel('Surprise me',true)
-  const choices=personal.choices||[]
-  let pool=choices.slice(),last
-  function draw(){
-   if(!choices.length){body.replaceChildren(note('No unwatched picks yet. Save something to Plan to Watch, or try again when Discover has loaded.'));return}
-   if(!pool.length)pool=choices.filter(x=>x!==last)
-   if(!pool.length)return
-   let n=Math.random()*pool.reduce((s,v)=>s+v.weight,0)
-   const pick=pool.find(v=>(n-=v.weight)<0)||pool[0]
-   last=pick;pool=pool.filter(x=>x!==pick)
-   const card=el('div',null,'surprise-card')
-   if(pick.poster){const img=el('img');img.src=picture(pick.poster);img.alt='';card.append(img)}
-   card.append(note(pick.source),el('h3',pick.title))
-   body.replaceChildren(card,btn('View title',()=>open([pick.id,pick.title]),'primary'))
-   if(choices.length>1)body.append(btn('Pick another',draw))
-  }
-  draw()
-  return ()=>{}
- }
- return {chooseList,customLists,surprise,review,reviews,accounts,preferences,mute,exportFile,...tools}
+ return {chooseList,customLists,review,reviews,accounts,preferences,mute,exportFile,...tools}
 }

@@ -1,7 +1,8 @@
 import {lookupRepair,withRepairs,mergeRows} from './repairs.mjs?v=3270'
 import {seriesId,seriesRow,seriesRows,seriesTitle,titleMatches,confirmAired} from './series.mjs?v=3260'
 import {regions,regionalPage} from './origins.mjs?v=3260'
-import {editors} from './personal.mjs?v=3450'
+import {editors} from './personal.mjs?v=3451'
+import {surprise} from './surprise.mjs?v=3451'
 import {comingSoon} from './coming.mjs?v=3450'
 let panels,personalInfo,redrawSoon
 import {scheduleView} from './schedule.mjs?v=3450'
@@ -199,7 +200,7 @@ function setup({saved,kind,personal,accent,recents:recentTerms,player,autoplay,c
  load(saved)
  if(kind==='lists'||kind==='surprise'){
   document.body.classList.add('title-only')
-  redrawSoon=kind==='lists'?panels.customLists(open,picture,store):panels.surprise(open,picture)
+  redrawSoon=kind==='lists'?panels.customLists(open,picture,store):surprise({choices:personalInfo.choices,el,btn,send,store,change,open,lang})
   return
  }
  if(kind==='soon'){
