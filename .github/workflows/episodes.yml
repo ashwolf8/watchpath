@@ -4,6 +4,10 @@ on:
     - cron: '11,26,41,56 * * * *'
   workflow_dispatch:
     inputs:
+      turkish:
+        description: Check only Turkish TV series due today
+        type: boolean
+        default: false
       benchmark:
         description: Time 48 previous titles and scan 120 new titles
         type: boolean
@@ -50,10 +54,13 @@ jobs:
       - name: Compare public episode guides
         id: scan
         env:
+          TURKISH: ${{ inputs.turkish }}
           BENCHMARK: ${{ inputs.benchmark }}
           PILOT: ${{ inputs.pilot }}
         run: |
-          if [ "$BENCHMARK" = "true" ]; then
+          if [ "$TURKISH" = "true" ]; then
+            node scripts/episode-scan.mjs --turkish
+          elif [ "$BENCHMARK" = "true" ]; then
             node scripts/episode-scan.mjs --benchmark
           elif [ "$PILOT" = "true" ]; then
             node scripts/episode-scan.mjs --pilot
@@ -66,11 +73,11 @@ jobs:
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           cd scan-data
-          tree=$(for f in state.json review.json status.json CREDITS.md fix-{0..63}.json; do
+          tree=$(for f in state.json review.json status.json turkish.json CREDITS.md fix-{0..63}.json; do
             test -s "$f" || exit 1
             printf '100644 blob %s\t%s\n' "$(git hash-object -w "$f")" "$f"
           done | git mktree)
-          test "$(git ls-tree --full-tree "$tree" | wc -l)" -eq 68
+          test "$(git ls-tree --full-tree "$tree" | wc -l)" -eq 69
           parents=()
           if [ -f ../previous-commit ]; then parents=(-p "$(cat ../previous-commit)"); fi
           sha=$(git commit-tree "$tree" "${parents[@]}" -m "Update verified episode additions and queue")

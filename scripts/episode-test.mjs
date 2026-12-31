@@ -61,3 +61,23 @@ assert(!double.fix&&double.issues.includes(1))
 const hole=run(split,[[1,a],[3,c],[4,d]],eps.slice(0,4)).fix
 assert.equal(hole.parts[0].count,4)
 assert.equal(withRepairs({seasons:[[1,'',3],[2,'',1]]},hole).seasons[0][2],4)
+
+const {dailyQueue,regionalSummary}=await import('./turkish-audit.mjs')
+const inventory={rows:[['t1'],['t2'],['t3']],checked:5}
+const known=['t1','t2','t3','t4']
+const daily=(prior,only=false,day=5)=>dailyQueue(known,{t1:65,t2:-6},day,10,inventory,prior,only,3)
+const first=daily({},true)
+assert.deepEqual(first.pending,['t1','t3','t2'])
+first.report.done.t1=[2,true]
+assert.deepEqual(daily(first.report).pending,['t3','t2','t4'])
+assert.deepEqual(daily(first.report,true,6).pending,first.pending)
+first.report.done.t2=[1,false]
+first.report.done.t3=[1,false]
+assert.deepEqual(daily(first.report,true).pending,[])
+assert.deepEqual(daily(first.report).pending,['t4'])
+assert.throws(()=>dailyQueue(known,{},5,10,{rows:[['t9']]},{},false,1))
+assert.throws(()=>dailyQueue(known,{},5,10,{rows:[['t1'],['t1']]},{},false,1))
+const buckets=Array.from({length:64},()=>({shows:{}}))
+buckets[1].shows.t1={parts:[{missing:1,rows:[[1,a],[2,b]]}]}
+assert.deepEqual(regionalSummary(first.report,buckets,{t3:[1]}),{total:3,checked:3,pending:0,seasons:4,matched:1,review:1,fixed:1,episodes:1,dates:1})
+console.log('Verified daily Turkish checks, restart after interruption, retries and separate counts for existing corrections.')

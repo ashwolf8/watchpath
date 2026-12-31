@@ -1,4 +1,5 @@
 import fs from 'node:fs'
+import {dailyQueue,regionalSummary} from './turkish-audit.mjs'
 import {directory,indexPath} from './episode-index.mjs'
 import {pool,parallel} from './episode-pool.mjs'
 import {metadata} from '../catalog/metadata.mjs'
@@ -36,7 +37,20 @@ for(const shard of shards)for(const [id,f] of Object.entries(shard.shows)){
   state[id]=1
  }
 }
-const pending=benchmark?sample(list.filter(id=>state[id]==null),budget):workList(list,state,day,budget)
+const onlyTR=process.argv.includes('--turkish')
+let tr,report=read('turkish.json',{})
+if(!pilot&&!benchmark){
+ try{
+  const inventory=await get('https://getwatchpath.com/catalog/data/turkish.json')
+  tr=dailyQueue(list,state,day,budget,inventory,report,onlyTR)
+  report=tr.report
+  console.log('Daily Turkish TV check:',report.total-Object.keys(report.done).length,'due of',report.total)
+ }catch(e){
+  if(onlyTR)throw e
+  console.warn('::warning::Turkish inventory unavailable. Keeping regional progress and running the general scan.',e.message)
+ }
+}
+const pending=tr?.pending??(benchmark?sample(list.filter(id=>state[id]==null),budget):workList(list,state,day,budget))
 if(!pending.length&&!benchmark){
  console.log('No titles due. Keeping previous publication.')
  process.exit(0)
@@ -117,6 +131,7 @@ async function processShow(show,all){
  const next=Date.parse(show.next?.[2]),last=Date.parse(show.last?.[2])
  const recent=last<=start&&start-last<14*86400000
  state[id]=day+(next>=start&&next-start<7*86400000||recent?1:issues.length?7:show.status==='Ended'||show.status==='Canceled'?60:21)
+ if(tr?.regional.has(id))report.done[id]=[lists.size,Boolean(other)]
  examined+=lists.size
  checked++
 }
@@ -178,6 +193,17 @@ const seconds=(Date.now()-start)/1000
 const fresh=pending.filter(id=>!previousIds.has(id)&&state[id]>0).length
 const speed={seconds,fresh,baseline,passSeconds:(Date.now()-passStart)/1000,cacheHits,localMisses,liveLookups,metadata:tmPool.stats,tvmaze:mazePool.stats}
 const stats={speed,time:new Date(start).toISOString(),catalog:list.length,verified,retry,unscanned:list.length-verified-retry,checked,examined,matched,deferred,found,fixed,added,episodesAdded,datesFilled:added-episodesAdded,review:Object.keys(review).length}
+if(tr){
+ report.summary=regionalSummary(report,shards,review)
+ report.checked=start
+ console.log('Turkish TV',report.summary)
+ if(process.env.GITHUB_STEP_SUMMARY){
+  const r=report.summary
+  fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY,
+   '## Turkish TV today (UTC)\n\n'+r.checked+' of '+r.total+' checked, '+r.seasons+' seasons, '+r.matched+' TVmaze matches, '+r.pending+' pending. '+r.review+' listings flagged for review. Active corrections include '+r.episodes+' episodes and '+r.dates+' dates across '+r.fixed+' series.\n\n')
+ }
+}
+write('turkish.json',report)
 console.log(stats)
 write('state.json',state)
 write('review.json',review)
