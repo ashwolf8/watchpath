@@ -4,7 +4,7 @@ import {subtitleParams} from '../catalog/playback.mjs'
 import {serverRecovery,terminalError} from '../tv/recovery.mjs'
 import {tvSource,servers} from '../tv/transport.mjs'
 
-import {officialEpisode,youtubePlayer} from '../tv/youtube.mjs'
+import {officialEpisode,youtubePlayer,resumeGuard} from '../tv/youtube.mjs'
 
 const unrestricted={mode:'all',blocked:[]}
 const fullEpisodes=Array.from({length:39},(_,i)=>officialEpisode('t64164',1,i+1,unrestricted))
@@ -37,6 +37,43 @@ for(const rule of [undefined,{mode:'only',blocked:[]},{mode:'family',blocked:[]}
 for(const [id,s,n] of [['t123',1,1],['m64164',1,1],['t64164',2,1],['t64164',1,0],['t64164',1,40]])
  assert.equal(officialEpisode(id,s,n,unrestricted),'')
 console.log('Verified all 39 official episode IDs, profile restrictions and series boundaries.')
+
+// The provider may report a target time while the decoder is still stalled.
+{
+ const jobs=new Map(),calls=[]
+ const clock={setTimeout(fn,ms){jobs.set(fn,ms);return fn},clearTimeout(fn){jobs.delete(fn)}}
+ const tick=()=>{
+  assert.equal(jobs.size,1)
+  const [[fn,ms]]=jobs
+  assert.equal(ms,12000)
+  jobs.delete(fn);fn()
+ }
+ const setup=()=>resumeGuard(127,t=>calls.push(t),()=>calls.push('failed'),clock)
+ const resume=setup()
+ resume.begin()
+ assert.equal(resume.accept(0),false)
+ assert.equal(resume.accept(127),false)
+ assert.equal(resume.accept(127),false)
+ resume.pause(true);assert.equal(jobs.size,0)
+ resume.pause(false);resume.hold(true);assert.equal(jobs.size,0)
+ resume.hold(false);tick()
+ assert.deepEqual(calls,[127])
+ assert.equal(resume.accept(0),false)
+ assert.equal(resume.accept(126),false)
+ assert(resume.accept(127.2))
+ assert.equal(jobs.size,0)
+ assert.equal(resume.pending(),0)
+ assert(resume.accept(500))
+ const stalled=setup()
+ stalled.begin();tick();tick()
+ assert.equal(stalled.pending(),127)
+ assert.equal(stalled.accept(0),false)
+ assert.deepEqual(calls,[127,127,'failed'])
+ const closed=setup()
+ closed.begin();closed.cancel()
+ assert.equal(jobs.size,0)
+ console.log('Verified resume progress, pause, held menus, one retry, saved position and cleanup.')
+}
 
 const embed='https://bingeapi.st/embed/tv/123/1/2?autonext=0&sub_lang=ara&sub_os=1'
 for(const [id] of [...servers,[999]]){

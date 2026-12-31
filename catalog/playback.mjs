@@ -2,7 +2,7 @@ import '../ios/Resources/Releases.js?v=3490'
 // Save positions independently from watched flags. Never let the initial zero
 // from a loading iframe erase the checkpoint before the seek is acknowledged.
 function trackPosition(frame,origin,start,save,finish,status,source){
- let goal=Number.isSafeInteger(start)&&start>0&&start<86400?start:0
+ let goal=!source?.handlesResume&&Number.isSafeInteger(start)&&start>0&&start<86400?start:0
  let sample=0,carry=0
  let playing=false,duration=0,tries=0,last=-1,marked=false,ended=false
  function seek(){
@@ -179,7 +179,7 @@ export function makePlayer(send,subtitlePreference=()=> '',createControls){
   const controls=(createControls||watchControls)(()=>d.close(),delay,v=>{delay=v;send({action:'save',id:'delay',value:String(v)})})
   const gate=viewer?watchGate(viewer.request):null
   if(gate)d.addEventListener('close',gate.cancel)
-  async function show(i,automatic=false){
+  async function show(i,automatic=false,restart=false){
    cleanup()
    controls.loading?.()
    if(gate){
@@ -201,7 +201,7 @@ export function makePlayer(send,subtitlePreference=()=> '',createControls){
    retry.hidden=true
    status.textContent='Connecting to BingeAPI…'
    foot.replaceChildren(status,retry)
-   controls.attach(stage,iframe,i>0?()=>show(i-1):null,!!season,automatic,(retry=false)=>show(i,retry))
+   controls.attach(stage,iframe,i>0?()=>show(i-1):null,!!season,automatic,(retry=false,fromStart=false)=>show(i,retry,fromStart))
    function showNext(){
     foot.append(button('Next · E'+(next.number??next.n)+(next.tag?' · '+next.tag:''),()=>show(nextIndex)))
    }
@@ -245,8 +245,9 @@ export function makePlayer(send,subtitlePreference=()=> '',createControls){
     if(p){p.done=true;p.seconds=0;p.next=hint(next);dirty=true;flush()}
     status.textContent='Watched'
    }
-   const source=controls.source?.(id,season,v.n)
-   const track=trackPosition(iframe,playerOrigin,prior?.done?0:prior?.seconds||0,save,finish,msg=>status.textContent=msg,source)
+   const resumeAt=restart||prior?.done?0:prior?.seconds||0
+   const source=controls.source?.(id,season,v.n,resumeAt)
+   const track=trackPosition(iframe,playerOrigin,resumeAt,save,finish,msg=>status.textContent=msg,source)
    function upNext(){
     if(!auto||!next||!d.open)return
     const fallback=artwork.get(id)

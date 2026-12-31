@@ -1,4 +1,4 @@
-import {officialEpisode,youtubePlayer} from './youtube.mjs?v=3510'
+import {officialEpisode,youtubePlayer} from './youtube.mjs?v=3512'
 import {serverRecovery} from './recovery.mjs?v=3510'
 
 // BingeAPI's embed API accepts a preferred order, not a guaranteed source.
@@ -51,10 +51,12 @@ export function tvControls(close,delay,saveDelay,subtitles,profile){
   reload(true)
  })
  function hold(){
-  recovery.hold(!!menu||document.hidden||root.classList.contains('video-focus'))
+  const held=!!menu||document.hidden||root.classList.contains('video-focus')
+  recovery.hold(held)
+  youtube?.hold(held)
  }
  function command(command,value){
-  if(youtube){youtube.command(command,value);return}
+  if(youtube){if(failed)focus(foot.querySelector('button'));else youtube.command(command,value);return}
   if(failed&&!ready){focus(server);return}
   if(!ready){status.textContent='Waiting for the player. Choose Servers to try another.';return}
   frame.contentWindow?.postMessage({source:'bingeapi_player_command',command,value},'https://bingeapi.st')
@@ -103,7 +105,7 @@ export function tvControls(close,delay,saveDelay,subtitles,profile){
   options(more,'Next episode countdown','Applies when autoplay is enabled.',[3,5,10,15,30].map(n=>[n+'s',()=>{delay=n;saveDelay(n)},delay===n]),3)
  }
  const more=key('More',()=>options(more,'Playback options','',[
-  ['Start over',()=>jump(0)],[muted?'Unmute':'Mute',()=>command(muted?'unmute':'mute')],
+  ['Start over',()=>youtube?reload(false,true):jump(0)],[muted?'Unmute':'Mute',()=>command(muted?'unmute':'mute')],
   ['Sleep · '+(minutes?minutes+' min':'Off'),timer],['Reload',()=>reload()],
   ...(prev?[['Previous episode',prev]]:[]),...(series?[['Countdown · '+delay+'s',countdown]]:[]),
   ...(youtube?[]:[['Video controls',nativeControls]])
@@ -228,36 +230,51 @@ export function tvControls(close,delay,saveDelay,subtitles,profile){
    duration=position=0;muted=false;timeline()
    play.textContent='Play';focus(play)
   },
-  source(id,season,n){
+  source(id,season,n,resumeAt){
    const nextVideo=officialEpisode(id,season,n,profile?.())
    // Retry, subtitles and source changes stay on this episode. Each new one starts on BingeAPI.
    if(!nextVideo||video!==nextVideo)useYouTube=false
    video=nextVideo
    if(useYouTube){
-    youtube=youtubePlayer(video,captions)
+    youtube=youtubePlayer(video,captions,resumeAt)
     root.classList.add('youtube-source')
     active.textContent='YouTube'
-    status.textContent='Opening YouTube · Turkish audio'
+    if(youtube.pending()){
+     position=resumeAt;timeline()
+     status.textContent='Resuming at '+clock(position)+'…'
+    }else status.textContent='Opening YouTube · Turkish audio'
    }else if(video)active.textContent='BingeAPI'
    server.textContent=video?'Source':'Servers'
    return youtube
   },
   monitor(fail,automatic){
-   if(youtube)return
    document.addEventListener('visibilitychange',hold)
    hold()
+   if(youtube)return
    recovery.start(attempt,automatic,fail,video?switchToBackup:null)
   },
   configure(target){if(!youtube)target.src=tvSource(target.src,attempt)},
   failure(message){
    failed=true;playing=false;play.textContent='Play';wake()
    const note=youtube?'YouTube unavailable. Retry or switch source.':recovery.failure(message)
-   if(!menu&&root.open&&document.activeElement!==frame)focus(server)
+   if(!menu&&root.open&&document.activeElement!==frame){
+    if(youtube)queueMicrotask(()=>{if(root.open&&failed)focus(foot.querySelector('button'))})
+    else focus(server)
+   }
+   if(youtube&&message==='resume'){
+    foot.append(key('Start over',()=>reload(false,true)))
+    return 'Saved at '+clock(youtube.pending())+'. Retry or choose Source.'
+   }
    return note
   },
   event(event,value){
    ready=true
-   if(youtube&&event==='ready'&&!playing)status.textContent='Press Play · YouTube · Turkish audio'
+   if(event==='resuming'){
+    buffering=true;wake()
+    status.textContent=(value?'Retrying at ':'Resuming at ')+clock(youtube.pending())+'…'
+    return
+   }
+   if(youtube&&event==='ready'&&!playing&&!youtube.pending())status.textContent='Press Play · YouTube · Turkish audio'
    const progressed=!youtube&&recovery.event(event,value)
    if(progressed&&(failed||buffering)){
     failed=buffering=false;playing=true;play.textContent='Pause'

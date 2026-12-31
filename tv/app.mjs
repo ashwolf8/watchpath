@@ -1,8 +1,8 @@
 // TV shell. Account access and title checks are shared with the mobile and web players.
 import {editors} from '../catalog/personal.mjs?v=3505'
 import {metadata,picture,runtime} from '../catalog/metadata.mjs?v=3490'
-import {makePlayer,episodeQueue,episodePlan,playableDate,playableEpisode} from '../catalog/playback.mjs?v=3509'
-import {tvControls} from './transport.mjs?v=3510'
+import {makePlayer,episodeQueue,episodePlan,playableDate,playableEpisode} from '../catalog/playback.mjs?v=3512'
+import {tvControls} from './transport.mjs?v=3512'
 import {fresh,active as filtered,filteredPage,countries,genres,label as filterLabel} from './filters.mjs?v=3502'
 import {seriesId} from '../catalog/series.mjs?v=3502'
 import {mergeRows,lookupRepair,withRepairs} from '../catalog/repairs.mjs?v=3503'
