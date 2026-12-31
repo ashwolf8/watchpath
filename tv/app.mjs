@@ -1,10 +1,10 @@
 // TV shell. Account access and title checks are shared with the mobile and web players.
 import {editors} from '../catalog/personal.mjs?v=3490'
 import {metadata,picture,runtime} from '../catalog/metadata.mjs?v=3490'
-import {makePlayer,episodeQueue,episodePlan,playableDate,playableEpisode} from '../catalog/playback.mjs?v=3500'
+import {makePlayer,episodeQueue,episodePlan,playableDate,playableEpisode} from '../catalog/playback.mjs?v=3503'
 import {fresh,active as filtered,filteredPage,countries,genres,label as filterLabel} from './filters.mjs?v=3502'
 import {seriesId} from '../catalog/series.mjs?v=3502'
-import {mergeRows,lookupRepair,withRepairs} from '../catalog/repairs.mjs?v=3502'
+import {mergeRows,lookupRepair,withRepairs} from '../catalog/repairs.mjs?v=3503'
 const db=Object.create(null)
 const tv=document.querySelector('#tv'),header=tv.querySelector('header'),content=tv.querySelector('#content'),overlay=tv.querySelector('#dialog')
 const paths={play:'M6 3v18l15-9z',plus:'M12 4v16M4 12h16',check:'M4 12l5 5L20 6',info:'M12 11v6M12 7h.01M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0',right:'M9 5l7 7-7 7',star:'M12 1l3.2 7 7.7.8-5.7 5.3L18.8 22 12 18l-6.8 4 1.6-7.9L1 8.8 8.8 8z',bell:'M18.5 8a6.5 6.5 0 0 0-13 0c0 6-2.5 7-2.5 9h18c0-2-2.5-3-2.5-9M10 20q2 3 4 0',search:'M18 10a8 8 0 1 1-16 0 8 8 0 1 1 16 0m-2 6 6 6',back:'M20 12H4m7-7-7 7 7 7'}

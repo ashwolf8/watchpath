@@ -1,5 +1,6 @@
 import {workList} from './episode-audit.mjs'
 import {mergeRows,withRepairs} from '../catalog/repairs.mjs'
+import {archiveGuides} from '../catalog/archive-guides.mjs'
 import {reviewedDates} from '../catalog/reviewed-dates.mjs'
 import {seriesId} from '../catalog/series.mjs'
 
@@ -8,7 +9,7 @@ import {seriesId} from '../catalog/series.mjs'
 export function reviewedCoverage(show,lists,fix){
  const id=show.key,target=seriesId(id)
  if(target!==id)return {guide:target}
- const config=reviewedDates[id]
+ const config=reviewedDates[id]||archiveGuides[id]
  if(!config)return
  const item=withRepairs({id,im:show.im,date:show.first,original:config.original,
   seasons:show.seasons.map(([n,c,d])=>[n,'',c,d])},fix)
@@ -18,7 +19,8 @@ export function reviewedCoverage(show,lists,fix){
   const original=(lists.get(part.s)||[]).map(([n,date])=>[n,'',date])
   const merged=mergeRows(original,part)
   episodes+=merged.length-original.length
-  dates+=original.filter(r=>!r[2]).length-merged.filter(r=>!r[2]).length
+  const dated=new Set(merged.filter(r=>r[2]).map(r=>r[0]))
+  dates+=original.filter(r=>!r[2]&&dated.has(r[0])).length
  }
  return {episodes,dates}
 }

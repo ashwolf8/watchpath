@@ -1,3 +1,4 @@
+import {archiveGuides} from './archive-guides.mjs'
 import {reviewedDates} from './reviewed-dates.mjs'
 // Positive additions only. A live episode or an explicit future date wins
 // over an older guide. Never create episodes from a reported total.
@@ -51,8 +52,36 @@ function reviewedGuide(item){
  return {...item,seasons:seasons.sort((a,b)=>a[0]-b[0]),episodes,
   fix:{...item.fix,parts,maze:guide.maze||item.fix?.maze}}
 }
+// Apply a broadcast archive only to the layout that was inspected. Changes
+// upstream and active daily corrections take priority over this snapshot.
+function archiveGuide(item){
+ const guide=archiveGuides[item.id]
+ if(!guide||item.fix?.parts?.length||!Array.isArray(item.seasons)||
+    (item.im||null)!==guide.im||item.date!==guide.date||item.original!==guide.original)return item
+ const seasons=item.seasons.map(row=>row.slice())
+ const regular=seasons.filter(([s])=>s>0)
+ if(regular.length!==guide.layout.length||guide.layout.some(([s,count,start],i)=>
+  regular[i][0]!==s||regular[i][2]!==count||(regular[i][3]||null)!==start))return item
+ const today=new Date().toISOString().slice(0,10),parts=[]
+ for(const {s,rows,patch,order} of guide.parts){
+  const season=seasons.find(v=>v[0]===s),base=season?.[2]||0
+  if(!rows.length||rows.some(([n,d],i)=>!num(n)||(!patch&&n!==i+1)||
+     (d!==''&&(!dayOK(d)||d>today))))return item
+  if(patch){
+   if(!base||rows.some(([,d])=>!d))return item
+  }else{
+   if(base>rows.length||(!rows[0][1]&&(!season||s===1)))return item
+   if(season)season[2]=rows.length
+   else seasons.push([s,'Season '+s,rows.length,rows[0][1]])
+  }
+  parts.push({s,base,count:patch?base:rows.length,rows,order,patch,reviewed:true,
+   archive:true,first:1,anchors:patch?rows:rows.slice(0,base)})
+ }
+ const episodes=seasons.reduce((sum,[s,,count])=>s>0?sum+count:sum,0)
+ return {...item,seasons,episodes,fix:{parts,source:guide.source}}
+}
 export function withRepairs(item,fix){
- return reviewedGuide(automaticRepairs(item,fix))
+ return archiveGuide(reviewedGuide(automaticRepairs(item,fix)))
 }
 function automaticRepairs(item,fix){
  if(!validFix(fix))return item
@@ -70,6 +99,20 @@ function automaticRepairs(item,fix){
 }
 export function mergeRows(original,part){
  if(!part)return original
+ // A date patch can only enrich existing keys. Keep the original playback
+ // key even when a single absolute number interrupts local numbering.
+ if(part.patch){
+  const live=new Map(original.map(row=>[row[0],row]))
+  if(live.size!==part.base||original.length!==live.size||
+     part.rows.some(([n,d])=>!live.has(n)||(live.get(n)[2]&&live.get(n)[2]!==d)))return original
+  const order=part.order||[...live.keys()]
+  if(order.length!==live.size||new Set(order).size!==live.size||order.some(n=>!live.has(n)))return original
+  for(const [n,d] of part.rows){
+   const row=live.get(n)
+   if(!row[2])live.set(n,[n,row[1],d,...row.slice(3)])
+  }
+  return order.map(n=>live.get(n))
+ }
  // Don't apply a historical correction to a different cut, or turn
  // absolute episode IDs into new positions if the live season is renumbered.
  if(part.reviewed&&original.length&&(original.length<part.base||
@@ -79,8 +122,12 @@ export function mergeRows(original,part){
  if(byN.size!==original.length||part.anchors.some(([n,d])=>byN.get(n)?.[2]&&byN.get(n)[2]!==d))return original
  for(const [n,date,title] of part.rows){
   const old=byN.get(n)
-  if(!old)byN.set(n,[n,title||'Episode '+n,date])
-  else if(!old[2])byN.set(n,[n,old[1]||title,date,...old.slice(3)])
+  if(!old){
+   const row=[n,title||'Episode '+n,date]
+   if(part.archive&&!date)row.confirmed=true
+   byN.set(n,row)
+  }
+  else if(!old[2]&&date)byN.set(n,[n,old[1]||title,date,...old.slice(3)])
  }
  return [...byN.values()].sort((a,b)=>a[0]-b[0])
 }

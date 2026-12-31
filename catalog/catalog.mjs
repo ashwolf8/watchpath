@@ -1,4 +1,4 @@
-import {lookupRepair,withRepairs,mergeRows} from './repairs.mjs?v=3502'
+import {lookupRepair,withRepairs,mergeRows} from './repairs.mjs?v=3503'
 import {seriesId,seriesRow,seriesRows,seriesTitle,titleMatches,confirmAired} from './series.mjs?v=3502'
 import {regions,regionalPage} from './origins.mjs?v=3502'
 import {privateRequest} from './account-tools.mjs?v=3490'
@@ -18,7 +18,7 @@ function skeleton(grid,n=12){
  grid.replaceChildren(...placeholders)
 }
 import {scheduleView} from './schedule.mjs?v=3490'
-import {makePlayer,playableDate,playableEpisode,episodeQueue,episodePlan} from './playback.mjs?v=3490'
+import {makePlayer,playableDate,playableEpisode,episodeQueue,episodePlan} from './playback.mjs?v=3503'
 import {metadata,clearScheduleCache,cardData,hydrate,rating,runtime,picture} from './metadata.mjs?v=3490'
 import {normal,words,bucket,rank,typo,matchesFilters} from './search.mjs?v=3490'
 const $=s=>document.querySelector(s),dlg=$('#detail'),q=$('#q')

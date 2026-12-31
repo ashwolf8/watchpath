@@ -125,3 +125,47 @@ console.log('Verified daily Turkish checks, restart after interruption, retries 
  for(const other of ['t258810','t312433','t214703','t326771'])assert.equal(seriesId(other),other)
  console.log('Verified Turkish guide anchors, numbering, existing bookmarks, updated primary listings and review totals.')
 }
+
+{
+ const {archiveGuides}=await import('../catalog/archive-guides.mjs')
+ const {reviewedCoverage}=await import('./turkish-audit.mjs')
+ const {playableEpisode}=await import('../catalog/playback.mjs')
+ for(const [id,guide] of Object.entries(archiveGuides)){
+  const {original,date,im,layout}=guide
+  const seasons=layout.map(([s,count,start])=>[s,'',count,start])
+  const item={id,original,date,im,seasons},result=withRepairs(item)
+  assert.equal(result.fix.source,guide.source)
+  assert.equal(withRepairs({...item,date:'2000-01-01'}).fix,undefined)
+  assert.equal(withRepairs({...item,original:'Different title'}).fix,undefined)
+  assert.equal(withRepairs({...item,im:'tt0000000'}).fix,undefined)
+  assert.equal(withRepairs({...item,seasons:[...seasons,[999,'',1,date]]}).fix,undefined)
+  for(const part of result.fix.parts){
+   if(part.patch)continue
+   const live=part.base?[[1,'Original',part.rows[0][1]]]:[]
+   const merged=mergeRows(live,part)
+   assert.equal(merged.length,part.count)
+   assert.deepEqual(mergeRows(merged,part),merged)
+   const q=episodeQueue(merged,part.s,result.seasons)
+   assert(q.every((r,i)=>r.n===i+1&&playableEpisode(r)))
+   if(live.length){
+    const changed=[[1,'Original','2099-01-01']]
+    assert.equal(mergeRows(changed,part),changed)
+    assert.equal(merged[0][1],'Original')
+   }
+  }
+ }
+ const g=archiveGuides.t312223
+ assert.deepEqual(reviewedCoverage({key:'t312223',first:g.date,im:g.im,seasons:g.layout},new Map([[1,[[1,g.date]]]])),{episodes:29,dates:0})
+ assert(!playableEpisode(episodeQueue([[1,'Pending',null]],1,[[1,'',1]])[0]))
+ const source=archiveGuides.t111685
+ const item={...source,id:'t111685',seasons:source.layout.map(([s,c,d])=>[s,'',c,d])}
+ const part=withRepairs(item).fix.parts[0]
+ const raw=part.order.slice().sort((a,b)=>a-b).map(n=>[n,'Original',null,45])
+ const q=episodeQueue(mergeRows(raw,part),2,item.seasons)
+ assert.deepEqual(q.slice(20,23).map(r=>[r.number,r.n]),[[51,21],[52,52],[53,23]])
+ assert.equal(q[21].date,'2022-02-19')
+ assert.equal(q[21].minutes,45)
+ assert.equal(raw.at(-1)[2],null)
+ raw.at(-1)[0]=22
+ assert.equal(mergeRows(raw,part),raw)
+}

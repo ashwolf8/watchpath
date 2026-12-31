@@ -83,7 +83,8 @@ export function episodeQueue(episodes,season,seasons,tagged){
  return episodes.map(([n,title,date,minutes,overview,still],index)=>{
   const local=season===0||irregular?index+1:offset!==null?n-offset:
    episodes.length===part?.count?index+1:n>before&&n<=before+(part?.count||0)?n-before:n
-  return {s:season,n,number:before+local,title,date,minutes,overview,still,tag:offset===null||irregular?'':tagged?.(local)||''}
+  return {s:season,n,number:before+local,title,date,minutes,overview,still,
+   ...(episodes[index].confirmed===true&&!date?{confirmed:true}:{}),tag:offset===null||irregular?'':tagged?.(local)||''}
  })
 }
 export function subtitleParams(mode){
