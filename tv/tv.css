@@ -215,3 +215,13 @@ dialog [hidden],[hidden]{display:none!important}
 #tv .options button{height:68px;background:#242933;font-size:22px;padding:0 10px}
 #tv .panel .chosen{color:var(--green);background:#263126}
 #tv .next-page{margin-top:25px}
+
+dialog.personal{width:min(92vw,780px)}
+dialog.personal .personal-body{scroll-padding:16px}
+.tv-picks,.pin-fields{display:grid;gap:9px}
+.tv-picks button{justify-content:flex-start;text-align:left}
+.tv-picks button[aria-pressed=true]{color:var(--green);background:#253122}
+.tv-picks button[aria-pressed=true]::after{content:'✓';margin-left:auto}
+dialog.personal button:focus{outline:3px solid var(--green);outline-offset:2px}
+dialog.personal .personal-body>[role=status]:empty{display:none}
+dialog.personal .personal-body[inert]{opacity:.65}

@@ -1,5 +1,5 @@
 // TV shell. Account access and title checks are shared with the mobile and web players.
-import {editors} from '../catalog/personal.mjs?v=3490'
+import {editors} from '../catalog/personal.mjs?v=3504'
 import {metadata,picture,runtime} from '../catalog/metadata.mjs?v=3490'
 import {makePlayer,episodeQueue,episodePlan,playableDate,playableEpisode} from '../catalog/playback.mjs?v=3503'
 import {fresh,active as filtered,filteredPage,countries,genres,label as filterLabel} from './filters.mjs?v=3502'
@@ -151,26 +151,27 @@ async function chooser(){
  if(n!==turn)return
  scene('choose',wrap('<h1>Who’s watching?</h1><p class="lead">Choose your profile to pick up where you left off.</p><div class="people" data-row>'+cards.join('')+'</div><div class="footer" data-row>'+btn('manage',icon('edit',24)+'Manage profiles','fbtn')+btn('logout','Sign out','fbtn')+'</div>'),null,'person:'+old)
 }
-function pin(id,action,message=''){
- pinEntry='';challenge={id,action}
+function pin(id,action,message='',size){
+ const digits=(size??rules[id]?.pinDigits)===4?4:6
+ pinEntry='';challenge={id,action,digits}
  let html=''
  const keys=['1','2','3','4','5','6','7','8','9','back','0','del']
  for(let i=0;i<12;i+=3)html+='<div class="keys" data-row>'+keys.slice(i,i+3).map(k=>btn('digit:'+k,k==='del'||k==='back'?icon(k):k,'',k==='del'?'Delete digit':k)).join('')+'</div>'
- scene('pin','<div class="centered pin">'+avatar(Object.keys(people).indexOf(id))+'<h1>Unlock '+esc(people[id].name)+'</h1><p class="lead">Enter the six-digit profile PIN</p><div class="dots">'+'<b></b>'.repeat(6)+'</div><div id="error">'+esc(message)+'</div>'+html+'</div>',chooser)
+ scene('pin','<div class="centered pin">'+avatar(Object.keys(people).indexOf(id))+'<h1>Unlock '+esc(people[id].name)+'</h1><p class="lead">Enter the '+digits+'-digit profile PIN</p><div class="dots">'+'<b></b>'.repeat(digits)+'</div><div id="error">'+esc(message)+'</div>'+html+'</div>',chooser)
 }
 function digit(v){
  if(v==='back')return chooser()
  if(v==='del')pinEntry=pinEntry.slice(0,-1)
  else if(/^\d$/.test(v))pinEntry+=v
  family.querySelectorAll('.dots b').forEach((b,i)=>b.classList.toggle('filled',i<pinEntry.length))
- if(pinEntry.length===6)unlock(challenge.id,challenge.action,pinEntry)
+ if(pinEntry.length===challenge.digits)unlock(challenge.id,challenge.action,pinEntry)
 }
 async function unlock(id,action,code=''){
  loading('Checking access…',chooser)
  const n=turn,r=await viewer({op:'family-enter',slot:id,pin:code})
  pinEntry=''
  if(n!==turn)return
- if(['required','wrong'].includes(r.status))return pin(id,action,r.status==='wrong'?err(r):'')
+ if(['required','wrong'].includes(r.status))return pin(id,action,r.status==='wrong'?err(r):'',r.pinDigits)
  if(r.status!=='ok')return fail(err(r),chooser)
  slot=id
  if(action==='manage')return manage()
@@ -185,7 +186,32 @@ function manage(){
    const r=await viewer(msg.value);window.watchReply(msg.id,r)
   }
  }
- const tools=editors({el,btn:button,send,personal:{...profiles.info(values('main')),connected:true}})
+ // Native selects consume remote arrows. Keep a single source of truth
+ // in the shared editor and expose the choices as focusable TV buttons.
+ function choiceField(label,select){
+  const group=el('div',null,'tv-picks')
+  group.setAttribute('role','group');group.setAttribute('aria-label',label)
+  group.append(el('strong',label))
+  const options=[...select.options]
+  const buttons=options.map(option=>{
+   const b=button(option.text,()=>{
+    if(option.disabled)return
+    select.value=option.value
+    select.dispatchEvent(new Event('change'))
+   })
+   b.setAttribute('aria-label',option.text)
+   group.append(b);return b
+  })
+  const paint=()=>buttons.forEach((b,i)=>{
+   b.hidden=options[i].disabled
+   b.setAttribute('aria-pressed',String(options[i].selected))
+  })
+  select.addEventListener('change',paint)
+  select.addEventListener('refresh',paint)
+  paint()
+  return group
+ }
+ const tools=editors({el,btn:button,send,personal:{...profiles.info(values('main')),connected:true,choiceField}})
  const cards=Object.entries(people).map(([id,p],i)=>btn('edit:'+id,'<div class="face">'+avatar(i)+'</div><strong>'+esc(p.name)+'</strong>','person')).join('')
  scene('manage',wrap('<h1>Manage profiles</h1><p class="lead">Select a viewer to set a PIN and viewing limits.</p><div class="people" data-row>'+cards+'</div><div data-row class="footer">'+btn('add','Add profile','fbtn')+btn('back','Done','fbtn')+'</div>'),chooser)
  editProfile=id=>tools.familyEditor(id)

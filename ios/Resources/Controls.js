@@ -176,7 +176,7 @@ function watchGate(request){
    title.textContent=text;d.append(title)
    const form=document.createElement('form');form.method='dialog';form.style.cssText='display:flex;gap:14px;flex-wrap:wrap;margin-top:20px'
    if(ask){
-    input.type='password';input.inputMode='numeric';input.autocomplete='off';input.required=true;input.pattern='[0-9]{6}';input.maxLength=6;input.placeholder='6-digit PIN';input.setAttribute('aria-label','Profile PIN')
+    input.type='password';input.inputMode='numeric';input.autocomplete='off';input.required=true;input.pattern='[0-9]{4}([0-9]{2})?';input.maxLength=6;input.placeholder='4 digits or existing 6-digit PIN';input.setAttribute('aria-label','Profile PIN')
     input.style.cssText='width:100%;padding:14px;background:#0b0e13;border:1px solid #56616e;color:white;font:20px system-ui;letter-spacing:4px'
     form.append(input)
    }

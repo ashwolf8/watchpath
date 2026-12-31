@@ -2,9 +2,10 @@
 create schema if not exists watchpath_private;
 revoke all on schema watchpath_private from public, anon, authenticated;
 grant usage on schema watchpath_private to authenticated;
+-- Existing locks use six digits. Both PIN writers explicitly set four on replacement.
 create table watchpath_private.profile_codes (
  owner_id uuid not null references auth.users(id) on delete cascade,
- slot text not null, code_hash text not null, failures int not null default 0,
+ slot text not null, code_hash text not null, pin_digits smallint not null default 6 check(pin_digits in (4,6)), failures int not null default 0,
  retry_at timestamptz, primary key(owner_id,slot)
 );
 create table watchpath_private.problem_reports (
@@ -53,16 +54,16 @@ begin
  if rec.code_hash is not null then
   if rec.retry_at>now() then return '{"status":"cooldown"}';end if;
   if pin='' then return '{"status":"required"}';end if;
-  if pin !~ '^[0-9]{6}$' or extensions.crypt(pin,rec.code_hash)<>rec.code_hash then
+  if pin !~ '^([0-9]{4}|[0-9]{6})$' or length(pin)<>rec.pin_digits or extensions.crypt(pin,rec.code_hash)<>rec.code_hash then
    update watchpath_private.profile_codes set failures=(failures+1)%5,retry_at=case when failures>=4 then now()+interval '15 minutes' end where owner_id=uid and slot=slot_id;
    return jsonb_build_object('status',case when rec.failures>=4 then 'cooldown' else 'wrong' end);
   end if;
  end if;
  if op='set' then
-  if replacement !~ '^[0-9]{6}$' then return '{"status":"invalid"}';end if;
+  if replacement !~ '^[0-9]{4}$' then return '{"status":"invalid"}';end if;
   if rec.code_hash is null and (select count(*) from watchpath_private.profile_codes where owner_id=uid)>=50 then return '{"status":"limit"}';end if;
-  insert into watchpath_private.profile_codes(owner_id,slot,code_hash) values(uid,slot_id,extensions.crypt(replacement,extensions.gen_salt('bf',11)))
-   on conflict (owner_id,slot) do update set code_hash=excluded.code_hash,failures=0,retry_at=null;
+  insert into watchpath_private.profile_codes(owner_id,slot,code_hash,pin_digits) values(uid,slot_id,extensions.crypt(replacement,extensions.gen_salt('bf',11)),4)
+   on conflict (owner_id,slot) do update set code_hash=excluded.code_hash,pin_digits=excluded.pin_digits,failures=0,retry_at=null;
  elsif op='remove' then
   delete from watchpath_private.profile_codes where owner_id=uid and slot=slot_id;
  elsif rec.code_hash is not null then

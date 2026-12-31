@@ -18,9 +18,9 @@ export function accountTools({el,btn,send,app,personal,panel,field,note,select,w
  const {current,people,dismissed={},connected}=personal
  function request(value){return privateRequest(send,value)}
  const message=r=>({managed:'Use Parental controls to change a managed PIN.',missing:'Sync this new profile first, then try again.',conflict:'Settings changed. Reopen controls to refresh.',owner:'Set the owner PIN on Main first.',lock:'Choose Set PIN to protect this viewing level.',wrong:'Incorrect PIN. Try again.',required:'Enter the current PIN.',invalid:'Check the details and try again.',limit:'Limit reached. Please try again later.',cooldown:'Too many attempts. Try again in 15 minutes.'}[r?.status]||'Could not connect. Check your connection and sign-in, then retry.')
- function code(){
-  const input=el('input');input.type='password';input.inputMode='numeric';input.autocomplete='off';input.maxLength=6
-  input.pattern='[0-9]{6}';input.required=true;input.placeholder='6 digits';return input
+ function code(fresh=false){
+  const input=el('input');input.type='password';input.inputMode='numeric';input.autocomplete='off';input.maxLength=fresh?4:6
+  input.pattern=fresh?'[0-9]{4}':'[0-9]{4}([0-9]{2})?';input.required=true;input.placeholder=fresh?'4 digits':'4 digits or existing 6-digit PIN';return input
  }
  async function enter(slot,b){
   if(!connected){write('switch',slot);return}
@@ -32,9 +32,9 @@ export function accountTools({el,btn,send,app,personal,panel,field,note,select,w
  }
  function pins(slot,locked,entering=false){
   const {d,body}=panel(entering?'Unlock '+people[slot].name:'Profile PIN')
-  const pin=code(),replacement=code(),again=code(),status=note()
+  const pin=code(),replacement=code(true),again=code(true),status=note()
   if(locked)body.append(field('Current PIN',pin))
-  if(!entering)body.append(field('New PIN',replacement),field('Confirm PIN',again),note('This PIN is checked when switching to this profile. It does not encrypt local data or sign out an active device. Keep your PIN somewhere safe.'))
+  if(!entering)body.append(field('New 4-digit PIN',replacement),field('Confirm PIN',again),note('This PIN is checked when switching to this profile. It does not encrypt local data or sign out an active device. Keep your PIN somewhere safe.'))
   const buttons=[]
   function action(label,op){
    const b=btn(label,async()=>{
@@ -56,7 +56,7 @@ export function accountTools({el,btn,send,app,personal,panel,field,note,select,w
   if(locked&&!entering)action('Remove PIN','remove')
   ;(locked?pin:replacement).focus()
  }
- async function familyEditor(slot){
+ async function familyEditor(slot,resume){
   const {d,body}=panel('Parental controls · '+people[slot].name)
   const status=note('Checking access…')
   body.append(status)
@@ -65,16 +65,18 @@ export function accountTools({el,btn,send,app,personal,panel,field,note,select,w
   if(info.status!=='ok'){status.textContent=message(info);return}
   const owner=slot==='main',first=!info.ownerLocked
   if(first&&!owner){
-   status.textContent='Set a six-digit owner PIN on the main profile first.'
-   body.append(btn('Set owner PIN',()=>{d.close();familyEditor('main')},'primary'))
+   status.textContent='Set a four-digit owner PIN on the main profile first.'
+   body.append(btn('Set owner PIN',()=>{d.close();familyEditor('main',slot)},'primary'))
    return
   }
-  const secret=code(),newPin=code(),again=code()
+  const secret=code(),newPin=code(true),again=code(true)
   const options=[['family','Family · G, TV-Y, TV-Y7, TV-G'],['teen','Up to PG-13 · includes PG and TV-PG'],['older','Up to TV-14 · includes PG-13'],['all','All titles, including unrated'],['only','Approved titles only']]
   const mode=select(options,info.mode),blocked=new Set(info.blocked),approved=new Set(info.approved)
   const choices=select([...(first?[]:[['keep',info.locked?'Keep existing PIN':'Leave unlocked']]),['set',info.locked?'Change PIN':'Set PIN'],...(!owner&&info.locked?[['remove','Remove PIN']]:[])],first?'set':'keep')
   body.replaceChildren(note(owner?'Main is the owner profile. Its PIN protects parental controls and access to unrestricted playback.':'These rules apply to signed-in playback on this profile, including TV.'))
   if(!info.guarded)body.append(note('Turning on family controls starts other profiles in Approved only. Configure each viewer before they watch.'))
+  const picker=personal.choiceField||field
+  let exceptions
   if(!owner){
    const area=el('div'),title=el('h3'),query=el('input'),hits=el('div'),list=el('div'),labels=new Map()
    const group=()=>mode.value==='only'?approved:blocked
@@ -109,32 +111,90 @@ export function accountTools({el,btn,send,app,personal,panel,field,note,select,w
     if(!hits.childElementCount)hits.append(note('No results. Try a different title.'))
    }
    query.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();find()}}
-   mode.onchange=draw
+   mode.onchange=()=>{draw();updateLock()}
    hits.className=list.className='family-results'
    area.append(title,field('Find a title',query),btn('Search titles',find),hits,list)
-   body.append(field('Viewing limit',mode),note('Age filters use US ratings from TMDB. Missing ratings are blocked. Approved only permits exactly the titles selected. Set a PIN for teen or unrestricted access.'),area)
+   body.append(picker('Viewing limit',mode))
+   exceptions=area
    draw()
   }
+  const lock=picker(owner?'Owner lock':'Profile lock',choices),hint=note()
+  const change=el('div',null,'pin-fields')
+  change.append(field(owner?'New 4-digit owner PIN':'New 4-digit profile PIN',newPin),field('Confirm new PIN',again))
+  const needsPin=()=>!owner&&['all','teen','older'].includes(mode.value)
+  let autoLock=false
+  function updateLock(){
+   const required=needsPin()
+   const remove=choices.querySelector('option[value="remove"]')
+   if(remove)remove.disabled=required
+   if(required&&!info.locked){
+    if(choices.value==='keep')autoLock=true
+    choices.value='set'
+   }else if(autoLock){
+    choices.value='keep';autoLock=false
+    newPin.value=again.value=''
+   }else if(required&&choices.value==='remove')choices.value='keep'
+   lock.hidden=first||(required&&!info.locked)
+   change.hidden=choices.value!=='set'
+   hint.textContent=owner?'The owner PIN protects parental controls.':
+    required?(mode.value==='all'?'This includes all titles, even unrated ones. ':'Titles without a US rating are blocked. ')+
+     (info.locked?'A profile PIN is required.':'Set a 4-digit profile PIN to use this viewing limit.'):
+    mode.value==='only'?'Only the titles you approve below can be watched.':'Family allows G, TV-Y, TV-Y7 and TV-G. Unrated titles are blocked.'
+   if(personal.choiceField)choices.dispatchEvent(new Event('refresh'))
+  }
+  choices.onchange=updateLock
+  updateLock()
+  body.append(hint)
   if(!first)body.append(field('Owner PIN',secret))
-  const change=el('div')
-  change.append(field('New six-digit PIN',newPin),field('Confirm new PIN',again))
-  choices.onchange=()=>change.hidden=choices.value!=='set'
-  choices.onchange()
+  body.append(lock,change)
   status.textContent=''
+  function error(text,input){
+   status.textContent=text
+   if(input)input.focus()
+   else status.scrollIntoView({block:'nearest'})
+  }
   const save=btn('Save controls',async()=>{
-   if(!first&&!secret.reportValidity())return
-   if(choices.value==='set'&&(!newPin.reportValidity()||!again.reportValidity()))return
-   if(choices.value==='set'&&newPin.value!==again.value){status.textContent='The PINs do not match.';return}
-   if(approved.size+blocked.size>200){status.textContent='Keep up to 200 title exceptions per profile.';return}
-   save.disabled=true;status.textContent='Saving…'
-   const pending=request({op:'family-save',slot,pin:secret.value,replacement:choices.value==='set'?newPin.value:choices.value==='remove'?'':null,mode:owner?'all':mode.value,blocked:[...blocked],approved:[...approved],revision:info.revision})
+   if(save.disabled)return
+   if(!first&&!secret.checkValidity())return error('Enter your current owner PIN.',secret)
+   if(choices.value==='set'){
+    if(!newPin.checkValidity())return error('Enter a new 4-digit PIN.',newPin)
+    if(!again.checkValidity()||newPin.value!==again.value)return error('The PINs do not match.',again)
+   }
+   if(approved.size+blocked.size>200)return error('Keep up to 200 title exceptions per profile.')
+   const selected=owner?'all':mode.value
+   const locked=choices.value==='set'||(choices.value==='keep'&&info.locked)
+   const limits={mode:selected,blocked:[...blocked],approved:[...approved]}
+   status.textContent='Saving…'
+   body.inert=true;save.disabled=true
+   const pending=request({op:'family-save',slot,pin:secret.value,replacement:choices.value==='set'?newPin.value:choices.value==='remove'?'':null,...limits,revision:info.revision})
    secret.value=newPin.value=again.value=''
    const r=await pending
-   save.disabled=false
-   if(r.status!=='ok'){status.textContent=message(r);return}
-   body.replaceChildren(note('Controls saved for '+people[slot].name+'. Other devices check again at playback.'),btn('Done',()=>d.close(),'primary'))
+   if(!d.open)return
+   if(r.status!=='ok'){
+    body.inert=false;save.disabled=false
+    return error(message(r),r.status==='wrong'?secret:null)
+   }
+   status.textContent='Checking saved controls…'
+   const saved=await request({op:'family-info',slot})
+   if(!d.open)return
+   body.inert=false
+   if(saved.status!=='ok'||saved.mode!==selected||saved.locked!==locked||
+      ['blocked','approved'].some(k=>JSON.stringify(saved[k])!==JSON.stringify(limits[k]))){
+    const reopen=btn('Review controls',()=>{d.close();familyEditor(slot,resume)},'primary')
+    body.replaceChildren(note('Could not confirm the saved settings. Review this profile before continuing.'),reopen)
+    reopen.focus();return
+   }
+   const done=btn(resume?'Continue to '+people[resume].name:'Done',()=>{d.close();if(resume)familyEditor(resume)},'primary')
+   const label=owner?'Owner PIN':options.find(([v])=>v===saved.mode)[1]
+   body.replaceChildren(note('Saved for '+people[slot].name+' · '+label),done)
+   done.focus()
   },'primary')
-  body.append(field(owner?'Owner lock':'Profile lock',choices),change,status,save)
+  body.append(status,save)
+  if(exceptions){
+   const place=()=>mode.value==='only'?status.before(exceptions):body.append(exceptions)
+   mode.addEventListener('change',place);place()
+  }
+  if(personal.choiceField)body.querySelector('button[aria-pressed=true],input')?.focus()
  }
  function security(body){
   if(!connected){body.append(note('Sign in to set a profile PIN and submit issue reports.'));return}

@@ -50,14 +50,15 @@ declare
  secret text:=coalesce(payload->>'pin',''); replacement text:=payload->>'replacement';
  denies jsonb:=payload->'blocked'; allows jsonb:=payload->'approved';
  rule watchpath_private.family_rules%rowtype; check_result jsonb;
- guarded boolean; locked boolean; root_lock boolean; proof uuid; first_setup boolean;
+ guarded boolean; digits smallint; locked boolean; root_lock boolean; proof uuid; first_setup boolean;
 begin
  if uid is null or sid is null or coalesce((auth.jwt()->>'is_anonymous')::boolean,false)
    or not exists(select from auth.sessions where id=sid and user_id=uid) then return '{"status":"signin"}';end if;
  if coalesce(target,'') !~ '^(main|[a-f0-9]{12})$' or octet_length(payload::text)>16000 then return '{"status":"invalid"}';end if;
  perform pg_advisory_xact_lock(hashtextextended(uid::text,49));
  select exists(select from watchpath_private.family_rules where owner_id=uid and slot='main') into guarded;
- select exists(select from watchpath_private.profile_codes where owner_id=uid and slot=target) into locked;
+ select pin_digits into digits from watchpath_private.profile_codes where owner_id=uid and slot=target;
+ locked:=digits is not null;
  select exists(select from watchpath_private.profile_codes where owner_id=uid and slot='main') into root_lock;
  select * into rule from watchpath_private.family_rules where owner_id=uid and slot=target;
  if target<>'main' and not exists(select from public.watchpath_progress where owner=uid and data ? ('p:avatar:'||target)) then
@@ -65,7 +66,7 @@ begin
  end if;
  if rule.mode is null then rule.mode:=case when guarded then 'only' else 'all' end; rule.blocked:='[]'; rule.approved:='[]'; end if;
  if action='family-info' then
-  return jsonb_build_object('status','ok','guarded',guarded,'ownerLocked',root_lock,'locked',locked,
+  return jsonb_build_object('status','ok','guarded',guarded,'ownerLocked',root_lock,'locked',locked,'pinDigits',digits,
    'mode',rule.mode,'revision',rule.revision,'blocked',rule.blocked,'approved',rule.approved);
  end if;
  if action='family-save' then
@@ -76,8 +77,8 @@ begin
     exists(select from jsonb_array_elements_text(denies||allows) x where x is null or x !~ '^[mt][1-9][0-9]{0,8}$')
     or (target='main' and denies<>'[]') or (payload->>'revision') is distinct from rule.revision::text then return '{"status":"conflict"}';end if;
   first_setup:=not guarded and not root_lock;
-  if (not root_lock and not first_setup) or (first_setup and (target<>'main' or coalesce(replacement,'') !~ '^[0-9]{6}$')) then return '{"status":"owner"}';end if;
-  if replacement is not null and replacement !~ '^[0-9]{6}$' and not (target<>'main' and replacement='') then return '{"status":"invalid"}';end if;
+  if (not root_lock and not first_setup) or (first_setup and (target<>'main' or coalesce(replacement,'') !~ '^[0-9]{4}$')) then return '{"status":"owner"}';end if;
+  if replacement is not null and replacement !~ '^[0-9]{4}$' and not (target<>'main' and replacement='') then return '{"status":"invalid"}';end if;
   if not first_setup then
    check_result:=watchpath_private.check_code(jsonb_build_object('op','enter','slot','main','pin',secret));
    if check_result->>'status'<>'ok' then return check_result;end if;
@@ -87,8 +88,8 @@ begin
    if replacement='' then
     delete from watchpath_private.profile_codes where owner_id=uid and slot=target;
    else
-    insert into watchpath_private.profile_codes(owner_id,slot,code_hash) values(uid,target,extensions.crypt(replacement,extensions.gen_salt('bf',11)))
-    on conflict(owner_id,slot) do update set code_hash=excluded.code_hash,failures=0,retry_at=null;
+    insert into watchpath_private.profile_codes(owner_id,slot,code_hash,pin_digits) values(uid,target,extensions.crypt(replacement,extensions.gen_salt('bf',11)),4)
+    on conflict(owner_id,slot) do update set code_hash=excluded.code_hash,pin_digits=excluded.pin_digits,failures=0,retry_at=null;
    end if;
   end if;
   insert into watchpath_private.family_rules(owner_id,slot,mode) values(uid,'main','all') on conflict do nothing;
@@ -104,7 +105,7 @@ begin
  if action not in ('family-watch','family-enter') or action is null then return '{"status":"invalid"}';end if;
  if locked and not exists(select from watchpath_private.view_grants where owner_id=uid and login_id=sid and slot=target and ticket::text=payload->>'ticket' and expires>now()) then
   check_result:=watchpath_private.check_code(jsonb_build_object('op','enter','slot',target,'pin',secret));
-  if check_result->>'status'<>'ok' then return check_result;end if;
+  if check_result->>'status'<>'ok' then return check_result||jsonb_build_object('pinDigits',digits);end if;
   delete from watchpath_private.view_grants where owner_id=uid and (expires<=now() or login_id=sid);
   insert into watchpath_private.view_grants(owner_id,login_id,slot) values(uid,sid,target) returning ticket into proof;
  end if;

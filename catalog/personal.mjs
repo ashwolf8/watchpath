@@ -1,4 +1,4 @@
-import {accountTools} from './account-tools.mjs?v=3490'
+import {accountTools} from './account-tools.mjs?v=3504'
 // Profile, review and reminder editors run in the same catalog on both devices.
 export function editors({el,btn,send,app,personal}){
  const {people,current,journal,reminders}=personal
