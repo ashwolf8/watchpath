@@ -5,6 +5,8 @@ create table watchpath_private.family_rules (
  slot text not null check(slot ~ '^(main|[a-f0-9]{12})$'),
  mode text not null check(mode in ('all','family','teen','older','only')),
  blocked jsonb not null default '[]', approved jsonb not null default '[]',
+ -- Only Main uses this flag. Its PIN always protects changes to family rules.
+ owner_view_lock boolean not null default true,
  revision uuid not null default gen_random_uuid(),
  primary key(owner_id,slot)
 );
@@ -61,6 +63,7 @@ begin
  locked:=digits is not null;
  select exists(select from watchpath_private.profile_codes where owner_id=uid and slot='main') into root_lock;
  select * into rule from watchpath_private.family_rules where owner_id=uid and slot=target;
+ if target='main' and rule.owner_view_lock is false then locked:=false;end if;
  if target<>'main' and not exists(select from public.watchpath_progress where owner=uid and data ? ('p:avatar:'||target)) then
   return '{"status":"missing"}';
  end if;
@@ -70,6 +73,8 @@ begin
    'mode',rule.mode,'revision',rule.revision,'blocked',rule.blocked,'approved',rule.approved);
  end if;
  if action='family-save' then
+  if payload ? 'ownerViewLock' and (target<>'main' or jsonb_typeof(payload->'ownerViewLock') is distinct from 'boolean')
+   then return '{"status":"invalid"}';end if;
   if choice is null or choice not in ('family','teen','older','all','only') or
    (target='main' and choice<>'all') or jsonb_typeof(denies) is distinct from 'array' or jsonb_typeof(allows) is distinct from 'array'
    then return '{"status":"invalid"}';end if;
@@ -83,7 +88,8 @@ begin
    check_result:=watchpath_private.check_code(jsonb_build_object('op','enter','slot','main','pin',secret));
    if check_result->>'status'<>'ok' then return check_result;end if;
   end if;
-  if target<>'main' and (choice<>'only' and choice<>'family') and (replacement='' or (replacement is null and not locked)) then return '{"status":"lock"}';end if;
+  if target<>'main' and (choice in ('teen','older') or (choice='all' and jsonb_array_length(denies)>0))
+    and (replacement='' or (replacement is null and not locked)) then return '{"status":"lock"}';end if;
   if replacement is not null then
    if replacement='' then
     delete from watchpath_private.profile_codes where owner_id=uid and slot=target;
@@ -93,8 +99,10 @@ begin
    end if;
   end if;
   insert into watchpath_private.family_rules(owner_id,slot,mode) values(uid,'main','all') on conflict do nothing;
-  insert into watchpath_private.family_rules(owner_id,slot,mode,blocked,approved) values(uid,target,choice,denies,allows)
-    on conflict(owner_id,slot) do update set mode=excluded.mode,blocked=excluded.blocked,approved=excluded.approved,revision=gen_random_uuid();
+  insert into watchpath_private.family_rules(owner_id,slot,mode,blocked,approved,owner_view_lock)
+    values(uid,target,choice,denies,allows,coalesce((payload->>'ownerViewLock')::boolean,rule.owner_view_lock,true))
+    on conflict(owner_id,slot) do update set mode=excluded.mode,blocked=excluded.blocked,approved=excluded.approved,
+     owner_view_lock=excluded.owner_view_lock,revision=gen_random_uuid();
   delete from watchpath_private.view_grants where owner_id=uid and (slot=target or not guarded);
   return '{"status":"ok"}';
  end if;

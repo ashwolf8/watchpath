@@ -1,4 +1,4 @@
-import {accountTools} from './account-tools.mjs?v=3504'
+import {accountTools} from './account-tools.mjs?v=3505'
 // Profile, review and reminder editors run in the same catalog on both devices.
 export function editors({el,btn,send,app,personal}){
  const {people,current,journal,reminders}=personal
@@ -103,7 +103,7 @@ export function editors({el,btn,send,app,personal}){
   draw()
   const file=el('input');file.type='file';file.accept='.json,application/json';file.hidden=true
   const sync=personal.connected?(personal.synced?'Last synced '+new Date(personal.synced).toLocaleString():'Waiting for first sync')+(personal.pending?' · Changes pending':''):'Guest · Saved on this device'
-  body.append(note(sync),list,note('Profiles share one account. Switching signed-in profiles requires a connection. A PIN protects switching on updated clients.'))
+  body.append(note(sync),list,note('Profiles share one account. Switching signed-in profiles requires a connection. Anyone signed in can switch to an unlocked profile.'))
   tools.security(body)
   body.append(btn('Hidden recommendations',tools.hidden),el('h3','Library backup'),note('Includes this profile’s saved titles, progress, reviews and viewing history. Keep the file private. Restore only adds missing entries.'),actions,file,status)
   actions.append(btn('Export backup',async()=>{

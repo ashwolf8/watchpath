@@ -72,12 +72,18 @@ export function accountTools({el,btn,send,app,personal,panel,field,note,select,w
   const secret=code(),newPin=code(true),again=code(true)
   const options=[['family','Family · G, TV-Y, TV-Y7, TV-G'],['teen','Up to PG-13 · includes PG and TV-PG'],['older','Up to TV-14 · includes PG-13'],['all','All titles, including unrated'],['only','Approved titles only']]
   const mode=select(options,info.mode),blocked=new Set(info.blocked),approved=new Set(info.approved)
-  const choices=select([...(first?[]:[['keep',info.locked?'Keep existing PIN':'Leave unlocked']]),['set',info.locked?'Change PIN':'Set PIN'],...(!owner&&info.locked?[['remove','Remove PIN']]:[])],first?'set':'keep')
-  body.replaceChildren(note(owner?'Main is the owner profile. Its PIN protects parental controls and access to unrestricted playback.':'These rules apply to signed-in playback on this profile, including TV.'))
+  const ownerView=select([['open','No PIN to watch'],['locked','Require owner PIN to watch']],info.locked?'locked':'open')
+  const choices=owner
+   ?select([['keep','Keep owner PIN'],['set',first?'Set owner PIN':'Change owner PIN']],first?'set':'keep')
+   :select([['keep',info.locked?'Keep existing PIN':'Leave unlocked'],['set',info.locked?'Change PIN':'Set PIN'],...(info.locked?[['remove','Remove PIN']]:[])],'keep')
+  body.replaceChildren(note(owner?'The owner PIN is always required to change parental controls.':'These rules apply to signed-in playback on this profile, including TV.'))
   if(!info.guarded)body.append(note('Turning on family controls starts other profiles in Approved only. Configure each viewer before they watch.'))
   const picker=personal.choiceField||field
   let exceptions
-  if(!owner){
+  if(owner){
+   body.append(picker('Watching as owner',ownerView))
+   ownerView.onchange=updateLock
+  }else{
    const area=el('div'),title=el('h3'),query=el('input'),hits=el('div'),list=el('div'),labels=new Map()
    const group=()=>mode.value==='only'?approved:blocked
    query.type='search';query.placeholder='Movie, series or anime'
@@ -86,7 +92,7 @@ export function accountTools({el,btn,send,app,personal,panel,field,note,select,w
     version++;hits.replaceChildren();list.replaceChildren()
     title.textContent=(mode.value==='only'?'Approved titles':'Blocked titles')+' · '+group().size
     for(const id of group()){
-     const b=btn('Remove · '+(labels.get(id)||id),()=>{group().delete(id);draw()})
+     const b=btn('Remove · '+(labels.get(id)||id),()=>{group().delete(id);draw();updateLock()})
      list.append(b)
      if(!labels.has(id))metadata('detail',{id},'en').then(r=>{
       if(r.title){labels.set(id,r.title);b.textContent='Remove · '+r.title}
@@ -105,7 +111,7 @@ export function accountTools({el,btn,send,app,personal,panel,field,note,select,w
      if(!/^[mt][1-9]\d{0,8}$/.test(id))continue
      const text=(item.title||item.original)+' · '+(id[0]==='m'?'Movie':'Series')+' '+(item.date||'').slice(0,4)
      hits.append(btn((mode.value==='only'?'Approve · ':'Block · ')+text,()=>{
-      labels.set(id,text);blocked.delete(id);approved.delete(id);group().add(id);query.value='';draw()
+      labels.set(id,text);blocked.delete(id);approved.delete(id);group().add(id);query.value='';draw();updateLock()
      }))
     }
     if(!hits.childElementCount)hits.append(note('No results. Try a different title.'))
@@ -118,10 +124,11 @@ export function accountTools({el,btn,send,app,personal,panel,field,note,select,w
    exceptions=area
    draw()
   }
-  const lock=picker(owner?'Owner lock':'Profile lock',choices),hint=note()
+  const lock=picker(owner?'Owner PIN settings':'Profile lock',choices),hint=note()
   const change=el('div',null,'pin-fields')
   change.append(field(owner?'New 4-digit owner PIN':'New 4-digit profile PIN',newPin),field('Confirm new PIN',again))
-  const needsPin=()=>!owner&&['all','teen','older'].includes(mode.value)
+  const needsPin=()=>!owner&&(['teen','older'].includes(mode.value)||(mode.value==='all'&&blocked.size>0))
+  const viewingLocked=()=>owner?ownerView.value==='locked':choices.value==='set'||(choices.value==='keep'&&info.locked)
   let autoLock=false
   function updateLock(){
    const required=needsPin()
@@ -136,9 +143,11 @@ export function accountTools({el,btn,send,app,personal,panel,field,note,select,w
    }else if(required&&choices.value==='remove')choices.value='keep'
    lock.hidden=first||(required&&!info.locked)
    change.hidden=choices.value!=='set'
-   hint.textContent=owner?'The owner PIN protects parental controls.':
-    required?(mode.value==='all'?'This includes all titles, even unrated ones. ':'Titles without a US rating are blocked. ')+
+   hint.textContent=mode.value==='all'&&!viewingLocked()?'Anyone on a signed-in device can switch to this profile and watch all titles.':
+    owner?'Enter the owner PIN when switching to this profile.':
+    required?(mode.value==='all'?'This profile has blocked titles. ':'Titles without a US rating are blocked. ')+
      (info.locked?'A profile PIN is required.':'Set a 4-digit profile PIN to use this viewing limit.'):
+    mode.value==='all'?'A profile PIN will be required when switching to this profile.':
     mode.value==='only'?'Only the titles you approve below can be watched.':'Family allows G, TV-Y, TV-Y7 and TV-G. Unrated titles are blocked.'
    if(personal.choiceField)choices.dispatchEvent(new Event('refresh'))
   }
@@ -162,8 +171,9 @@ export function accountTools({el,btn,send,app,personal,panel,field,note,select,w
    }
    if(approved.size+blocked.size>200)return error('Keep up to 200 title exceptions per profile.')
    const selected=owner?'all':mode.value
-   const locked=choices.value==='set'||(choices.value==='keep'&&info.locked)
+   const locked=viewingLocked()
    const limits={mode:selected,blocked:[...blocked],approved:[...approved]}
+   if(owner)limits.ownerViewLock=locked
    status.textContent='Saving…'
    body.inert=true;save.disabled=true
    const pending=request({op:'family-save',slot,pin:secret.value,replacement:choices.value==='set'?newPin.value:choices.value==='remove'?'':null,...limits,revision:info.revision})
@@ -178,15 +188,15 @@ export function accountTools({el,btn,send,app,personal,panel,field,note,select,w
    const saved=await request({op:'family-info',slot})
    if(!d.open)return
    body.inert=false
-   if(saved.status!=='ok'||saved.mode!==selected||saved.locked!==locked||
+   if(saved.status!=='ok'||!saved.ownerLocked||saved.mode!==selected||saved.locked!==locked||
       ['blocked','approved'].some(k=>JSON.stringify(saved[k])!==JSON.stringify(limits[k]))){
     const reopen=btn('Review controls',()=>{d.close();familyEditor(slot,resume)},'primary')
     body.replaceChildren(note('Could not confirm the saved settings. Review this profile before continuing.'),reopen)
     reopen.focus();return
    }
    const done=btn(resume?'Continue to '+people[resume].name:'Done',()=>{d.close();if(resume)familyEditor(resume)},'primary')
-   const label=owner?'Owner PIN':options.find(([v])=>v===saved.mode)[1]
-   body.replaceChildren(note('Saved for '+people[slot].name+' · '+label),done)
+   const label=owner?'Owner':options.find(([v])=>v===saved.mode)[1]
+   body.replaceChildren(note('Saved for '+people[slot].name+' · '+label+(locked?' · PIN required to watch':' · No PIN to watch')),done)
    done.focus()
   },'primary')
   body.append(status,save)
@@ -200,9 +210,10 @@ export function accountTools({el,btn,send,app,personal,panel,field,note,select,w
   if(!connected){body.append(note('Sign in to set a profile PIN and submit issue reports.'));return}
   const status=note(''),b=btn('Manage my PIN',async()=>{
    b.disabled=true;status.textContent='Checking…'
-   const r=await request({op:'status',slot:current})
+   const r=await request({op:'family-info',slot:current})
    b.disabled=false;status.textContent=''
-   if(r.status==='ok')pins(current,r.locked)
+   if(r.status==='ok'&&r.guarded)familyEditor(current)
+   else if(r.status==='ok')pins(current,r.locked)
    else status.textContent=message(r)
   })
   body.append(b,status)
