@@ -3,6 +3,11 @@ import {normal,rank} from './search.mjs'
 // Reviewed broadcast fragments. Resolve to the original series before asking
 // for any seasons. Different productions with similar names stay separate.
 const records=[
+ // Same original titles and premieres. ATV confirms the original season lengths.
+ // https://www.atv.com.tr/kanatsiz-kuslar/46-bolum/izle
+ {id:'t77574',other:['t72939'],original:'Kanatsız Kuşlar',names:['Kanatsız Kuşlar','Kanatsiz Kuslar']},
+ // https://www.atv.com.tr/kalp-hirsizi/7-bolum/izle
+ {id:'t110044',other:['t92617'],original:'Kalp Hırsızı',names:['Kalp Hırsızı','Kalp Hirsizi']},
  {id:'t52645',other:['t121461','t245883'],original:'Yasak Elma',title:'The Forbidden Apple',
   names:['The Forbidden Apple','Forbidden Apple','Forbidden Fruit','Yasak Elma','التفاحة المحرمة','التفاح المحرم','التفاح الحرام','التفاحة الحرام']},
  {id:'t311671',other:['t311670'],original:'Aynılar',names:['Aynılar']},

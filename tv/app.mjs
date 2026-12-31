@@ -2,7 +2,8 @@
 import {editors} from '../catalog/personal.mjs?v=3490'
 import {metadata,picture,runtime} from '../catalog/metadata.mjs?v=3490'
 import {makePlayer,episodeQueue,episodePlan,playableDate,playableEpisode} from '../catalog/playback.mjs?v=3500'
-import {fresh,active as filtered,filteredPage,countries,genres,label as filterLabel} from './filters.mjs?v=3500'
+import {fresh,active as filtered,filteredPage,countries,genres,label as filterLabel} from './filters.mjs?v=3501'
+import {seriesId} from '../catalog/series.mjs?v=3501'
 import {mergeRows,lookupRepair,withRepairs} from '../catalog/repairs.mjs?v=3270'
 const db=Object.create(null)
 const tv=document.querySelector('#tv'),header=tv.querySelector('header'),content=tv.querySelector('#content'),overlay=tv.querySelector('#dialog')
@@ -494,9 +495,17 @@ async function open(id,playNow=false){
  if(!detail)restore=position()
  const stamp=++turn
  try{
+  const original=seriesId(id)
+  if(original!==id){
+   // Opening an older bookmark must still pass the current profile's checks.
+   const allowed=await filter([original],rule,slot)
+   if(stamp!==turn)return
+   if(!allowed.includes(original))return dialog('Unavailable','<p>The full series is unavailable on this profile.</p>')
+   id=original
+  }
   const [item,patch]=await Promise.all([metadata('detail',{id},'en'),lookupRepair(id)])
   if(stamp!==turn)return
-  details(withRepairs(item,patch));detail=id;fix=patch
+  details(withRepairs(item,patch));visible.add(id);detail=id;fix=patch
   const d=db[id]
   const plan=episodePlan(d.seasons||[])
   total=plan.total
@@ -549,7 +558,10 @@ function search(){
   await new Promise(r=>setTimeout(r,310))
   if(n!==seq||!input.isConnected)return
   try{
-   const results=await Promise.all(['movie','tv'].map(kind=>metadata('search',{kind,query:term,page:1},'en')))
+   const results=await Promise.all([
+    metadata('search',{kind:'movie',query:term,page:1},'en'),
+    filteredPage(2,{...fresh(),term},1,metadata)
+   ])
    if(n!==seq||!input.isConnected)return
    const hits=results.flatMap(r=>r.items.slice(0,5))
    const ids=await filter(hits.map(x=>x.id),rule,slot)

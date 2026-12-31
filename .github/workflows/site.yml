@@ -16,7 +16,7 @@ jobs:
   build:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -25,6 +25,8 @@ jobs:
       - run: node scripts/test.mjs
       - run: node scripts/family-test.mjs
       - run: node scripts/site.mjs
+        env:
+          TURKISH_MOVIES: ${{ github.event_name == 'schedule' }}
       - uses: actions/upload-pages-artifact@v4
         with:
           path: _site

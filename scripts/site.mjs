@@ -1,4 +1,5 @@
 import {buildTurkish} from './turkish.mjs'
+import {discoverMovies,validMovies} from './turkish-movies.mjs'
 import {packSchedule} from './schedule.mjs'
 import {mkdirSync,cpSync,writeFileSync} from 'node:fs'
 import {execFileSync} from 'node:child_process'
@@ -38,6 +39,26 @@ catch(e){
  console.warn('::warning::Turkish series refresh failed. Reusing last verified list.',e.message)
  writeFileSync(turkish,await get('https://getwatchpath.com/catalog/data/turkish.json',b=>JSON.parse(b).rows?.length>=2200))
 }
+// Only scheduled builds crawl movie pages. Reuse the last supplemental
+// list on regular deploys, including when a crawl fails.
+let movies
+if(process.env.TURKISH_MOVIES==='true'){
+ try{
+  movies=await discoverMovies()
+  console.log('Turkish movie discovery',movies.counts)
+ }catch(e){console.warn('::warning::Turkish movie check failed.',e.message)}
+}
+if(!movies){
+ try{
+  const r=await fetch('https://getwatchpath.com/catalog/data/turkish-movies.json',{signal:AbortSignal.timeout(20000)})
+  if(r.ok){
+   const old=await r.json()
+   if(validMovies(old))movies=old
+  }else await r.body?.cancel()
+ }catch(e){console.warn('Movie supplement unavailable.',e.message)}
+}
+if(!movies)console.log('Using the daily movie export only.')
+writeFileSync(source+'/turkish-movies.json',JSON.stringify(movies||null))
 execFileSync(process.execPath,['--max-old-space-size=4608','scripts/catalog.mjs',source],{stdio:'inherit'})
 execFileSync(process.execPath,['scripts/catalog-test.mjs',dst+'/catalog/data'],{stdio:'inherit'})
 // Keep the catalog deployable even during a schedule outage.

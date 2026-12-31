@@ -1,5 +1,6 @@
 // The short-lived search cache is rebuilt from public title files with each Pages deploy.
 import fs from 'node:fs'
+import {validMovies} from './turkish-movies.mjs'
 import {gunzipSync} from 'node:zlib'
 import {join} from 'node:path'
 import {bucket,words} from '../catalog/search.mjs'
@@ -64,6 +65,25 @@ for(const [id,title,,,,,popularity] of turkish.rows){
  entries.push({row:[id,title],p:popularity||0})
 }
 write('turkish',turkish)
+const movieSupplement=join(src,'turkish-movies.json')
+const films=fs.existsSync(movieSupplement)&&JSON.parse(fs.readFileSync(movieSupplement,'utf8'))
+if(films){
+ assert(validMovies(films))
+ let extra=0
+ for(const [id,title,popularity] of films.rows){
+  if(seen.has(id))continue
+  seen.add(id)
+  entries.push({row:[id,title],p:popularity})
+  extra++
+ }
+ meta.turkishMovies={checked:films.checked,total:films.rows.length,extra}
+ write('turkish-movies',films)
+ const {poster,overview,rating}=films.missing||{}
+ const note='Turkish movie discovery from '+new Date(films.checked).toISOString()+' found '+films.rows.length+' unique IDs. Search now includes '+extra+' beyond the daily export.'+
+  (poster==null?'':' Source data lacks '+poster+' posters, '+overview+' English summaries and '+rating+' ratings.')
+ console.log(note)
+ if(process.env.GITHUB_STEP_SUMMARY)fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY,note+'\n')
+}
 entries.sort((a,b)=>b.p-a.p||Number(a.row[0].slice(1))-Number(b.row[0].slice(1)))
 const lookup=Array.from({length:256},()=>[])
 const lists={movie:[],tv:[],anime:[]},bins=Array.from({length:1024},()=>[])

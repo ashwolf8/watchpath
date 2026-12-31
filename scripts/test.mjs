@@ -495,6 +495,7 @@ console.log('Verified direct saved grid, category filters, legacy anime, search,
   {id:'t74823',original:'Çukur',title:'The Pit',date:'2017-10-23',rating:8,votes:20},
   {id:group==='tr'?'t1':'t2',original:'Kısa',title:'Short'}]}))
  assert.equal(sample.rows.length,3)
+ assert.deepEqual(sample.missing,{poster:3,overview:3,rating:2})
  for(const term of ['cukur','Çukur','the pit','74823'])assert.equal(turkishMatches(sample.rows,term,'2017','popular')[0][0],'t74823')
  assert.equal(turkishMatches(sample.rows,'kisa','','popular').length,2)
  assert.equal(turkishMatches(sample.rows,'','','top').length,1)
@@ -526,6 +527,12 @@ console.log('Verified direct saved grid, category filters, legacy anime, search,
  assert.deepEqual(seriesRows([...rows,['t245883','Yasak Elma']]),[['t52645','Yasak Elma']])
  assert.equal(seriesId('t311670'),'t311671')
  assert.equal(seriesId('t52888'),'t53684')
+ for(const [fragment,id,name] of [['t72939','t77574','Kanatsız Kuşlar'],['t92617','t110044','Kalp Hırsızı']]){
+  assert.equal(seriesId(fragment),id)
+  assert.deepEqual(seriesRows([[fragment,name],[id,name]]),[[id,name]])
+  assert.deepEqual(titleMatches(name),[[id,name]])
+  assert.deepEqual(turkishMatches([[fragment,name,'',''],[id,name,'','']],name,'','popular').map(row=>row[0]),[id])
+ }
  assert.equal(seriesId('t304551'),'t304551')
  const parts=[12,35,27,36,36,31].map((n,i)=>[i+1,'',n]),full=episodePlan(parts)
  const all=parts.flatMap(([s,,n])=>episodeQueue(Array.from({length:n},(_,i)=>[i+1]),s,parts))
@@ -871,3 +878,25 @@ await import('./episode-test.mjs')
 }
 
 await import('./tv-filter-test.mjs')
+
+{
+ const {turkishMovies,validMovies}=await import('./turkish-movies.mjs')
+ const now=Date.now(),movie=i=>({id:'m'+i,title:'Film '+i,popularity:2})
+ const fixture=async(group,page,dates)=>{
+  if(group==='turkish')return {page:1,total:2,pages:1,items:[movie(1),movie(10002)]}
+  if(!dates.gte)return {page,total:10001,pages:501,items:[movie(1)]}
+  const first=dates.gte==='1800-01-01'
+  assert.equal(dates.lte,first?'1999-12-31':'2199-12-31')
+  const total=first?5000:5001,offset=(page-1)*20
+  return {page,total,pages:Math.ceil(total/20),items:Array.from({length:Math.min(20,total-offset)},(_,i)=>movie((first?0:5000)+offset+i+1))}
+ }
+ const films=await turkishMovies(fixture)
+ assert.equal(films.rows.length,10002)
+ assert.equal(films.counts.tr.unique,10001)
+ assert(validMovies(films))
+ assert(!validMovies({...films,checked:now-8*86400000}))
+ assert(!validMovies({...films,rows:[...films.rows,films.rows[0]]}))
+ await assert.rejects(turkishMovies(async()=>({page:2,total:1,pages:1,items:[movie(9)]})))
+ await assert.rejects(turkishMovies(async()=>({page:1,total:1,pages:1,items:[{id:'t3',title:'TV'}]})))
+ console.log('Verified Turkish movie date splitting, deduplication, invalid pages and supplement expiry.')
+}
