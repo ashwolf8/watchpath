@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import {fresh,filteredPage,active,genres,countries} from '../tv/filters.mjs'
 import {subtitleParams} from '../catalog/playback.mjs'
-import {tvSource,servers,playerError} from '../tv/transport.mjs'
+import {serverRecovery,terminalError} from '../tv/recovery.mjs'
+import {tvSource,servers} from '../tv/transport.mjs'
 
 const embed='https://bingeapi.st/embed/tv/123/1/2?autonext=0&sub_lang=ara&sub_os=1'
 for(const [id] of [...servers,[999]]){
@@ -10,10 +11,68 @@ for(const [id] of [...servers,[999]]){
  assert.equal(src.searchParams.get('servers'),id&&id!==999?String(id):null)
  for(const [key,value] of new URL(embed).searchParams)assert.equal(src.searchParams.get(key),value)
 }
-assert.match(playerError('No streaming sources available for this title yet.'),/No source/)
-assert.match(playerError(),/Still waiting/)
-assert.match(playerError('Server failed'),/retry/)
+assert.match(terminalError('No streaming sources available for this title yet.'),/No source/)
+assert.match(terminalError('429 Too many requests'),/later/)
+assert.equal(terminalError('Server failed'),'')
 console.log('Verified TV server preferences, episode identity, subtitles and playback errors.')
+
+// Exercise the same fallback timers without making provider requests.
+{
+ const scheduled=new Map(),selected=[]
+ const clock={
+  setTimeout(fn,ms){scheduled.set(fn,ms);return fn},
+  clearTimeout(fn){scheduled.delete(fn)}
+ }
+ const fire=ms=>{
+  assert.equal(scheduled.size,1)
+  const [[fn,delay]]=scheduled
+  assert.equal(delay,ms)
+  scheduled.delete(fn);fn()
+ }
+ let result
+ const fail=message=>{result=watch.failure(message)}
+ const watch=serverRecovery(servers,id=>{
+  assert(!selected.includes(id))
+  selected.push(id)
+  watch.start(id,true,fail)
+ },clock)
+ watch.start(0,false,fail)
+ watch.event('serverchange','Sirius')
+ fail('Server unavailable')
+ watch.event('serverchange','Markab')
+ // A native switch cancels the pending retry. Duplicate events cannot delay it.
+ watch.event('serverchange','Markab')
+ fire(15000)
+ watch.hold(true);assert.equal(scheduled.size,0)
+ watch.hold(false);fire(3000)
+ assert.deepEqual(selected,[87])
+ watch.event('play');watch.event('time',12)
+ watch.event('buffering',true);watch.event('time',12)
+ fire(15000)
+ watch.event('time',13)
+ assert.deepEqual([...scheduled.values()],[25000])
+ watch.event('pause');assert.equal(scheduled.size,0)
+ watch.event('play');watch.event('ended');assert.equal(scheduled.size,0)
+ watch.start(0,false,fail)
+ selected.length=0
+ for(const [id] of servers.slice(1)){
+  fail('Server failed');watch.event('pause');fire(3000)
+  assert.equal(selected.at(-1),id)
+ }
+ fail('Server failed');fire(3000)
+ assert.match(result,/All servers failed/)
+ assert.equal(scheduled.size,0)
+ watch.start(80,false,fail)
+ fail('No streaming sources available for this title yet.')
+ assert.equal(scheduled.size,0)
+ watch.start(80,false,fail)
+ fail('429 Too many requests')
+ fail('Server failed')
+ assert.equal(scheduled.size,0)
+ watch.start(0,false,fail)
+ watch.stop();assert.equal(scheduled.size,0)
+ console.log('Verified TV server fallback, native recovery, pause, menu, cleanup and exhaustion.')
+}
 
 assert(!active(fresh()))
 assert.equal(countries[1][0],'TR')

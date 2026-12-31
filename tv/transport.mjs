@@ -1,3 +1,5 @@
+import {serverRecovery} from './recovery.mjs?v=3508'
+
 // BingeAPI's embed API accepts a preferred order, not a guaranteed source.
 // Only serverchange identifies the active server. https://bingeapi.com/docs/
 export const servers=[[0,'Automatic'],[80,'Sirius'],[85,'Markab'],[87,'Yildun'],[81,'Aldebaran'],[86,'Vega'],[96,'Canopus'],[95,'Regulus'],[84,'Wezen'],[93,'Mira'],[88,'Nashira'],[82,'Fomalhaut'],[94,'Tarazed'],[91,'Ogma'],[92,'Botein']]
@@ -6,12 +8,6 @@ export function tvSource(url,preferred){
  for(const name of ['download','title','pause_overlay'])src.searchParams.set(name,'0')
  if(preferred&&servers.some(([id])=>id===preferred))src.searchParams.set('servers',preferred)
  return src.href
-}
-export function playerError(message){
- if(typeof message!=='string')return 'Still waiting for playback. Try another server or retry.'
- if(/no (?:streaming )?sources?|no streams?|not found|could not be found|no servers? available/i.test(message))
-  return 'No source from BingeAPI for this title. Try again later.'
- return 'Playback interrupted. Choose a server or retry.'
 }
 function clock(n){
  const s=Math.floor(n),pad=v=>String(v).padStart(2,'0')
@@ -38,7 +34,17 @@ export function tvControls(close,delay,saveDelay,subtitles){
  line.append(now,seek,end)
  bar.append(line,row)
  let root,frame,foot,status,menu,opener,prev,reload,series,ready,playing,muted,idle,sleep,minutes=0
- let preferred=0,position=0,duration=0,failed=false,buffering=false
+ let preferred=0,attempt=0,position=0,duration=0,failed=false,buffering=false
+ const recovery=serverRecovery(servers,id=>{
+  if(!root.open||!frame.isConnected)return
+  if(navigator.onLine===false){status.textContent='Offline. Reconnect and retry.';return}
+  attempt=id
+  // Reload through the same episode's profile gate and resume checkpoint.
+  reload(true)
+ })
+ function hold(){
+  recovery.hold(!!menu||document.hidden||root.classList.contains('video-focus'))
+ }
  function command(command,value){
   if(failed&&!ready){focus(server);return}
   if(!ready){status.textContent='Waiting for the player. Choose Servers to try another.';return}
@@ -58,7 +64,7 @@ export function tvControls(close,delay,saveDelay,subtitles){
  seek.oninput=()=>jump(+seek.value)
  const play=key('Play',()=>command('toggle'))
  const server=key('Servers',()=>options(server,'Try a server first',
-  'Restarts the player at your saved position. If unavailable, BingeAPI tries other servers.',
+  'Choose a first server. WatchPath tries others automatically if playback stalls.',
   servers.map(([id,name])=>[name,()=>{preferred=id;reload()},preferred===id]),3))
  const subs=key('Subtitles',()=>options(subs,'Subtitle preference',
   'Reloads the video. Arabic availability depends on the server. OpenSubtitles timing may vary.',
@@ -76,16 +82,16 @@ export function tvControls(close,delay,saveDelay,subtitles){
   ['Start over',()=>jump(0)],[muted?'Unmute':'Mute',()=>command(muted?'unmute':'mute')],
   ['Sleep · '+(minutes?minutes+' min':'Off'),timer],['Reload',()=>reload()],
   ...(prev?[['Previous episode',prev]]:[]),...(series?[['Countdown · '+delay+'s',countdown]]:[]),
-  ['Video controls',()=>{root.classList.add('video-focus');focus(frame)}]
+  ['Video controls',()=>{root.classList.add('video-focus');hold();focus(frame)}]
  ],2))
  row.append(play,key('−10s',()=>jump(position-10)),key('+10s',()=>jump(position+10)),server,subs,more)
  function dismiss(){
   if(!menu)return
-  menu.remove();menu=null;focus(opener);wake()
+  menu.remove();menu=null;hold();focus(opener);wake()
  }
  function options(from,title,note,list,cols=1){
   opener=from;clearTimeout(idle)
-  menu=node('section','','remote-menu')
+  menu=node('section','','remote-menu');hold()
   menu.setAttribute('role','dialog');menu.setAttribute('aria-label',title)
   const panel=node('div'),grid=node('div','','remote-grid')
   grid.style.gridTemplateColumns='repeat('+cols+', minmax(0,1fr))'
@@ -113,7 +119,7 @@ export function tvControls(close,delay,saveDelay,subtitles){
  function back(){
   if(menu){dismiss();return true}
   if(root.classList.contains('video-focus')||document.activeElement===frame){
-   root.classList.remove('video-focus');wake();focus(play);return true
+   root.classList.remove('video-focus');hold();wake();focus(play);return true
   }
   return false
  }
@@ -168,6 +174,8 @@ export function tvControls(close,delay,saveDelay,subtitles){
   }
  }
  function loading(){
+  recovery.stop()
+  document.removeEventListener('visibilitychange',hold)
   if(menu)dismiss()
   clearTimeout(idle)
   if(root){root.classList.remove('quiet','video-focus');bar.remove();active.remove()}
@@ -184,23 +192,36 @@ export function tvControls(close,delay,saveDelay,subtitles){
    foot=root.querySelector('.catalog-controls');status=foot.firstChild
    const head=root.querySelector('header')
    head.lastChild.before(active)
-   active.textContent=preferred?'Trying '+servers.find(([id])=>id===preferred)[1]:'Auto'
+   if(!automatic)attempt=preferred
+   active.textContent=attempt?'Trying '+servers.find(([id])=>id===attempt)[1]:'Auto'
+   if(automatic)status.textContent='Switching servers…'
    frame.tabIndex=-1
    stage.after(bar)
    duration=position=0;muted=false;timeline()
    play.textContent='Play';focus(play)
   },
-  configure(target){target.src=tvSource(target.src,preferred)},
+  monitor(fail,automatic){
+   document.addEventListener('visibilitychange',hold)
+   hold()
+   recovery.start(attempt,automatic,fail)
+  },
+  configure(target){target.src=tvSource(target.src,attempt)},
   failure(message){
    failed=true;playing=false;play.textContent='Play';wake()
    if(!menu&&root.open&&document.activeElement!==frame)focus(server)
-   return playerError(message)
+   return recovery.failure(message)
   },
   event(event,value){
    ready=true
+   const progressed=recovery.event(event,value)
+   if(progressed&&(failed||buffering)){
+    failed=buffering=false;playing=true;play.textContent='Pause'
+    foot.querySelector('button').hidden=true
+    status.textContent='BingeAPI';wake()
+   }
    if(event==='serverchange'&&typeof value==='string'){
     active.textContent=value.slice(0,32)
-    if(!failed&&!playing)status.textContent='Connecting…'
+    if(!playing)status.textContent='Connecting…'
    }
    if(event==='duration'&&Number.isFinite(value)&&value>0&&value<86400){duration=value;timeline()}
    if(['time','seek'].includes(event)&&Number.isFinite(value)&&value>=0&&value<=86400){position=value;timeline()}
@@ -215,7 +236,7 @@ export function tvControls(close,delay,saveDelay,subtitles){
    }
    if(event==='buffering'){
     buffering=value===true
-    status.textContent=buffering?'Buffering… Try Servers if playback stalls.':'BingeAPI'
+    status.textContent=buffering?'Buffering… WatchPath will switch servers if needed.':'BingeAPI'
     wake()
    }
   }

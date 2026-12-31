@@ -200,7 +200,7 @@ export function makePlayer(send,subtitlePreference=()=> '',createControls){
    retry.hidden=true
    status.textContent='Connecting to BingeAPI…'
    foot.replaceChildren(status,retry)
-   controls.attach(stage,iframe,i>0?()=>show(i-1):null,!!season,automatic,()=>show(i))
+   controls.attach(stage,iframe,i>0?()=>show(i-1):null,!!season,automatic,(retry=false)=>show(i,retry))
    function showNext(){
     foot.append(button('Next · E'+(next.number??next.n)+(next.tag?' · '+next.tag:''),()=>show(nextIndex)))
    }
@@ -260,7 +260,9 @@ export function makePlayer(send,subtitlePreference=()=> '',createControls){
     status.textContent=controls.failure?.(message)||'Playback unavailable or delayed. Try another server or retry.'
     retry.hidden=false
    }
-   const timer=setTimeout(fail,25000)
+   let timer
+   if(controls.monitor)controls.monitor(fail,automatic)
+   else timer=setTimeout(fail,25000)
    function receive(e){
     if(e.origin!==playerOrigin||!iframe.contentWindow||e.source!==iframe.contentWindow||e.data?.source!=='bingeapi_player')return
     const {event,info}=e.data
