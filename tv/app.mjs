@@ -1,8 +1,8 @@
 // TV shell. Account access and title checks are shared with the mobile and web players.
 import {editors} from '../catalog/personal.mjs?v=3505'
 import {metadata,picture,runtime} from '../catalog/metadata.mjs?v=3490'
-import {makePlayer,episodeQueue,episodePlan,playableDate,playableEpisode} from '../catalog/playback.mjs?v=3508'
-import {tvControls} from './transport.mjs?v=3508'
+import {makePlayer,episodeQueue,episodePlan,playableDate,playableEpisode} from '../catalog/playback.mjs?v=3509'
+import {tvControls} from './transport.mjs?v=3509'
 import {fresh,active as filtered,filteredPage,countries,genres,label as filterLabel} from './filters.mjs?v=3502'
 import {seriesId} from '../catalog/series.mjs?v=3502'
 import {mergeRows,lookupRepair,withRepairs} from '../catalog/repairs.mjs?v=3503'
@@ -282,7 +282,7 @@ const player=makePlayer(({id,value})=>{
  if(valid(id.split('-')[0]))saved[id]=value
  else if(id!=='delay')return
  put(id==='delay'?'p:delay':'p:catalog:'+id,id==='delay'?Number(value):value).catch(()=>{})
-},()=>subtitleMode,(...args)=>tvControls(...args,{modes,get:()=>subtitleMode,set:setSubtitle}))
+},()=>subtitleMode,(...args)=>tvControls(...args,{modes,get:()=>subtitleMode,set:setSubtitle},()=>rule))
 async function loadHome(){
  loading('Loading WatchPath…',chooser)
  const turnId=turn,id=slot

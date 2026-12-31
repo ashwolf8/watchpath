@@ -4,6 +4,21 @@ import {subtitleParams} from '../catalog/playback.mjs'
 import {serverRecovery,terminalError} from '../tv/recovery.mjs'
 import {tvSource,servers} from '../tv/transport.mjs'
 
+import {officialEpisode,youtubePlayer} from '../tv/youtube.mjs'
+
+const unrestricted={mode:'all',blocked:[]}
+const fullEpisodes=Array.from({length:39},(_,i)=>officialEpisode('t64164',1,i+1,unrestricted))
+assert.equal(new Set(fullEpisodes).size,39)
+assert(fullEpisodes.every(id=>/^[a-zA-Z0-9_-]{11}$/.test(id)))
+assert.equal(fullEpisodes[0],'oj783ThPoiw')
+assert.equal(fullEpisodes.at(-1),'J0x5Di0dULU')
+assert.throws(()=>youtubePlayer('unlisted'))
+for(const rule of [undefined,{mode:'only',blocked:[]},{mode:'family',blocked:[]},{mode:'all',blocked:['t123']}])
+ assert.equal(officialEpisode('t64164',1,1,rule),'')
+for(const [id,s,n] of [['t123',1,1],['m64164',1,1],['t64164',2,1],['t64164',1,0],['t64164',1,40]])
+ assert.equal(officialEpisode(id,s,n,unrestricted),'')
+console.log('Verified all 39 official episode IDs, profile restrictions and series boundaries.')
+
 const embed='https://bingeapi.st/embed/tv/123/1/2?autonext=0&sub_lang=ara&sub_os=1'
 for(const [id] of [...servers,[999]]){
  const src=new URL(tvSource(embed,id))

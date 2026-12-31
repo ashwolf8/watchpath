@@ -1,3 +1,4 @@
+import {officialEpisode,youtubePlayer} from './youtube.mjs?v=3509'
 import {serverRecovery} from './recovery.mjs?v=3508'
 
 // BingeAPI's embed API accepts a preferred order, not a guaranteed source.
@@ -26,7 +27,8 @@ function key(label,click){
 }
 function focus(el){el?.focus({preventScroll:true})}
 
-export function tvControls(close,delay,saveDelay,subtitles){
+export function tvControls(close,delay,saveDelay,subtitles,profile){
+ let useYouTube=false,youtube
  const bar=node('div','','remote-bar'),row=node('div','','remote-row')
  const now=node('span'),end=node('span'),line=node('div','','remote-time')
  const seek=node('input'),active=node('span','','remote-active')
@@ -46,6 +48,7 @@ export function tvControls(close,delay,saveDelay,subtitles){
   recovery.hold(!!menu||document.hidden||root.classList.contains('video-focus'))
  }
  function command(command,value){
+  if(youtube){youtube.command(command,value);return}
   if(failed&&!ready){focus(server);return}
   if(!ready){status.textContent='Waiting for the player. Choose Servers to try another.';return}
   frame.contentWindow?.postMessage({source:'bingeapi_player_command',command,value},'https://bingeapi.st')
@@ -63,10 +66,13 @@ export function tvControls(close,delay,saveDelay,subtitles){
  }
  seek.oninput=()=>jump(+seek.value)
  const play=key('Play',()=>command('toggle'))
- const server=key('Servers',()=>options(server,'Try a server first',
+ const backup=key('Watch on YouTube',()=>{useYouTube=true;reload()})
+ const server=key('Servers',()=>youtube?returnToBinge():options(server,'Try a server first',
   'Choose a first server. WatchPath tries others automatically if playback stalls.',
   servers.map(([id,name])=>[name,()=>{preferred=id;reload()},preferred===id]),3))
- const subs=key('Subtitles',()=>options(subs,'Subtitle preference',
+ function returnToBinge(){useYouTube=false;reload()}
+ function nativeControls(){root.classList.add('video-focus');hold();focus(frame)}
+ const subs=key('Subtitles',()=>youtube?nativeControls():options(subs,'Subtitle preference',
   'Reloads the video. Arabic availability depends on the server. OpenSubtitles timing may vary.',
   subtitles.modes.map(([v,name])=>[name,()=>{subtitles.set(v);reload()},subtitles.get()===v])))
  function timer(){
@@ -82,7 +88,7 @@ export function tvControls(close,delay,saveDelay,subtitles){
   ['Start over',()=>jump(0)],[muted?'Unmute':'Mute',()=>command(muted?'unmute':'mute')],
   ['Sleep · '+(minutes?minutes+' min':'Off'),timer],['Reload',()=>reload()],
   ...(prev?[['Previous episode',prev]]:[]),...(series?[['Countdown · '+delay+'s',countdown]]:[]),
-  ['Video controls',()=>{root.classList.add('video-focus');hold();focus(frame)}]
+  ...(youtube?[]:[['Video controls',nativeControls]])
  ],2))
  row.append(play,key('−10s',()=>jump(position-10)),key('+10s',()=>jump(position+10)),server,subs,more)
  function dismiss(){
@@ -142,7 +148,9 @@ export function tvControls(close,delay,saveDelay,subtitles){
   const quiet=root.classList.contains('quiet')
   wake()
   if(['MediaPlayPause','MediaPlay','MediaPause'].includes(k)){
-   e.preventDefault();if(!e.repeat)command(k==='MediaPlayPause'?'toggle':k==='MediaPlay'?'play':'pause');return
+   e.preventDefault()
+   if(quiet||el===root)focus(play)
+   if(!e.repeat)command(k==='MediaPlayPause'?'toggle':k==='MediaPlay'?'play':'pause');return
   }
   if(!enter&&!arrows.includes(k))return
   e.preventDefault()
@@ -175,6 +183,7 @@ export function tvControls(close,delay,saveDelay,subtitles){
  }
  function loading(){
   recovery.stop()
+  youtube=null;backup.remove()
   document.removeEventListener('visibilitychange',hold)
   if(menu)dismiss()
   clearTimeout(idle)
@@ -200,20 +209,36 @@ export function tvControls(close,delay,saveDelay,subtitles){
    duration=position=0;muted=false;timeline()
    play.textContent='Play';focus(play)
   },
+  source(id,season,n){
+   const video=officialEpisode(id,season,n,profile?.())
+   if(!video)useYouTube=false
+   if(useYouTube){
+    youtube=youtubePlayer(video)
+    active.textContent='YouTube'
+    status.textContent='Opening YouTube · Turkish audio'
+   }else if(video)foot.querySelector('button').after(backup)
+   server.textContent=youtube?'BingeAPI':'Servers'
+   subs.textContent=youtube?'Video controls':'Subtitles'
+   return youtube
+  },
   monitor(fail,automatic){
+   if(youtube)return
    document.addEventListener('visibilitychange',hold)
    hold()
    recovery.start(attempt,automatic,fail)
   },
-  configure(target){target.src=tvSource(target.src,attempt)},
+  configure(target){if(!youtube)target.src=tvSource(target.src,attempt)},
   failure(message){
    failed=true;playing=false;play.textContent='Play';wake()
-   if(!menu&&root.open&&document.activeElement!==frame)focus(server)
-   return recovery.failure(message)
+   const note=youtube?'YouTube unavailable. Retry or choose BingeAPI.':recovery.failure(message)
+   if(!menu&&root.open&&document.activeElement!==frame)focus(backup.isConnected?backup:server)
+   if(backup.isConnected&&note.startsWith('No source'))return 'No BingeAPI source. Try YouTube in Turkish.'
+   return note
   },
   event(event,value){
    ready=true
-   const progressed=recovery.event(event,value)
+   if(youtube&&event==='ready'&&!playing)status.textContent='Press Play · YouTube · Turkish audio'
+   const progressed=!youtube&&recovery.event(event,value)
    if(progressed&&(failed||buffering)){
     failed=buffering=false;playing=true;play.textContent='Pause'
     foot.querySelector('button').hidden=true
@@ -236,7 +261,7 @@ export function tvControls(close,delay,saveDelay,subtitles){
    }
    if(event==='buffering'){
     buffering=value===true
-    status.textContent=buffering?'Buffering… WatchPath will switch servers if needed.':'BingeAPI'
+    status.textContent=youtube?'Buffering…':buffering?'Buffering… WatchPath will switch servers if needed.':'BingeAPI'
     wake()
    }
   }

@@ -1,14 +1,15 @@
 import '../ios/Resources/Releases.js?v=3490'
 // Save positions independently from watched flags. Never let the initial zero
 // from a loading iframe erase the checkpoint before the seek is acknowledged.
-function trackPosition(frame,origin,start,save,finish,status){
+function trackPosition(frame,origin,start,save,finish,status,source){
  let goal=Number.isSafeInteger(start)&&start>0&&start<86400?start:0
  let sample=0,carry=0
  let playing=false,duration=0,tries=0,last=-1,marked=false,ended=false
  function seek(){
   if(!goal||!playing||!duration)return
   if(goal>=duration){goal=0;return}
-  frame.contentWindow.postMessage({source:'bingeapi_player_command',command:'seek',value:goal},origin)
+  if(source)source.command('seek',goal)
+  else frame.contentWindow.postMessage({source:'bingeapi_player_command',command:'seek',value:goal},origin)
   tries++
  }
  return (event,value)=>{
@@ -27,7 +28,7 @@ function trackPosition(frame,origin,start,save,finish,status){
     else status('Could not resume automatically. Seek to '+formatClock(goal)+' to continue.')
     return
    }
-   status("BingeAPI");goal=0
+   status(source?.name||"BingeAPI");goal=0
   }
   const sec=Math.floor(value)
   if(sec===last||sec===0)return
@@ -244,7 +245,8 @@ export function makePlayer(send,subtitlePreference=()=> '',createControls){
     if(p){p.done=true;p.seconds=0;p.next=hint(next);dirty=true;flush()}
     status.textContent='Watched'
    }
-   const track=trackPosition(iframe,playerOrigin,prior?.done?0:prior?.seconds||0,save,finish,msg=>status.textContent=msg)
+   const source=controls.source?.(id,season,v.n)
+   const track=trackPosition(iframe,playerOrigin,prior?.done?0:prior?.seconds||0,save,finish,msg=>status.textContent=msg,source)
    function upNext(){
     if(!auto||!next||!d.open)return
     const fallback=artwork.get(id)
@@ -265,21 +267,25 @@ export function makePlayer(send,subtitlePreference=()=> '',createControls){
    else timer=setTimeout(fail,25000)
    function receive(e){
     if(e.origin!==playerOrigin||!iframe.contentWindow||e.source!==iframe.contentWindow||e.data?.source!=='bingeapi_player')return
-    const {event,info}=e.data
+    handle(e.data.event,e.data.info)
+   }
+   function handle(event,info){
     controls.event(event,info,()=>show(i,true))
     if(event==='error'){clearTimeout(timer);fail(info);return}
     if(event==='play'){
-     ended=false;clearTimeout(timer);retry.hidden=true;countdown.stop();status.textContent='BingeAPI'
+     ended=false;clearTimeout(timer);retry.hidden=true;countdown.stop();status.textContent=source?.name||'BingeAPI'
     }
     if(track(event,info)){ended=true;upNext()}
    }
-   window.addEventListener('message',receive)
+   if(source)source.connect(iframe,handle)
+   else window.addEventListener('message',receive)
    window.addEventListener('pagehide',flush)
    document.addEventListener('visibilitychange',flush)
    cleanup=()=>{
     flush();clearTimeout(timer);countdown.stop()
     window.removeEventListener('pagehide',flush)
     document.removeEventListener('visibilitychange',flush)
+    source?.clear()
     window.removeEventListener('message',receive)
     iframe.remove()
    }
@@ -288,7 +294,7 @@ export function makePlayer(send,subtitlePreference=()=> '',createControls){
    iframe.allowFullscreen=true
    iframe.referrerPolicy='strict-origin'
    iframe.setAttribute('sandbox','allow-scripts allow-same-origin allow-presentation')
-   iframe.src=playerOrigin+'/embed/'+streamPath(id,season,v.n)+'?color=c1fa65&autoplay=1&resume=0&episodes=0&next=0&autonext=0'+subtitleParams(subtitlePreference())
+   iframe.src=source?.url||playerOrigin+'/embed/'+streamPath(id,season,v.n)+'?color=c1fa65&autoplay=1&resume=0&episodes=0&next=0&autonext=0'+subtitleParams(subtitlePreference())
    controls.configure?.(iframe)
    stage.replaceChildren(iframe)
   }
