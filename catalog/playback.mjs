@@ -90,7 +90,7 @@ export function episodeQueue(episodes,season,seasons,tagged){
 export function subtitleParams(mode){
  return mode==='ara-os'?'&sub_lang=ara&sub_os=1':mode==='ara'?'&sub_lang=ara':''
 }
-export function makePlayer(send,subtitlePreference=()=> ''){
+export function makePlayer(send,subtitlePreference=()=> '',createControls){
  let marks=new Map(),progress=new Map()
  let viewer=null,delay=10,enabled=false,auto=false,cleanup=()=>{}
  const {key,get,summaries,parse}=globalThis.watchProgress
@@ -175,11 +175,12 @@ export function makePlayer(send,subtitlePreference=()=> ''){
   document.body.append(d)
   d.showModal()
   let current
-  const controls=watchControls(()=>d.close(),delay,v=>{delay=v;send({action:'save',id:'delay',value:String(v)})})
+  const controls=(createControls||watchControls)(()=>d.close(),delay,v=>{delay=v;send({action:'save',id:'delay',value:String(v)})})
   const gate=viewer?watchGate(viewer.request):null
   if(gate)d.addEventListener('close',gate.cancel)
   async function show(i,automatic=false){
    cleanup()
+   controls.loading?.()
    if(gate){
     foot.textContent='Checking profile…'
     if(!await gate.check(id,viewer.slot,()=>d.close())||!d.open)return
@@ -199,7 +200,7 @@ export function makePlayer(send,subtitlePreference=()=> ''){
    retry.hidden=true
    status.textContent='Connecting to BingeAPI…'
    foot.replaceChildren(status,retry)
-   controls.attach(stage,iframe,i>0?()=>show(i-1):null,!!season,automatic)
+   controls.attach(stage,iframe,i>0?()=>show(i-1):null,!!season,automatic,()=>show(i))
    function showNext(){
     foot.append(button('Next · E'+(next.number??next.n)+(next.tag?' · '+next.tag:''),()=>show(nextIndex)))
    }
@@ -253,10 +254,10 @@ export function makePlayer(send,subtitlePreference=()=> ''){
      minutes:v.minutes||fallback?.minutes,art:artURL(v.still)||fallback?.art
     })
    }
-   const fail=()=>{
+   const fail=message=>{
     ended=false
     countdown.stop()
-    status.textContent='Playback unavailable or delayed. Try another server or retry.'
+    status.textContent=controls.failure?.(message)||'Playback unavailable or delayed. Try another server or retry.'
     retry.hidden=false
    }
    const timer=setTimeout(fail,25000)
@@ -264,7 +265,7 @@ export function makePlayer(send,subtitlePreference=()=> ''){
     if(e.origin!==playerOrigin||!iframe.contentWindow||e.source!==iframe.contentWindow||e.data?.source!=='bingeapi_player')return
     const {event,info}=e.data
     controls.event(event,info,()=>show(i,true))
-    if(event==='error'){clearTimeout(timer);fail();return}
+    if(event==='error'){clearTimeout(timer);fail(info);return}
     if(event==='play'){
      ended=false;clearTimeout(timer);retry.hidden=true;countdown.stop();status.textContent='BingeAPI'
     }
@@ -286,6 +287,7 @@ export function makePlayer(send,subtitlePreference=()=> ''){
    iframe.referrerPolicy='strict-origin'
    iframe.setAttribute('sandbox','allow-scripts allow-same-origin allow-presentation')
    iframe.src=playerOrigin+'/embed/'+streamPath(id,season,v.n)+'?color=c1fa65&autoplay=1&resume=0&episodes=0&next=0&autonext=0'+subtitleParams(subtitlePreference())
+   controls.configure?.(iframe)
    stage.replaceChildren(iframe)
   }
   d.onclose=()=>{controls.clear();cleanup();cleanup=()=>{};d.remove();after?.(current)}

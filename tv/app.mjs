@@ -1,7 +1,8 @@
 // TV shell. Account access and title checks are shared with the mobile and web players.
 import {editors} from '../catalog/personal.mjs?v=3505'
 import {metadata,picture,runtime} from '../catalog/metadata.mjs?v=3490'
-import {makePlayer,episodeQueue,episodePlan,playableDate,playableEpisode} from '../catalog/playback.mjs?v=3503'
+import {makePlayer,episodeQueue,episodePlan,playableDate,playableEpisode} from '../catalog/playback.mjs?v=3507'
+import {tvControls} from './transport.mjs?v=3507'
 import {fresh,active as filtered,filteredPage,countries,genres,label as filterLabel} from './filters.mjs?v=3502'
 import {seriesId} from '../catalog/series.mjs?v=3502'
 import {mergeRows,lookupRepair,withRepairs} from '../catalog/repairs.mjs?v=3503'
@@ -281,7 +282,7 @@ const player=makePlayer(({id,value})=>{
  if(valid(id.split('-')[0]))saved[id]=value
  else if(id!=='delay')return
  put(id==='delay'?'p:delay':'p:catalog:'+id,id==='delay'?Number(value):value).catch(()=>{})
-},()=>subtitleMode)
+},()=>subtitleMode,(...args)=>tvControls(...args,{modes,get:()=>subtitleMode,set:setSubtitle}))
 async function loadHome(){
  loading('Loading WatchPath…',chooser)
  const turnId=turn,id=slot
@@ -370,6 +371,10 @@ function resetBrowse(){
  facets=[null,...[1,2,3].map(()=>fresh())]
  subtitleMode=''
  try{subtitleMode=localStorage.getItem(subtitleKey())||''}catch{}
+}
+function setSubtitle(value){
+ subtitleMode=value
+ try{localStorage.setItem(subtitleKey(),value)}catch{}
 }
 function captions(){
  dialog('Subtitles','<p>Choose a preference for this profile on this TV. Arabic tracks vary by episode and server. OpenSubtitles can fill in missing Arabic tracks, but timing may vary.</p>'+
@@ -640,8 +645,7 @@ async function act(action){
  if(op==='filter'){category=+v;render([1,category]);return}
  if(op==='captions')return captions()
  if(op==='subs'){
-  subtitleMode=v
-  try{localStorage.setItem(subtitleKey(),v)}catch{}
+  setSubtitle(v)
   close();render(position());return
  }
  if(!detail&&facets[page]){
@@ -709,7 +713,7 @@ function modalMove(d,key){
 }
 window.tvBack=()=>{
  const d=modal()
- if(d){d.close();return true}
+ if(d){if(!d.tvBack?.())d.close();return true}
  if(screen==='login'||screen==='choose')return false
  goBack();return true
 }

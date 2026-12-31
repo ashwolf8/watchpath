@@ -1,0 +1,223 @@
+// BingeAPI's embed API accepts a preferred order, not a guaranteed source.
+// Only serverchange identifies the active server. https://bingeapi.com/docs/
+export const servers=[[0,'Automatic'],[80,'Sirius'],[85,'Markab'],[87,'Yildun'],[81,'Aldebaran'],[86,'Vega'],[96,'Canopus'],[95,'Regulus'],[84,'Wezen'],[93,'Mira'],[88,'Nashira'],[82,'Fomalhaut'],[94,'Tarazed'],[91,'Ogma'],[92,'Botein']]
+export function tvSource(url,preferred){
+ const src=new URL(url)
+ for(const name of ['download','title','pause_overlay'])src.searchParams.set(name,'0')
+ if(preferred&&servers.some(([id])=>id===preferred))src.searchParams.set('servers',preferred)
+ return src.href
+}
+export function playerError(message){
+ if(typeof message!=='string')return 'Still waiting for playback. Try another server or retry.'
+ if(/no (?:streaming )?sources?|no streams?|not found|could not be found|no servers? available/i.test(message))
+  return 'No source from BingeAPI for this title. Try again later.'
+ return 'Playback interrupted. Choose a server or retry.'
+}
+function clock(n){
+ const s=Math.floor(n),pad=v=>String(v).padStart(2,'0')
+ return (s>=3600?Math.floor(s/3600)+':':'')+Math.floor(s/60%60).toString().padStart(s>=3600?2:1,'0')+':'+pad(s%60)
+}
+function node(tag,text,cls){
+ const el=document.createElement(tag)
+ if(cls)el.className=cls
+ if(text)el.textContent=text
+ return el
+}
+function key(label,click){
+ const b=node('button',label)
+ b.onclick=click
+ return b
+}
+function focus(el){el?.focus({preventScroll:true})}
+
+export function tvControls(close,delay,saveDelay,subtitles){
+ const bar=node('div','','remote-bar'),row=node('div','','remote-row')
+ const now=node('span'),end=node('span'),line=node('div','','remote-time')
+ const seek=node('input'),active=node('span','','remote-active')
+ seek.type='range';seek.min=0;seek.step=1;seek.setAttribute('aria-label','Seek')
+ line.append(now,seek,end)
+ bar.append(line,row)
+ let root,frame,foot,status,menu,opener,prev,reload,series,ready,playing,muted,idle,sleep,minutes=0
+ let preferred=0,position=0,duration=0,failed=false,buffering=false
+ function command(command,value){
+  if(failed&&!ready){focus(server);return}
+  if(!ready){status.textContent='Waiting for the player. Choose Servers to try another.';return}
+  frame.contentWindow?.postMessage({source:'bingeapi_player_command',command,value},'https://bingeapi.st')
+ }
+ function timeline(){
+  seek.max=duration||1;seek.value=position
+  now.textContent=clock(position);end.textContent=duration?clock(duration):'–:––'
+  seek.setAttribute('aria-valuetext',now.textContent+' of '+end.textContent)
+ }
+ function jump(to){
+  if(failed){focus(server);timeline();return}
+  if(!duration){status.textContent='Waiting for video duration.';timeline();return}
+  position=Math.max(0,Math.min(duration-1,to))
+  command('seek',position);timeline()
+ }
+ seek.oninput=()=>jump(+seek.value)
+ const play=key('Play',()=>command('toggle'))
+ const server=key('Servers',()=>options(server,'Try a server first',
+  'Restarts the player at your saved position. If unavailable, BingeAPI tries other servers.',
+  servers.map(([id,name])=>[name,()=>{preferred=id;reload()},preferred===id]),3))
+ const subs=key('Subtitles',()=>options(subs,'Subtitle preference',
+  'Reloads the video. Arabic availability depends on the server. OpenSubtitles timing may vary.',
+  subtitles.modes.map(([v,name])=>[name,()=>{subtitles.set(v);reload()},subtitles.get()===v])))
+ function timer(){
+  options(more,'Sleep timer','Stop playback after the selected time.',[0,15,30,45,60,90].map(n=>[n?n+' min':'Off',()=>{
+   clearTimeout(sleep);minutes=n
+   if(n)sleep=setTimeout(close,n*60000)
+  },minutes===n]),3)
+ }
+ function countdown(){
+  options(more,'Next episode countdown','Applies when autoplay is enabled.',[3,5,10,15,30].map(n=>[n+'s',()=>{delay=n;saveDelay(n)},delay===n]),3)
+ }
+ const more=key('More',()=>options(more,'Playback options','',[
+  ['Start over',()=>jump(0)],[muted?'Unmute':'Mute',()=>command(muted?'unmute':'mute')],
+  ['Sleep · '+(minutes?minutes+' min':'Off'),timer],['Reload',()=>reload()],
+  ...(prev?[['Previous episode',prev]]:[]),...(series?[['Countdown · '+delay+'s',countdown]]:[]),
+  ['Video controls',()=>{root.classList.add('video-focus');focus(frame)}]
+ ],2))
+ row.append(play,key('−10s',()=>jump(position-10)),key('+10s',()=>jump(position+10)),server,subs,more)
+ function dismiss(){
+  if(!menu)return
+  menu.remove();menu=null;focus(opener);wake()
+ }
+ function options(from,title,note,list,cols=1){
+  opener=from;clearTimeout(idle)
+  menu=node('section','','remote-menu')
+  menu.setAttribute('role','dialog');menu.setAttribute('aria-label',title)
+  const panel=node('div'),grid=node('div','','remote-grid')
+  grid.style.gridTemplateColumns='repeat('+cols+', minmax(0,1fr))'
+  menu.dataset.cols=cols
+  panel.append(node('h2',title))
+  if(note)panel.append(node('p',note))
+  list.forEach(([label,action,on])=>{
+   const b=key(label,()=>{dismiss();action()})
+   if(on!==undefined)b.setAttribute('aria-pressed',String(on))
+   grid.append(b)
+  })
+  panel.append(grid,node('small','Arrows to move   ·   OK to choose   ·   Back to cancel'))
+  menu.append(panel);root.append(menu)
+  focus(grid.querySelector('[aria-pressed=true]')||grid.firstChild)
+ }
+ function wake(){
+  clearTimeout(idle)
+  root.classList.remove('quiet')
+  if(playing&&!buffering&&!menu)idle=setTimeout(()=>{
+   if(!playing||menu||!root.open||root.querySelector('.wp-up-next'))return
+   root.classList.add('quiet')
+   if(document.activeElement!==frame)focus(root)
+  },5000)
+ }
+ function back(){
+  if(menu){dismiss();return true}
+  if(root.classList.contains('video-focus')||document.activeElement===frame){
+   root.classList.remove('video-focus');wake();focus(play);return true
+  }
+  return false
+ }
+ function keys(e){
+  const k=e.key,el=document.activeElement
+  e.stopPropagation()
+  if(k==='Escape'||k==='Backspace'){e.preventDefault();if(!back())close();return}
+  const arrows=['ArrowLeft','ArrowRight','ArrowUp','ArrowDown']
+  const enter=k==='Enter'||k===' '||k==='Select'
+  if(menu){
+   e.preventDefault()
+   if(enter){if(!e.repeat&&menu.contains(el))el.click();return}
+   const n=+menu.dataset.cols,items=[...menu.querySelectorAll('button')]
+   if(!arrows.includes(k))return
+   const b=items[items.indexOf(el)+[-1,1,-n,n][arrows.indexOf(k)]]
+   if(b)b.focus()
+   return
+  }
+  if(!frame?.isConnected)return
+  const quiet=root.classList.contains('quiet')
+  wake()
+  if(['MediaPlayPause','MediaPlay','MediaPause'].includes(k)){
+   e.preventDefault();if(!e.repeat)command(k==='MediaPlayPause'?'toggle':k==='MediaPlay'?'play':'pause');return
+  }
+  if(!enter&&!arrows.includes(k))return
+  e.preventDefault()
+  if(enter){
+   if(!e.repeat){
+    const target=el.tagName==='BUTTON'&&root.contains(el)?el:play
+    focus(target);target.click()
+   }
+   return
+  }
+  const step=k==='ArrowLeft'?-1:1
+  if(quiet||el===root){
+   if(k==='ArrowRight'||k==='ArrowLeft'){jump(position+10*step);focus(seek)}
+   else focus(play)
+   return
+  }
+  const up=root.querySelector('.wp-up-next')
+  const buttons=area=>[...area.querySelectorAll('button')].filter(b=>b.offsetWidth&&!b.disabled)
+  const lanes=[buttons(root.querySelector('header')),up?buttons(up):[],[seek],buttons(row),buttons(foot)].filter(a=>a.length)
+  const i=lanes.findIndex(a=>a.includes(el))
+  if(i<0){focus(play);return}
+  const j=lanes[i].indexOf(el)
+  if(k==='ArrowLeft'||k==='ArrowRight'){
+   if(el===seek)jump(position+(e.repeat?30:10)*step)
+   else focus(lanes[i][j+step])
+  }else{
+   const target=lanes[i+(k==='ArrowUp'?-1:1)]
+   if(target)focus(target[Math.min(j,target.length-1)])
+  }
+ }
+ function loading(){
+  if(menu)dismiss()
+  clearTimeout(idle)
+  if(root){root.classList.remove('quiet','video-focus');bar.remove();active.remove()}
+  ready=playing=failed=buffering=false
+ }
+ return {
+  loading,seconds:()=>delay,
+  clear(){loading();clearTimeout(sleep);root?.removeEventListener('keydown',keys)},
+  attach(stage,target,previous,isSeries,automatic,again){
+   root=stage.parentElement;frame=target;prev=previous;series=isSeries;reload=again
+   root.classList.add('tv-player')
+   root.tvBack=back
+   root.addEventListener('keydown',keys)
+   foot=root.querySelector('.catalog-controls');status=foot.firstChild
+   const head=root.querySelector('header')
+   head.lastChild.before(active)
+   active.textContent=preferred?'Trying '+servers.find(([id])=>id===preferred)[1]:'Auto'
+   frame.tabIndex=-1
+   stage.after(bar)
+   duration=position=0;muted=false;timeline()
+   play.textContent='Play';focus(play)
+  },
+  configure(target){target.src=tvSource(target.src,preferred)},
+  failure(message){
+   failed=true;playing=false;play.textContent='Play';wake()
+   if(!menu&&root.open&&document.activeElement!==frame)focus(server)
+   return playerError(message)
+  },
+  event(event,value){
+   ready=true
+   if(event==='serverchange'&&typeof value==='string'){
+    active.textContent=value.slice(0,32)
+    if(!failed&&!playing)status.textContent='Connecting…'
+   }
+   if(event==='duration'&&Number.isFinite(value)&&value>0&&value<86400){duration=value;timeline()}
+   if(['time','seek'].includes(event)&&Number.isFinite(value)&&value>=0&&value<=86400){position=value;timeline()}
+   if(event==='mute'||event==='unmute')muted=event==='mute'
+   if(event==='play')failed=buffering=false
+   if(failed)return
+   if(['play','pause','ended'].includes(event)){
+    playing=event==='play';play.textContent=playing?'Pause':'Play'
+    if(!playing)status.textContent=event==='pause'?'Paused':'Finished'
+    wake()
+    if(event==='ended')queueMicrotask(()=>{if(!menu)focus(root.querySelector('.wp-up-next button'))})
+   }
+   if(event==='buffering'){
+    buffering=value===true
+    status.textContent=buffering?'Buffering… Try Servers if playback stalls.':'BingeAPI'
+    wake()
+   }
+  }
+ }
+}

@@ -1,6 +1,19 @@
 import assert from 'node:assert/strict'
 import {fresh,filteredPage,active,genres,countries} from '../tv/filters.mjs'
 import {subtitleParams} from '../catalog/playback.mjs'
+import {tvSource,servers,playerError} from '../tv/transport.mjs'
+
+const embed='https://bingeapi.st/embed/tv/123/1/2?autonext=0&sub_lang=ara&sub_os=1'
+for(const [id] of [...servers,[999]]){
+ const src=new URL(tvSource(embed,id))
+ assert.equal(src.origin+src.pathname,embed.split('?')[0])
+ assert.equal(src.searchParams.get('servers'),id&&id!==999?String(id):null)
+ for(const [key,value] of new URL(embed).searchParams)assert.equal(src.searchParams.get(key),value)
+}
+assert.match(playerError('No streaming sources available for this title yet.'),/No source/)
+assert.match(playerError(),/Still waiting/)
+assert.match(playerError('Server failed'),/retry/)
+console.log('Verified TV server preferences, episode identity, subtitles and playback errors.')
 
 assert(!active(fresh()))
 assert.equal(countries[1][0],'TR')

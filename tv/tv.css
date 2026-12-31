@@ -228,3 +228,37 @@ dialog.personal .personal-body{scroll-padding:16px}
 dialog.personal button:focus{outline:3px solid var(--green);outline-offset:2px}
 dialog.personal .personal-body>[role=status]:empty{display:none}
 dialog.personal .personal-body[inert]{opacity:.65}
+
+/* Keep the embedded video separate from the remote controls. */
+dialog.tv-player[open]{
+ --unit:min(1vw,1.78vh);--pad:calc(3 * var(--unit));
+ display:flex;flex-direction:column;width:100%;height:100%;max-width:none;max-height:none;
+ padding:0;margin:0;overflow:hidden;background:#080b10;font:500 calc(1.65 * var(--unit))/1.25 system-ui
+}
+.tv-player .catalog-stage{margin:0;flex:1;min-height:0;width:100%;background:black}
+.tv-player iframe{display:block}
+.tv-player header,.tv-player .catalog-controls,.remote-row,.remote-time{display:flex;gap:1.2vw;align-items:center}
+.tv-player header,.tv-player .catalog-controls{padding:1.3vh var(--pad);background:#10141c}
+.tv-player header strong,.remote-active,.tv-player .catalog-controls span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tv-player header strong{font-size:1.2em;margin-right:auto}
+.remote-active{flex:none;max-width:28vw;color:var(--green)}
+dialog.tv-player button{padding:.48em .96em;font:650 1em/1.3 system-ui;min-height:0;border-radius:.7em;background:#242b37}
+dialog.tv-player button:focus,dialog.tv-player input:focus{outline:solid .22em white!important;outline-offset:.18em}
+dialog.tv-player button:focus{background:var(--green);color:#0c1016}
+.remote-bar{padding:1.3vh var(--pad) 0;background:#10141c}
+.remote-time{font-variant-numeric:tabular-nums;margin-bottom:1.7vh}
+.remote-time input{padding:0;min-height:0;background:transparent;flex:1;min-width:0;accent-color:var(--green);height:1.3em;font:inherit}
+.remote-row button:first-child{min-width:6em}
+.remote-row button:nth-child(4){margin-left:auto}
+.tv-player .catalog-controls{color:#b9c5d3;font-size:.93em;min-height:6vh}
+.tv-player .catalog-controls span{flex:1}
+.tv-player.quiet header,.tv-player.quiet .remote-bar,.tv-player.quiet .catalog-controls,
+.tv-player.video-focus header,.tv-player.video-focus .remote-bar,.tv-player.video-focus .catalog-controls{display:none}
+.remote-menu{position:absolute;inset:0;display:grid;place-items:center;z-index:5;background:#04060bd9}
+.remote-menu>div{width:72vw;padding:2.4em;background:#151b25;border:1px solid #384050;border-radius:1.4em}
+.remote-menu h2{font:700 1.5em system-ui;margin:0 0 .4em;letter-spacing:-.02em}
+.remote-menu p,.remote-menu small{color:#bcc7d5}
+.remote-menu small{display:block;text-align:center;font-size:.92em}
+.remote-grid{display:grid;gap:.85em;margin:1.4em 0}
+.remote-grid button[aria-pressed=true]:before{content:'✓';color:var(--green)}
+.remote-grid button[aria-pressed=true]:focus:before{color:inherit}
