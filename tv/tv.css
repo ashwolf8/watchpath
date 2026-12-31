@@ -262,3 +262,17 @@ dialog.tv-player button:focus{background:var(--green);color:#0c1016}
 .remote-grid{display:grid;gap:.85em;margin:1.4em 0}
 .remote-grid button[aria-pressed=true]:before{content:'✓';color:var(--green)}
 .remote-grid button[aria-pressed=true]:focus:before{color:inherit}
+
+/* YouTube stays visible beside WatchPath menus and the episode countdown. */
+.tv-player.youtube-source .catalog-stage{display:flex;align-items:stretch}
+.tv-player.youtube-source iframe{flex:1;min-width:200px}
+.youtube-source .wp-up-next{position:static!important;flex:0 0 45%;min-width:0;padding:1em!important}
+.youtube-source .wp-up-next img{display:none}
+.youtube-source .wp-up-next button{font-size:1em!important;min-height:0!important}
+dialog.tv-player.side-menu[open]{flex-direction:row}
+.tv-player.side-menu header,.tv-player.side-menu .remote-bar,.tv-player.side-menu .catalog-controls{display:none}
+.tv-player.side-menu .catalog-stage{min-width:200px;height:100%}
+.side-menu .remote-menu{position:static;flex:0 0 46%;background:#151b25}
+.side-menu .remote-menu>div{width:100%;padding:1.6em;border:0}
+.side-menu .remote-grid button{padding:.55em .3em}
+.side-menu .wp-up-next{display:none!important}

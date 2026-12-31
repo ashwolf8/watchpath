@@ -13,6 +13,25 @@ assert(fullEpisodes.every(id=>/^[a-zA-Z0-9_-]{11}$/.test(id)))
 assert.equal(fullEpisodes[0],'oj783ThPoiw')
 assert.equal(fullEpisodes.at(-1),'J0x5Di0dULU')
 assert.throws(()=>youtubePlayer('unlisted'))
+{
+ const page=Object.getOwnPropertyDescriptor(globalThis,'location')
+ try{
+  globalThis.location={origin:'https://getwatchpath.com'}
+  for(const code of ['','ar','en','tr','unknown']){
+   const url=new URL(youtubePlayer(fullEpisodes[0],code).url)
+   assert.equal(url.origin+url.pathname,'https://www.youtube.com/embed/oj783ThPoiw')
+   assert.equal(url.searchParams.get('controls'),'0')
+   assert.equal(url.searchParams.get('enablejsapi'),'1')
+   assert.equal(url.searchParams.get('origin'),location.origin)
+   const language=['ar','en','tr'].includes(code)?code:null
+   assert.equal(url.searchParams.get('cc_lang_pref'),language)
+   assert.equal(url.searchParams.get('cc_load_policy'),language?'1':null)
+  }
+ }finally{
+  if(page)Object.defineProperty(globalThis,'location',page)
+  else delete globalThis.location
+ }
+}
 for(const rule of [undefined,{mode:'only',blocked:[]},{mode:'family',blocked:[]},{mode:'all',blocked:['t123']}])
  assert.equal(officialEpisode('t64164',1,1,rule),'')
 for(const [id,s,n] of [['t123',1,1],['m64164',1,1],['t64164',2,1],['t64164',1,0],['t64164',1,40]])
@@ -86,6 +105,29 @@ console.log('Verified TV server preferences, episode identity, subtitles and pla
  assert.equal(scheduled.size,0)
  watch.start(0,false,fail)
  watch.stop();assert.equal(scheduled.size,0)
+ let switches=0
+ const fallback=()=>switches++
+ watch.start(0,false,fail,fallback)
+ fail('No streaming sources available for this title yet.')
+ watch.event('pause')
+ assert.match(result,/YouTube/)
+ watch.hold(true);assert.equal(scheduled.size,0)
+ watch.hold(false);fire(3000)
+ assert.equal(switches,1);assert.equal(scheduled.size,0)
+ watch.start(0,false,fail,fallback)
+ fire(15000)
+ watch.event('play');watch.event('time',4)
+ assert.deepEqual([...scheduled.values()],[25000])
+ watch.event('pause');assert.equal(scheduled.size,0)
+ assert.equal(switches,1)
+ watch.start(0,false,fail,fallback)
+ fire(15000);fire(3000);assert.equal(switches,2)
+ watch.start(0,false,fail,fallback)
+ fail('Server failed');watch.stop();assert.equal(scheduled.size,0)
+ watch.start(0,false,fail)
+ fail('No streaming sources available for this title yet.')
+ assert.equal(scheduled.size,0)
+ assert.equal(switches,2)
  console.log('Verified TV server fallback, native recovery, pause, menu, cleanup and exhaustion.')
 }
 

@@ -11,7 +11,7 @@ export function terminalError(message){
 
 export function serverRecovery(servers,switchTo,clock=globalThis){
  const tried=new Set()
- let timer,timeout,phase='off',held=false,last=-1,active=0,terminal=''
+ let timer,timeout,fallback,phase='off',held=false,last=-1,active=0,terminal=''
  function stop(){
   clock.clearTimeout(timer)
   phase='off'
@@ -22,6 +22,7 @@ export function serverRecovery(servers,switchTo,clock=globalThis){
   if(held||next==='off')return
   // A failed server can still be followed by a native serverchange.
   if(next==='switch')timer=clock.setTimeout(()=>{
+   if(fallback){stop();fallback();return}
    const candidate=servers.find(([id])=>id&&!tried.has(id))
    stop()
    if(candidate)switchTo(candidate[0])
@@ -31,7 +32,8 @@ export function serverRecovery(servers,switchTo,clock=globalThis){
  }
  return {
   stop,
-  start(preference,automatic,fail){
+  start(preference,automatic,fail,backup){
+   fallback=backup
    if(!automatic)tried.clear()
    if(preference)tried.add(preference)
    active=0;last=-1;terminal='';timeout=fail
@@ -43,8 +45,9 @@ export function serverRecovery(servers,switchTo,clock=globalThis){
   },
   failure(message){
    terminal=terminal||terminalError(message)
-   if(terminal){stop();return terminal}
+   if(terminal&&!fallback){stop();return terminal}
    if(phase!=='switch')arm('switch')
+   if(fallback)return 'Switching to YouTube shortly…'
    return 'Waiting for playback. Trying another server shortly…'
   },
   event(event,value){

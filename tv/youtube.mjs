@@ -17,8 +17,14 @@ export function officialEpisode(id,season,n,rule){
 const origin='https://www.youtube.com'
 // Keep YouTube inside the sandboxed frame. No third-party scripts run in
 // the account page. Only accept messages for this frame and this episode.
-export function youtubePlayer(video){
+export function youtubePlayer(video,language=''){
  if(!episodes.includes(video))throw Error('Unknown episode')
+ const url=new URL('/embed/'+video,origin)
+ // WatchPath handles the remote. Keep YouTube's video and attribution intact.
+ url.search=new URLSearchParams({
+  enablejsapi:1,controls:0,playsinline:1,rel:0,autoplay:1,origin:location.origin,
+  ...(['ar','en','tr'].includes(language)?{cc_load_policy:1,cc_lang_pref:language}:{})
+ })
  let frame,listener,timer,ready=false,state,muted,other=false
  function send(data){frame.contentWindow?.postMessage(JSON.stringify(data),origin)}
  function invoke(func,...args){send({event:'command',func,args})}
@@ -72,7 +78,7 @@ export function youtubePlayer(video){
  }
  return {
   name:'YouTube',
-  url:origin+'/embed/'+video+'?enablejsapi=1&playsinline=1&rel=0&autoplay=1&origin='+encodeURIComponent(location.origin),
+  url:url.href,
   command,connect,
   clear(){clearInterval(timer);window.removeEventListener('message',listener)}
  }
