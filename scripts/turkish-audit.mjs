@@ -1,4 +1,27 @@
 import {workList} from './episode-audit.mjs'
+import {mergeRows,withRepairs} from '../catalog/repairs.mjs'
+import {reviewedDates} from '../catalog/reviewed-dates.mjs'
+import {seriesId} from '../catalog/series.mjs'
+
+// The raw source review stays visible. Recount effective corrections against
+// current season rows so a change upstream cannot silently inflate the totals.
+export function reviewedCoverage(show,lists,fix){
+ const id=show.key,target=seriesId(id)
+ if(target!==id)return {guide:target}
+ const config=reviewedDates[id]
+ if(!config)return
+ const item=withRepairs({id,im:show.im,date:show.first,original:config.original,
+  seasons:show.seasons.map(([n,c,d])=>[n,'',c,d])},fix)
+ let episodes=0,dates=0
+ for(const part of item.fix?.parts||[]){
+  if(!part.reviewed)continue
+  const original=(lists.get(part.s)||[]).map(([n,date])=>[n,'',date])
+  const merged=mergeRows(original,part)
+  episodes+=merged.length-original.length
+  dates+=original.filter(r=>!r[2]).length-merged.filter(r=>!r[2]).length
+ }
+ return {episodes,dates}
+}
 
 // Same single writer and feed as the catalog scan. A deadline or a temporary
 // upstream error leaves the unchecked IDs due in the next scheduled run.
@@ -25,7 +48,12 @@ export function regionalSummary({done,total},shards,review){
  const ids=Object.keys(done)
  const result={total,checked:ids.length,pending:total-ids.length,seasons:0,matched:0,review:0,fixed:0,episodes:0,dates:0}
  for(const id of ids){
-  const [seasons,matched]=done[id]
+  const [seasons,matched,extra]=done[id]
+  if(extra){
+   const effective=result.reviewed??={episodes:0,dates:0,links:0}
+   if(extra.guide)effective.links++
+   else{effective.episodes+=extra.episodes;effective.dates+=extra.dates}
+  }
   result.seasons+=seasons
   if(matched)result.matched++
   if(review[id])result.review++

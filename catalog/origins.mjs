@@ -1,5 +1,5 @@
 import {normal,rank} from './search.mjs'
-import {seriesId,aliasRank} from './series.mjs?v=3260'
+import {seriesId,aliasRank} from './series.mjs?v=3502'
 export const regions={'':'All',jp:'Japanese',kr:'Korean',in:'Indian',ar:'Arabic',tr:'Turkish'}
 const fold=s=>normal(s).replaceAll('ı','i')
 export function turkishMatches(rows,term,year,order){

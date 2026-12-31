@@ -1,5 +1,5 @@
 import {matchesFilters,normal} from '../catalog/search.mjs'
-import {seriesId,seriesTitle,titleMatches} from '../catalog/series.mjs?v=3501'
+import {seriesId,seriesTitle,titleMatches} from '../catalog/series.mjs?v=3502'
 
 // Country is the production origin. Separately offer Turkish originals so
 // viewers can exclude co-productions filmed in a different language.

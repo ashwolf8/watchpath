@@ -3,6 +3,16 @@ import {normal,rank} from './search.mjs'
 // Reviewed broadcast fragments. Resolve to the original series before asking
 // for any seasons. Different productions with similar names stay separate.
 const records=[
+ // Cross-checked premiere, cast, or episode references. See README.
+ {id:"t74457",other:["t286534"],original:"7YÜZ",names:["7 Yüz","7YÜZ","7 Faces"]},
+ {id:"t261918",other:["t341190"],original:"Bir Gece Masalı",names:["Bir Gece Masalı","The Nightfall"]},
+ {id:"t64535",other:["t135816"],original:"Eşkıya Dünyaya Hükümdar Olmaz",names:["Eşkıya Dünyaya Hükümdar Olmaz","قطاع الطرق","قطاع الطرق لن يحكموا العالم","Bandits Cannot Rule the World"]},
+ {id:"t49071",other:["t342864"],original:"Kurtlar Vadisi: Pusu",names:["Kurtlar Vadisi Pusu","Kurtlar Vadisi: Pusu","وادي الذئاب الكمين"]},
+ {id:"t218601",other:["t339271","t224576"],original:"Ben Bu Boşluğu Nasıl?",names:["Ben Bu Boşluğu Nasıl","Ben Bu Boslugu Nasili 2023"]},
+ {id:"t299314",other:["t298074"],original:"Ceyda Düvenci ile Bambaşka Sohbetler",names:["Bambaşka Sohbetler","Ceyda Düvenci ile Bambaşka Sohbetler"]},
+ {id:"t93216",other:["t254989"],original:"Kuzey Yıldızı: İlk Aşk",names:["Kuzey Yıldızı İlk Aşk"]},
+ {id:"t331693",other:["t331926"],original:"Sevdam Karadeniz",names:["Sevdam Karadeniz"]},
+ {id:"t49535",other:["t49904"],original:"Yanık Koza",names:["Yanik Koza","Yanık Koza","Burned Cocoon"]},
  // Same original titles and premieres. ATV confirms the original season lengths.
  // https://www.atv.com.tr/kanatsiz-kuslar/46-bolum/izle
  {id:'t77574',other:['t72939'],original:'Kanatsız Kuşlar',names:['Kanatsız Kuşlar','Kanatsiz Kuslar']},

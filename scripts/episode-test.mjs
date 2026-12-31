@@ -81,3 +81,47 @@ const buckets=Array.from({length:64},()=>({shows:{}}))
 buckets[1].shows.t1={parts:[{missing:1,rows:[[1,a],[2,b]]}]}
 assert.deepEqual(regionalSummary(first.report,buckets,{t3:[1]}),{total:3,checked:3,pending:0,seasons:4,matched:1,review:1,fixed:1,episodes:1,dates:1})
 console.log('Verified daily Turkish checks, restart after interruption, retries and separate counts for existing corrections.')
+
+// Verified Turkish historical listings. Test actual timestamps and episode
+// coordinates, including older seasons and absolute numbering.
+{
+ const {reviewedDates}=await import('../catalog/reviewed-dates.mjs')
+ const {seriesId}=await import('../catalog/series.mjs')
+ const {reviewedCoverage}=await import('./turkish-audit.mjs')
+ const counts={t38885:419,t82117:199,t315496:38,t84838:29,t127374:8,t250737:38,t220730:116,t39726:101,t205351:0,t76500:0,t32915:0}
+ for(const [id,guide] of Object.entries(reviewedDates)){
+  const seasons=guide.parts.filter(p=>p.base||id!=='t315496').map(p=>[p.s,'',p.base,p.start])
+  const meta={id,original:guide.original,im:guide.im,date:guide.date,seasons}
+  const result=withRepairs(meta)
+  assert.equal(episodePlan(result.seasons).total-episodePlan(seasons).total,counts[id])
+  assert.equal(withRepairs({...meta,im:'tt0000000'}).fix,undefined)
+  for(const part of result.fix.parts){
+   const input=guide.parts.find(v=>v.s===part.s)
+   const existing=new Map(input.anchors)
+   const original=Array.from({length:part.base},(_,i)=>[i+part.first,'Original',existing.get(i+part.first)||null])
+   if(id==='t39726'&&part.s===9)original.splice(0,original.length,...input.anchors.map(([n,d])=>[n,'Original',d]))
+   const rows=mergeRows(original,part)
+   assert.equal(rows.length,part.count)
+   assert(rows.every(([n,,d],i)=>n===part.first+i&&d&&d<='2026-12-31'))
+   assert.deepEqual(mergeRows(rows,part),rows)
+   if(original.length){
+    const newer=original.map(r=>r.slice())
+    newer[0][2]='2099-01-01'
+    assert.equal(mergeRows(newer,part)[0][2],'2099-01-01')
+   }
+  }
+ }
+ const deniz=reviewedDates.t205351
+ const last=withRepairs({...deniz,id:'t205351',seasons:[[7,'',29,'2015-09-07']]}).fix.parts[0]
+ assert.equal(last.rows.at(-1)[0],1287)
+ assert.equal(last.rows.at(-1)[1],'2015-10-15')
+ assert.deepEqual(mergeRows([[1,'Different cut','']],last),[[1,'Different cut','']])
+ const e=reviewedDates.t84838
+ assert.deepEqual(reviewedCoverage({key:'t84838',first:e.date,im:e.im,seasons:[[1,1,e.date]]},new Map([[1,[[1,e.date]]]])),{episodes:29,dates:0})
+ assert.equal(withRepairs({id:'t84838',...e,seasons:[[1,'',31,e.date]]}).fix,undefined)
+ assert.equal(withRepairs({id:'t284640',im:'tt35822586',episodes:6,date:'2025-02-22',seasons:[[1,'',7]]}).seasons[0][2],6)
+ assert.equal(withRepairs({id:'t284640',im:'tt35822586',episodes:7,date:'2025-02-22',seasons:[[1,'',7]]}).seasons[0][2],7)
+ for(const [source,dest] of Object.entries({"t286534":"t74457","t341190":"t261918","t135816":"t64535","t342864":"t49071","t339271":"t218601","t224576":"t218601","t298074":"t299314","t254989":"t93216","t331926":"t331693","t49904":"t49535"}))assert.equal(seriesId(source),dest)
+ for(const other of ['t258810','t312433','t214703','t326771'])assert.equal(seriesId(other),other)
+ console.log('Verified Turkish guide anchors, numbering, existing bookmarks, updated primary listings and review totals.')
+}

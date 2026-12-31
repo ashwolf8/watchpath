@@ -1,9 +1,9 @@
-import {lookupRepair,withRepairs,mergeRows} from './repairs.mjs?v=3270'
-import {seriesId,seriesRow,seriesRows,seriesTitle,titleMatches,confirmAired} from './series.mjs?v=3260'
-import {regions,regionalPage} from './origins.mjs?v=3260'
+import {lookupRepair,withRepairs,mergeRows} from './repairs.mjs?v=3502'
+import {seriesId,seriesRow,seriesRows,seriesTitle,titleMatches,confirmAired} from './series.mjs?v=3502'
+import {regions,regionalPage} from './origins.mjs?v=3502'
 import {privateRequest} from './account-tools.mjs?v=3490'
 import {editors} from './personal.mjs?v=3490'
-import {surprise} from './surprise.mjs?v=3490'
+import {surprise} from './surprise.mjs?v=3502'
 import {comingSoon} from './coming.mjs?v=3490'
 import {moodPage} from './moods.mjs?v=3490'
 let panels,personalInfo,redrawSoon,offlineCopy

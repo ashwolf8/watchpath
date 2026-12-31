@@ -1,3 +1,4 @@
+import {reviewedDates} from './reviewed-dates.mjs'
 // Positive additions only. A live episode or an explicit future date wins
 // over an older guide. Never create episodes from a reported total.
 export const dayOK=d=>typeof d==='string'&&/^\d{4}-\d\d-\d\d$/.test(d)&&Number.isFinite(Date.parse(d))&&new Date(d).toISOString().slice(0,10)===d
@@ -17,7 +18,43 @@ export function validFix(f,now=Date.now()){
   })&&p.anchors.every(e=>Array.isArray(e)&&num(e[0])&&dayOK(e[1]))
  })
 }
+// Historical exceptions verified against separate broadcast guides.
+// Apply them only to the exact incomplete TMDB layout we reviewed.
+// Fresh TMDB rows and newer automatic repairs always take priority.
+function reviewedGuide(item){
+ if(!Array.isArray(item.seasons))return item
+ if(item.id==='t284640'&&item.im==='tt35822586'&&item.episodes===6&&item.date==='2025-02-22'){
+  // Kanal D lists the sixth episode as the finale. The summary still says 7.
+  return {...item,seasons:item.seasons.map(p=>p[0]===1&&p[2]===7?[1,p[1],6,p[3]]:p)}
+ }
+ const guide=reviewedDates[item.id]
+ if(!guide||guide.im!==item.im||guide.date!==item.date||guide.original!==item.original)return item
+ const seasons=item.seasons.map(p=>p.slice()),parts=[...(item.fix?.parts||[])]
+ const today=new Date().toISOString().slice(0,10)
+ let used=false
+ for(const p of guide.parts){
+  if(parts.some(v=>v.s===p.s))continue
+  const part=seasons.find(row=>row[0]===p.s)
+  if((part?.[2]??0)!==p.base||(part?.[3]||null)!==p.start)continue
+  if(!part&&!(item.id==='t315496'&&p.s===2&&seasons.some(row=>row[0]===1&&row[2]===34)))continue
+  const dates=p.dates.split(' ')
+  if(dates.some((d,i)=>!dayOK(d)||d>today||i&&d<=dates[i-1]))continue
+  const count=dates.length
+  const rows=dates.map((d,i)=>[p.first+i,d])
+  if(part){part[2]=count;part[3]||=dates[0]}
+  else seasons.push([p.s,'Season '+p.s,count,dates[0]])
+  parts.push({s:p.s,base:p.base,count,anchors:p.anchors,rows,reviewed:true,first:p.first})
+  used=true
+ }
+ if(!used)return item
+ const episodes=seasons.reduce((sum,[n,,count])=>sum+(n>0?count:0),0)
+ return {...item,seasons:seasons.sort((a,b)=>a[0]-b[0]),episodes,
+  fix:{...item.fix,parts,maze:guide.maze||item.fix?.maze}}
+}
 export function withRepairs(item,fix){
+ return reviewedGuide(automaticRepairs(item,fix))
+}
+function automaticRepairs(item,fix){
  if(!validFix(fix))return item
  const seasons=(item.seasons||[]).map(s=>s.slice()),parts=[]
  for(const p of fix.parts){
@@ -33,6 +70,10 @@ export function withRepairs(item,fix){
 }
 export function mergeRows(original,part){
  if(!part)return original
+ // Don't apply a historical correction to a different cut, or turn
+ // absolute episode IDs into new positions if the live season is renumbered.
+ if(part.reviewed&&original.length&&(original.length<part.base||
+    original.some(([n])=>n<part.first||n>=part.first+part.count)))return original
  const byN=new Map(original.map(e=>[e[0],e]))
  if(part.internal&&original.at(-1)?.[0]!==part.count)return original
  if(byN.size!==original.length||part.anchors.some(([n,d])=>byN.get(n)?.[2]&&byN.get(n)[2]!==d))return original
