@@ -11,7 +11,7 @@ export function terminalError(message){
 
 export function serverRecovery(servers,switchTo,clock=globalThis){
  const tried=new Set()
- let timer,timeout,fallback,phase='off',held=false,last=-1,active=0,terminal=''
+ let timer,timeout,fallback,subsequent,phase='off',held=false,last=-1,active=0,terminal=''
  function stop(){
   clock.clearTimeout(timer)
   phase='off'
@@ -27,13 +27,17 @@ export function serverRecovery(servers,switchTo,clock=globalThis){
    stop()
    if(candidate)switchTo(candidate[0])
    else timeout('All servers failed')
-  },3000)
-  else timer=clock.setTimeout(()=>timeout(''),next==='playing'?25000:15000)
+  },1500)
+  else{
+   // Give the first connection more time than subsequent failed attempts.
+   const wait=next==='playing'?18000:next==='loading'&&subsequent?9000:12000
+   timer=clock.setTimeout(()=>timeout(''),wait)
+  }
  }
  return {
   stop,
   start(preference,automatic,fail,backup){
-   fallback=backup
+   fallback=backup;subsequent=automatic
    if(!automatic)tried.clear()
    if(preference)tried.add(preference)
    active=0;last=-1;terminal='';timeout=fail
@@ -55,6 +59,7 @@ export function serverRecovery(servers,switchTo,clock=globalThis){
    if(event==='pause'&&phase==='switch')return
    if(event==='pause'||event==='ended'){stop();return}
    if(event==='play'){
+    if(phase==='switch')return
     terminal=''
     if(phase!=='playing'&&phase!=='starting')arm('starting')
     return
@@ -68,8 +73,9 @@ export function serverRecovery(servers,switchTo,clock=globalThis){
    }
    if(event==='buffering'&&value===true&&phase==='playing')arm('buffering')
    if(event==='time'&&Number.isFinite(value)&&value>=0&&value<86400&&value!==last){
+    const moving=last>=0&&value>last
     last=value
-    if(value>0){arm('playing');return true}
+    if(moving){arm('playing');return true}
    }
   }
  }
