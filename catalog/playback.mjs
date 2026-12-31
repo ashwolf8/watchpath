@@ -86,7 +86,10 @@ export function episodeQueue(episodes,season,seasons,tagged){
   return {s:season,n,number:before+local,title,date,minutes,overview,still,tag:offset===null||irregular?'':tagged?.(local)||''}
  })
 }
-export function makePlayer(send){
+export function subtitleParams(mode){
+ return mode==='ara-os'?'&sub_lang=ara&sub_os=1':mode==='ara'?'&sub_lang=ara':''
+}
+export function makePlayer(send,subtitlePreference=()=> ''){
  let marks=new Map(),progress=new Map()
  let viewer=null,delay=10,enabled=false,auto=false,cleanup=()=>{}
  const {key,get,summaries,parse}=globalThis.watchProgress
@@ -281,7 +284,7 @@ export function makePlayer(send){
    iframe.allowFullscreen=true
    iframe.referrerPolicy='strict-origin'
    iframe.setAttribute('sandbox','allow-scripts allow-same-origin allow-presentation')
-   iframe.src=playerOrigin+'/embed/'+streamPath(id,season,v.n)+'?color=c1fa65&autoplay=1&resume=0&episodes=0&next=0&autonext=0'
+   iframe.src=playerOrigin+'/embed/'+streamPath(id,season,v.n)+'?color=c1fa65&autoplay=1&resume=0&episodes=0&next=0&autonext=0'+subtitleParams(subtitlePreference())
    stage.replaceChildren(iframe)
   }
   d.onclose=()=>{controls.clear();cleanup();cleanup=()=>{};d.remove();after?.(current)}

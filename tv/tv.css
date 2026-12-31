@@ -204,3 +204,14 @@ dialog [hidden],[hidden]{display:none!important}
 #tv .hero h1,#tv .detail h1{overflow-wrap:anywhere}
 #tv .login .pill{margin:auto}
 @media(max-height:640px){.catalog-stage{height:calc(100vh - 160px)}dialog.catalog-player button,dialog.catalog-player select{min-height:32px;padding:6px;font-size:15px}.catalog-player header,.catalog-controls{padding:6px}}
+
+/* Catalog filters and subtitle preferences */
+#tv .facets button{white-space:nowrap}
+#tv .facets span{max-width:285px;overflow:hidden;text-overflow:ellipsis}
+#tv .facets .on.sel{outline-color:white}
+#tv .picker{width:1190px}
+#tv .panel h2{margin-bottom:24px}
+#tv .options{display:grid;grid-template-columns:repeat(4,1fr);gap:20px;margin-top:20px}
+#tv .options button{height:68px;background:#242933;font-size:22px;padding:0 10px}
+#tv .panel .chosen{color:var(--green);background:#263126}
+#tv .next-page{margin-top:25px}

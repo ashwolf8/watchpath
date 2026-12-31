@@ -1,7 +1,8 @@
 // TV shell. Account access and title checks are shared with the mobile and web players.
 import {editors} from '../catalog/personal.mjs?v=3490'
 import {metadata,picture,runtime} from '../catalog/metadata.mjs?v=3490'
-import {makePlayer,episodeQueue,episodePlan,playableDate,playableEpisode} from '../catalog/playback.mjs?v=3490'
+import {makePlayer,episodeQueue,episodePlan,playableDate,playableEpisode} from '../catalog/playback.mjs?v=3500'
+import {fresh,active as filtered,filteredPage,countries,genres,label as filterLabel} from './filters.mjs?v=3500'
 import {mergeRows,lookupRepair,withRepairs} from '../catalog/repairs.mjs?v=3270'
 const db=Object.create(null)
 const tv=document.querySelector('#tv'),header=tv.querySelector('header'),content=tv.querySelector('#content'),overlay=tv.querySelector('#dialog')
@@ -66,7 +67,9 @@ function select(el){
 function resize(){tv.style.transform='translate(-50%,-50%) scale('+Math.min(innerWidth/1600,innerHeight/900)+')'}
 function buttons(root){return [...root.querySelectorAll('[data-row]')].map(row=>[...row.querySelectorAll('button,input')]).filter(r=>r.length)}
 function position(){return rows.map((r,i)=>[i,r.indexOf(selected)]).find(a=>a[1]!==-1)||[1,0]}
-function close(){overlay.innerHTML='';rows=buttons(tv);select(dialogFocus);dialogFocus=null}
+function close(){overlay.innerHTML='';rows=buttons(tv);select(dialogFocus);dialogFocus=null
+ if(!detail&&facets[page]?.dirty)render(position())
+}
 function dialog(title,body){
  if(!overlay.childElementCount)dialogFocus=selected
  overlay.innerHTML='<div class="panel" role="dialog"><h2>'+esc(title)+'</h2>'+body+'<div class="actions" data-row>'+btn('close',icon('back',22)+'Back','primary')+'</div></div>'
@@ -247,7 +250,7 @@ const player=makePlayer(({id,value})=>{
  if(valid(id.split('-')[0]))saved[id]=value
  else if(id!=='delay')return
  put(id==='delay'?'p:delay':'p:catalog:'+id,id==='delay'?Number(value):value).catch(()=>{})
-})
+},()=>subtitleMode)
 async function loadHome(){
  loading('Loading WatchPath…',chooser)
  const turnId=turn,id=slot
@@ -287,6 +290,7 @@ async function loadHome(){
   }
   movieList=titles.filter(k=>k[0]==='m');showList=titles.filter(k=>k[0]==='t'&&!anime.includes(k));animeList=anime.slice()
   airings={};noticeIDs=[]
+  resetBrowse()
   pagesLoaded=[0,1,1,1];slide=page=category=range=0;previous=[];detail=''
   render()
   schedule(id,turnId)
@@ -318,7 +322,7 @@ function facts(id){
 function back(id){return '<div class="backdrop">'+image(id,'backdrop','w1280')+'</div>'}
 function saveButton(id){return btn('save:'+id,icon(library.has(id)?'check':'plus',29),'square',library.has(id)?'Remove from library':'Add to library')}
 function actions(id,full=false){const title=current[id]?'Resume':'Watch now'
-return '<div class="actions" data-row>'+btn('play:'+id,icon('play',24)+title,'primary')+(full?btn('back',icon('back',23)+'Back'):btn('open:'+id,icon('info',25)+'More info'))+saveButton(id)+'</div>'}
+return '<div class="actions" data-row>'+btn('play:'+id,icon('play',24)+title,'primary')+(full?btn('back',icon('back',23)+'Back'):btn('open:'+id,icon('info',25)+'More info'))+saveButton(id)+(full?btn('captions','Subtitles'+(subtitleMode?' · Arabic':'')):'')+'</div>'}
 function card(id,wide){let d=db[id],x=current[id];return btn('open:'+id,'<div class="thumb">'+(wide?image(id):image(id,'poster','w342'))+(wide&&x?'<em>'+esc(x[2])+'</em><div class="track"><div style="width:'+x[1]+'%"></div></div>':'')+'</div><strong>'+esc(d.title)+'</strong><small>'+esc(wide&&x?x[0]:sub(id))+'</small>','card'+(wide?'':' portrait'))}
 function shelf(name,ids,wide=false,misc=''){if(!ids.length)return '';return '<section class="shelf"><div class="spread"><h2>'+name+'</h2>'+misc+'</div><div class="strip" data-row>'+ids.map(id=>card(id,wide)).join('')+'</div></section>'}
 function home(){
@@ -328,11 +332,103 @@ function home(){
 }
 
 function grid(ids){let s='';for(let i=0;i<ids.length;i+=6)s+='<div class="tiles" data-row style="margin-bottom:30px">'+ids.slice(i,i+6).map(id=>card(id,false)).join('')+'</div>';return s||'<p class="muted">Nothing here yet. Use + on a title to save it.</p>'}
+let facets=[],subtitleMode=''
+const subtitleKey=()=>'wp:tv:subs:'+owner+':'+slot
+const modes=[['','Player default'],['ara','Arabic · Built-in only'],['ara-os','Arabic + OpenSubtitles']]
+function resetBrowse(){
+ facets=[null,...[1,2,3].map(()=>fresh())]
+ subtitleMode=''
+ try{subtitleMode=localStorage.getItem(subtitleKey())||''}catch{}
+}
+function captions(){
+ dialog('Subtitles','<p>Choose a preference for this profile on this TV. Arabic tracks vary by episode and server. OpenSubtitles can fill in missing Arabic tracks, but timing may vary.</p>'+
+  modes.map(([key,name])=>frow(btn('subs:'+key,(key===subtitleMode?icon('check'):'')+name,'choice'+(key===subtitleMode?' chosen':'')))).join(''))
+ select(overlay.querySelector('.chosen'))
+}
+function filterBar(f){
+ const choice=(key,text,options)=>btn('pick:'+key,(f[key]?esc(filterLabel(options,f[key])):text)+icon('right',19),f[key]?'on':'')
+ return '<div class="pills facets" data-row>'+
+  (page===3?'':choice('country','Country',countries))+choice('genre','Genre',genres(page))+
+  btn('term',icon('search',21)+'<span dir="auto">'+esc(f.term||'Search titles')+'</span>',f.term?'on':'')+
+  (f.country==='TR'?btn('turkish',(f.turkish?icon('check',21):'')+'Turkish originals only',f.turkish?'on':''):'')+
+  (filtered(f)?btn('reset','Clear all'):'')+'</div>'
+}
+function picker(key,num){
+ const options=key==='country'?countries:genres(page),current=facets[page][key]
+ const size=20,start=num===undefined?Math.floor(options.findIndex(([id])=>id===current)/size):Number(num)
+ const choices=options.slice(start*size,(start+1)*size),count=Math.ceil(options.length/size)
+ let html=''
+ for(let i=0;i<choices.length;i+=4){
+  html+='<div data-row class="options">'+choices.slice(i,i+4).map(([id,name])=>
+   btn('set:'+key+':'+id,(current===id?icon('check',21):'')+esc(name),current===id?'chosen':'')).join('')+'</div>'
+ }
+ if(count>1)html+='<div class="actions" data-row>'+
+  (start?btn('pick:'+key+':'+(start-1),icon('back',22)+'Previous'):'')+
+  (start<count-1?btn('pick:'+key+':'+(start+1),'Next'+icon('right',22)):'')+'</div>'
+ dialog((key==='country'?'Country':'Genre')+(count>1?' · '+(start+1)+' of '+count:''),html)
+ overlay.querySelector('.panel').classList.add('picker')
+ select(overlay.querySelector('.chosen'))
+}
+function termDialog(){
+ const f=facets[page]
+ dialog('Search '+pages[page],frow('<input id="term" dir="auto" type="search" maxlength="120" placeholder="Enter a title" aria-label="Search titles" value="'+esc(f.term)+'">')+
+  '<div class="actions" data-row>'+btn('apply',icon('search',24)+'Show results')+(f.term?btn('clearTerm','Clear title'):'')+'</div>')
+}
+function refine(change){
+ if(overlay.childElementCount)close()
+ const [row,col]=position()
+ const f={...facets[page],...change,ids:[],next:1,pages:1,busy:false,error:false}
+ facets[page]=f
+ if(filtered(f))return fetchMatches([1,row===1?col:(page===3?1:2)])
+ render([1,0])
+}
+async function fetchMatches(at){
+ const tab=page,f=facets[tab],id=slot,policy=rule
+ if(f.busy||f.next>f.pages)return
+ f.busy=true;f.error=false
+ render(at)
+ const stale=()=>id!==slot||facets[tab]!==f||policy!==rule
+ try{
+  const result=await filteredPage(tab,f,f.next,metadata,policy.mode==='only'?policy.approved:null)
+  if(stale())return
+  const allowed=await filter(result.items.map(x=>x.id),policy,id)
+  if(stale())return
+  for(const item of result.items){
+   if(!allowed.includes(item.id))continue
+   details(item);visible.add(item.id)
+   if(isAnime(item)&&!anime.includes(item.id))anime.push(item.id)
+   if(!f.ids.includes(item.id))f.ids.push(item.id)
+  }
+  f.pages=result.pages;f.next++
+ }catch{f.error=true}
+ f.busy=false
+ if(stale()||screen||detail||page!==tab)return
+ if(overlay.childElementCount)f.dirty=true
+ else {
+  const at=position()
+  render(at)
+  if(at[0]>1&&header.contains(selected))select(rows.at(-1)[0])
+ }
+}
+function results(f){
+ const more=f.next<=f.pages
+ const message=f.error?'Couldn’t load results. Try again.':f.busy?'Finding titles…':f.ids.length?'':more?
+  'No matches on this page. Try the next page.':'No matches for this profile. Try changing a filter.'
+ return (f.ids.length?grid(f.ids):'')+(message?'<p role="status" class="muted">'+message+'</p>':'')+
+  (more&&(!f.busy||f.ids.length||f.next>1)?'<div class="actions next-page" data-row>'+btn('matches',f.error?'Retry':f.busy?'Loading…':f.ids.length?'Load more':'Next page')+'</div>':'')
+}
 function browse(){
- const list=page===1?movieList:page===2?showList:page===3?animeList:[...library]
+ if(page!==4){
+  const f=facets[page]
+  f.dirty=false
+  const list=[null,movieList,showList,animeList][page]
+  const body=filtered(f)?results(f):grid(list)+(rule.mode!=='only'?'<div data-row class="actions">'+btn('more','Load more')+'</div>':'')
+  return '<main class="top"><h1>'+pages[page]+'</h1>'+filterBar(f)+body+'</main>'
+ }
+ const list=[...library]
  const filters=['All','Watching','Plan to Watch','Movies','TV Shows','Anime']
- const ids=page===4?list.filter(id=>[true,!!current[id],!current[id],id[0]==='m',id[0]==='t'&&!anime.includes(id),anime.includes(id)][category]):list
- return '<main class="top"><h1>'+pages[page]+'</h1>'+(page===4?'<div class="pills" data-row>'+filters.map((x,i)=>btn('filter:'+i,x,category===i?'on':'')).join('')+'</div>':'')+grid(ids)+(page<4&&rule.mode!=='only'?'<div data-row class="actions">'+btn('more','Load more')+'</div>':'')+'</main>'
+ const ids=list.filter(id=>[true,!!current[id],!current[id],id[0]==='m',id[0]==='t'&&!anime.includes(id),anime.includes(id)][category])
+ return '<main class="top"><h1>'+pages[page]+'</h1><div class="pills" data-row>'+filters.map((x,i)=>btn('filter:'+i,x,category===i?'on':'')).join('')+'</div>'+grid(ids)+'</main>'
 }
 
 function calendar(){
@@ -470,7 +566,7 @@ async function more(){
  const n=pagesLoaded[i]+1
  const result=await metadata(i===3?'filter':'trending',{page:n,kind:i===1?'movie':'tv',...(i===3?{genre:16,country:'JP'}:{})},'en')
  const ids=await filter(result.items.map(v=>v.id),rule,slot)
- if(i!==page||turn!==key)return
+ if(i!==page||turn!==key||filtered(facets[i])||overlay.childElementCount)return
  for(const v of result.items)if(ids.includes(v.id)){visible.add(v.id);details(v)}
  const list=[null,movieList,showList,animeList][i]
  const at=position()
@@ -499,7 +595,23 @@ async function act(action){
  }
  if(op==='slide'){slide=+v;render([1,0]);return}
  if(op==='filter'){category=+v;render([1,category]);return}
- if(op==='more')return more()
+ if(op==='captions')return captions()
+ if(op==='subs'){
+  subtitleMode=v
+  try{localStorage.setItem(subtitleKey(),v)}catch{}
+  close();render(position());return
+ }
+ if(!detail&&facets[page]){
+  if(op==='pick')return picker(v,ep)
+  if(op==='set')return refine(v==='country'?{country:ep,turkish:ep==='TR'}:{genre:ep})
+  if(op==='term'||op==='search')return termDialog()
+  if(op==='apply')return refine({term:overlay.querySelector('#term').value.trim()})
+  if(op==='clearTerm')return refine({term:''})
+  if(op==='turkish')return refine({turkish:!facets[page].turkish})
+  if(op==='reset')return refine(fresh())
+  if(op==='matches')return fetchMatches(position())
+  if(op==='more')return more()
+ }
  if(op==='range'){
   if(await loadRange(+v)){render([2,0]);select(content.querySelector('.ranges .on'))}
   return
@@ -575,6 +687,7 @@ addEventListener('keydown',e=>{
   if(e.repeat)return
   if(field&&screen==='login'&&e.target.type==='password')invoke('login')
   else if(field&&screen==='name')invoke('create')
+  else if(field&&e.target.id==='term')invoke('apply')
   else if(field)go('ArrowDown')
   else if(selected?.isConnected&&selected.dataset.do)invoke(selected.dataset.do)
  }else return

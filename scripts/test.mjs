@@ -869,3 +869,5 @@ await import('./episode-test.mjs')
  assert.equal(next.minutes,24)
  console.log('Verified Up Next metadata, Moods, reminder eligibility, dismissal, offline guides and profile isolation.')
 }
+
+await import('./tv-filter-test.mjs')
