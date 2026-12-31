@@ -65,7 +65,12 @@ function select(el){
  tv.classList.toggle('scrolled',y>0)
  content.style.top=-y+'px'
 }
-function resize(){tv.style.transform='translate(-50%,-50%) scale('+Math.min(innerWidth/1600,innerHeight/900)+')'}
+function resize(){
+ // Android WebView can include the overflowing 1600×900 stage in innerWidth.
+ const root=document.documentElement
+ const scale=Math.min(root.clientWidth/tv.offsetWidth,root.clientHeight/tv.offsetHeight)
+ if(scale>0)tv.style.transform='translate(-50%,-50%) scale('+scale+')'
+}
 function buttons(root){return [...root.querySelectorAll('[data-row]')].map(row=>[...row.querySelectorAll('button,input')]).filter(r=>r.length)}
 function position(){return rows.map((r,i)=>[i,r.indexOf(selected)]).find(a=>a[1]!==-1)||[1,0]}
 function close(){overlay.innerHTML='';rows=buttons(tv);select(dialogFocus);dialogFocus=null

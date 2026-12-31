@@ -1,6 +1,9 @@
 
 *{box-sizing:border-box}body{background:#030407;color:#f9fafb;font:22px "Segoe UI",Arial,sans-serif;margin:0;overflow:hidden}
 :root{--green:#c1fa65;--base:#090b10;--soft:#aeb2bc}
+/* Keep the unscaled stage out of Android WebView's page overflow measurements. */
+html{overflow:hidden}
+body{position:relative}
 #tv{position:absolute;top:50%;left:50%;width:1600px;height:900px;background:var(--base);overflow:hidden;transform-origin:center;user-select:none}
 button,input{background:none;color:inherit;border:0;font:inherit;padding:0;outline:none}
 button{cursor:pointer;position:relative;display:flex;align-items:center;justify-content:center;gap:12px;border-radius:12px;flex-shrink:0}
