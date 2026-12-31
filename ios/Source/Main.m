@@ -136,7 +136,7 @@ static NSString *readFile(NSString *n,NSString *type){
   WPCatalog *vc=weakSelf;
   if(vc&&serial==vc.requestNumber&&!vc.catalogReady&&vc.view.window)[vc showOffline];
  });
- [self.web loadRequest:[NSURLRequest requestWithURL:[NSURL URLWithString:@"https://getwatchpath.com/catalog/?v=3480"] cachePolicy:NSURLRequestReloadIgnoringLocalCacheData timeoutInterval:25]];
+ [self.web loadRequest:[NSURLRequest requestWithURL:[NSURL URLWithString:@"https://getwatchpath.com/catalog/?v=3490"] cachePolicy:NSURLRequestReloadIgnoringLocalCacheData timeoutInterval:25]];
 }
 - (void)closeCatalog {
  [self.web.configuration.userContentController removeScriptMessageHandlerForName:@"catalog"];
@@ -175,7 +175,7 @@ static NSString *readFile(NSString *n,NSString *type){
   share.completionWithItemsHandler=^(UIActivityType type,BOOL completed,NSArray *items,NSError *error){[NSFileManager.defaultManager removeItemAtURL:file error:nil];};
   [self presentViewController:share animated:YES completion:nil];return;
  }
- if([msg[@"action"] isEqualToString:@"private"]&&self.privateRequest&&[msg[@"id"] isKindOfClass:NSNumber.class]&&[msg[@"value"] isKindOfClass:NSDictionary.class]&&[m.body length]<8000){
+ if([msg[@"action"] isEqualToString:@"private"]&&self.privateRequest&&[msg[@"id"] isKindOfClass:NSNumber.class]&&[msg[@"value"] isKindOfClass:NSDictionary.class]&&[m.body length]<16000){
   self.privateRequest(msg[@"id"],msg[@"value"]);return;
  }
  if([msg[@"action"] isEqualToString:@"exit"])[self closeCatalog];
@@ -1077,11 +1077,25 @@ static NSString *readFile(NSString *n,NSString *type){
    }
   }
   __weak WatchPathController *weakSelf=self;
+  __weak WPPlayer *weakPlayer=player;
+  NSString *playerOwner=[[self run:@"accountOwner"] toString];
   player.finished=^(id update){
    WatchPathController *c=weakSelf;
    if(!c)return;
    if([update isKindOfClass:NSDictionary.class]){
     NSDictionary *info=update;
+    if([info[@"request"] isKindOfClass:NSNumber.class]&&[info[@"value"] isKindOfClass:NSDictionary.class]){
+     NSDictionary *payload=info[@"value"];
+     if(![@[@"family-enter",@"family-watch"] containsObject:payload[@"op"]])return;
+     void (^reply)(NSDictionary *)=^(NSDictionary *answer){
+      [weakPlayer.player callAsyncJavaScript:@"window.watchReply(number,result)" arguments:@{@"number":info[@"request"],@"result":answer} inFrame:nil inContentWorld:WKContentWorld.pageWorld completionHandler:nil];
+     };
+     if(!playerOwner.length||!c->ready||![c->auth.URL.absoluteString isEqualToString:endpoint]||![playerOwner isEqualToString:[[c run:@"accountOwner"] toString]]){reply(@{@"status":@"offline"});return;}
+     [c->auth callAsyncJavaScript:@"return await window.wpAccount.tools(payload,owner)" arguments:@{@"payload":payload,@"owner":playerOwner} inFrame:nil inContentWorld:WKContentWorld.pageWorld completionHandler:^(id res,NSError *error){
+      reply(!error&&[res isKindOfClass:NSDictionary.class]?res:@{@"status":@"offline"});
+     }];
+     return;
+    }
     if([info[@"delay"] isKindOfClass:NSNumber.class]){
      [c->js[@"catalogWrite"] callWithArguments:@[@"delay",[info[@"delay"] stringValue]]];[c persist];[c sync];return;
     }

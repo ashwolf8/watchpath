@@ -1,4 +1,4 @@
-import {metadata,picture,runtime,cardData} from './metadata.mjs?v=3480'
+import {metadata,picture,runtime,cardData} from './metadata.mjs?v=3490'
 import {seriesId} from './series.mjs?v=3260'
 
 // Presentation is shared by the catalog iframe and the iOS web view. The

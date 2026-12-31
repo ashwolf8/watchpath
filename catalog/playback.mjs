@@ -1,4 +1,4 @@
-import '../ios/Resources/Releases.js?v=3480'
+import '../ios/Resources/Releases.js?v=3490'
 // Save positions independently from watched flags. Never let the initial zero
 // from a loading iframe erase the checkpoint before the seek is acknowledged.
 function trackPosition(frame,origin,start,save,finish,status){
@@ -88,14 +88,15 @@ export function episodeQueue(episodes,season,seasons,tagged){
 }
 export function makePlayer(send){
  let marks=new Map(),progress=new Map()
- let delay=10,enabled=false,auto=false,cleanup=()=>{}
+ let viewer=null,delay=10,enabled=false,auto=false,cleanup=()=>{}
  const {key,get,summaries,parse}=globalThis.watchProgress
  const watched=(id,s,n)=>!!get(marks,id,s,n)?.done
  const label=(id,s,n)=>{
   const pos=get(marks,id,s,n)
   return pos?.done?'Replay':pos?.seconds?'Resume '+formatClock(pos.seconds):'Play'
  }
- function setup({player,autoplay,saved,countdown}){
+ function setup({player,autoplay,saved,countdown,viewer:who}){
+  viewer=who
   delay=countdown||10
   enabled=player===true;auto=autoplay===true
   marks=parse(saved);progress=summaries(marks)
@@ -171,8 +172,14 @@ export function makePlayer(send){
   d.showModal()
   let current
   const controls=watchControls(()=>d.close(),delay,v=>{delay=v;send({action:'save',id:'delay',value:String(v)})})
-  function show(i,automatic=false){
+  const gate=viewer?watchGate(viewer.request):null
+  if(gate)d.addEventListener('close',gate.cancel)
+  async function show(i,automatic=false){
    cleanup()
+   if(gate){
+    foot.textContent='Checking profile…'
+    if(!await gate.check(id,viewer.slot,()=>d.close())||!d.open)return
+   }
    current=queue[i]
    const v=queue[i],season=v.s??s,k=key(id,season,v.n),prior=get(marks,id,season,v.n)
    name.textContent=title+(season?' · Episode '+(v.number??v.n)+(v.tag?' · '+v.tag:''):'')

@@ -1,0 +1,41 @@
+name: WatchPath TV
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['android-tv/**', '.github/workflows/tv.yml']
+permissions:
+  contents: read
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Build Android TV package
+        working-directory: android-tv
+        run: |
+          set -euo pipefail
+          sdk="$ANDROID_HOME/platforms/android-35/android.jar"
+          tools="$ANDROID_HOME/build-tools/35.0.0"
+          if [[ ! -f "$sdk" || ! -x "$tools/d8" ]]; then sdkmanager 'platforms;android-35' 'build-tools;35.0.0'; fi
+          mkdir -p classes out
+          javac --release 8 -cp "$sdk" -d classes MainActivity.java
+          "$tools/d8" --min-api 26 --lib "$sdk" --output out classes/com/getwatchpath/tv/*.class
+          "$tools/aapt2" compile --dir res -o assets.zip
+          "$tools/aapt2" link -I "$sdk" --manifest AndroidManifest.xml -o out/tv.apk assets.zip
+          cd out
+          zip -q tv.apk classes.dex
+          "$tools/zipalign" -p 4 tv.apk unsigned.apk
+          "$tools/aapt" dump badging unsigned.apk | grep -E 'package:|leanback-launchable-activity:'
+          cp "$tools/lib/apksigner.jar" .
+      - uses: actions/upload-artifact@v6
+        with:
+          name: watchpath-tv
+          path: |
+            android-tv/out/unsigned.apk
+            android-tv/out/apksigner.jar

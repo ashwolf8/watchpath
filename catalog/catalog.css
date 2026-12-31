@@ -529,3 +529,5 @@ dialog.pick-stage{--gutter:clamp(26px,4.3vw,56px);width:min(94vw,980px);max-widt
 }
 
 .offline-copy{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.8}
+
+.family-results{display:grid;gap:8px;margin-block:12px;overflow-wrap:anywhere}.family-results button{white-space:normal;height:auto;text-align:left;padding:12px}.profile-list>div{flex-wrap:wrap}

@@ -1,3 +1,4 @@
+import {metadata} from './metadata.mjs?v=3490'
 // The parent owns the signed-in session. No access or refresh token is sent into the catalog.
 const waiting=new Map()
 let requestId=0
@@ -5,17 +6,18 @@ window.watchReply=(id,result)=>waiting.get(id)?.(result)
 addEventListener('message',e=>{
  if(e.source===parent&&e.origin===location.origin&&e.data?.action==='reply')window.watchReply(e.data.id,e.data.result)
 })
+export function privateRequest(send,value){
+ const id=++requestId
+ return new Promise(resolve=>{
+  const timeout=setTimeout(()=>window.watchReply(id,{status:'offline'}),30000)
+  waiting.set(id,r=>{waiting.delete(id);clearTimeout(timeout);resolve(r)})
+  send({action:'private',value,id})
+ })
+}
 export function accountTools({el,btn,send,app,personal,panel,field,note,select,write}){
  const {current,people,dismissed={},connected}=personal
- function request(value){
-  const id=++requestId
-  return new Promise(resolve=>{
-   const timeout=setTimeout(()=>window.watchReply(id,{status:'offline'}),40000)
-   waiting.set(id,r=>{waiting.delete(id);clearTimeout(timeout);resolve(r)})
-   send({action:'private',value,id})
-  })
- }
- const message=r=>({wrong:'Incorrect PIN. Try again.',required:'Enter the current PIN.',invalid:'Check the details and try again.',limit:'Limit reached. Please try again later.',cooldown:'Too many attempts. Try again in 15 minutes.'}[r?.status]||'Could not connect. Check your connection and sign-in, then retry.')
+ function request(value){return privateRequest(send,value)}
+ const message=r=>({managed:'Use Parental controls to change a managed PIN.',missing:'Sync this new profile first, then try again.',conflict:'Settings changed. Reopen controls to refresh.',owner:'Set the owner PIN on Main first.',lock:'Choose Set PIN to protect this viewing level.',wrong:'Incorrect PIN. Try again.',required:'Enter the current PIN.',invalid:'Check the details and try again.',limit:'Limit reached. Please try again later.',cooldown:'Too many attempts. Try again in 15 minutes.'}[r?.status]||'Could not connect. Check your connection and sign-in, then retry.')
  function code(){
   const input=el('input');input.type='password';input.inputMode='numeric';input.autocomplete='off';input.maxLength=6
   input.pattern='[0-9]{6}';input.required=true;input.placeholder='6 digits';return input
@@ -53,6 +55,86 @@ export function accountTools({el,btn,send,app,personal,panel,field,note,select,w
   action(entering?'Unlock':locked?'Change PIN':'Set PIN',entering?'enter':'set')
   if(locked&&!entering)action('Remove PIN','remove')
   ;(locked?pin:replacement).focus()
+ }
+ async function familyEditor(slot){
+  const {d,body}=panel('Parental controls · '+people[slot].name)
+  const status=note('Checking access…')
+  body.append(status)
+  const info=await request({op:'family-info',slot})
+  if(!d.open)return
+  if(info.status!=='ok'){status.textContent=message(info);return}
+  const owner=slot==='main',first=!info.ownerLocked
+  if(first&&!owner){
+   status.textContent='Set a six-digit owner PIN on the main profile first.'
+   body.append(btn('Set owner PIN',()=>{d.close();familyEditor('main')},'primary'))
+   return
+  }
+  const secret=code(),newPin=code(),again=code()
+  const options=[['family','Family · G, TV-Y, TV-Y7, TV-G'],['teen','Up to PG-13 · includes PG and TV-PG'],['older','Up to TV-14 · includes PG-13'],['all','All titles, including unrated'],['only','Approved titles only']]
+  const mode=select(options,info.mode),blocked=new Set(info.blocked),approved=new Set(info.approved)
+  const choices=select([...(first?[]:[['keep',info.locked?'Keep existing PIN':'Leave unlocked']]),['set',info.locked?'Change PIN':'Set PIN'],...(!owner&&info.locked?[['remove','Remove PIN']]:[])],first?'set':'keep')
+  body.replaceChildren(note(owner?'Main is the owner profile. Its PIN protects parental controls and access to unrestricted playback.':'These rules apply to signed-in playback on this profile, including TV.'))
+  if(!info.guarded)body.append(note('Turning on family controls starts other profiles in Approved only. Configure each viewer before they watch.'))
+  if(!owner){
+   const area=el('div'),title=el('h3'),query=el('input'),hits=el('div'),list=el('div'),labels=new Map()
+   const group=()=>mode.value==='only'?approved:blocked
+   query.type='search';query.placeholder='Movie, series or anime'
+   let version=0
+   const draw=()=>{
+    version++;hits.replaceChildren();list.replaceChildren()
+    title.textContent=(mode.value==='only'?'Approved titles':'Blocked titles')+' · '+group().size
+    for(const id of group()){
+     const b=btn('Remove · '+(labels.get(id)||id),()=>{group().delete(id);draw()})
+     list.append(b)
+     if(!labels.has(id))metadata('detail',{id},'en').then(r=>{
+      if(r.title){labels.set(id,r.title);b.textContent='Remove · '+r.title}
+     }).catch(()=>{})
+    }
+   }
+   const find=async()=>{
+    const term=query.value.trim(),turn=++version
+    if(!term)return
+    hits.replaceChildren(note('Searching…'))
+    const data=await Promise.allSettled(['movie','tv'].map(kind=>metadata('search',{kind,query:term,page:1},'en')))
+    if(turn!==version)return
+    hits.replaceChildren()
+    for(const res of data)if(res.status==='fulfilled')for(const item of res.value.items.slice(0,5)){
+     const id=item.id
+     if(!/^[mt][1-9]\d{0,8}$/.test(id))continue
+     const text=(item.title||item.original)+' · '+(id[0]==='m'?'Movie':'Series')+' '+(item.date||'').slice(0,4)
+     hits.append(btn((mode.value==='only'?'Approve · ':'Block · ')+text,()=>{
+      labels.set(id,text);blocked.delete(id);approved.delete(id);group().add(id);query.value='';draw()
+     }))
+    }
+    if(!hits.childElementCount)hits.append(note('No results. Try a different title.'))
+   }
+   query.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();find()}}
+   mode.onchange=draw
+   hits.className=list.className='family-results'
+   area.append(title,field('Find a title',query),btn('Search titles',find),hits,list)
+   body.append(field('Viewing limit',mode),note('Age filters use US ratings from TMDB. Missing ratings are blocked. Approved only permits exactly the titles selected. Set a PIN for teen or unrestricted access.'),area)
+   draw()
+  }
+  if(!first)body.append(field('Owner PIN',secret))
+  const change=el('div')
+  change.append(field('New six-digit PIN',newPin),field('Confirm new PIN',again))
+  choices.onchange=()=>change.hidden=choices.value!=='set'
+  choices.onchange()
+  status.textContent=''
+  const save=btn('Save controls',async()=>{
+   if(!first&&!secret.reportValidity())return
+   if(choices.value==='set'&&(!newPin.reportValidity()||!again.reportValidity()))return
+   if(choices.value==='set'&&newPin.value!==again.value){status.textContent='The PINs do not match.';return}
+   if(approved.size+blocked.size>200){status.textContent='Keep up to 200 title exceptions per profile.';return}
+   save.disabled=true;status.textContent='Saving…'
+   const pending=request({op:'family-save',slot,pin:secret.value,replacement:choices.value==='set'?newPin.value:choices.value==='remove'?'':null,mode:owner?'all':mode.value,blocked:[...blocked],approved:[...approved],revision:info.revision})
+   secret.value=newPin.value=again.value=''
+   const r=await pending
+   save.disabled=false
+   if(r.status!=='ok'){status.textContent=message(r);return}
+   body.replaceChildren(note('Controls saved for '+people[slot].name+'. Other devices check again at playback.'),btn('Done',()=>d.close(),'primary'))
+  },'primary')
+  body.append(field(owner?'Owner lock':'Profile lock',choices),change,status,save)
  }
  function security(body){
   if(!connected){body.append(note('Sign in to set a profile PIN and submit issue reports.'));return}
@@ -178,5 +260,5 @@ export function accountTools({el,btn,send,app,personal,panel,field,note,select,w
   }))
   body.append(btn('Report a problem',()=>report(id,title,episode)),btn('Reset progress',()=>reset(id,title)))
  }
- return {options,history,enter,security,photoEditor,hidden,reset,report}
+ return {options,history,enter,security,familyEditor,photoEditor,hidden,reset,report}
 }

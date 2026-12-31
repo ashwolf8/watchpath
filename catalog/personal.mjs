@@ -1,4 +1,4 @@
-import {accountTools} from './account-tools.mjs?v=3480'
+import {accountTools} from './account-tools.mjs?v=3490'
 // Profile, review and reminder editors run in the same catalog on both devices.
 export function editors({el,btn,send,app,personal}){
  const {people,current,journal,reminders}=personal
@@ -96,7 +96,7 @@ export function editors({el,btn,send,app,personal}){
    for(const [id,v] of Object.entries(people)){
     const row=el('div'),b=btn((v.photo?'':v.icon+'  ')+v.name+(id===current?'   ✓':''),()=>tools.enter(id,b))
     if(v.photo){const img=el('img',null,'profile-thumb');img.src=v.photo;img.alt='';b.prepend(img)}
-    b.disabled=id===current;row.append(b);if(id===current||!personal.connected)row.append(btn('Edit',()=>edit(id)));list.append(row)
+    b.disabled=id===current;row.append(b);if(id===current||!personal.connected)row.append(btn('Edit',()=>edit(id)));if(personal.connected)row.append(btn('Parental controls',()=>tools.familyEditor(id)));list.append(row)
    }
    list.append(btn('+ New profile',()=>edit()))
   }

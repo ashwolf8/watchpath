@@ -108,10 +108,17 @@ function formatClock(n){
   }}
   let dispose=()=>{}
   const controls=watchControls(()=>d.close(),Number(deviceStore.getItem('wp:delay')),v=>saveActivity('delay',v))
-  function show(s,automatic=false){
+  const gate=watchGate(value=>cloud.tools(value,accountId))
+  d.addEventListener('close',gate.cancel)
+  async function show(s,automatic=false){
    dispose()
    stage.replaceChildren()
    foot.replaceChildren()
+   if(s.type==='binge'&&accountId){
+    foot.textContent='Checking profile…'
+    if(!await gate.check(s.path.split('/').slice(0,2).join('/'),profileId,()=>d.close())||!d.open)return
+    foot.replaceChildren()
+   }
    d.querySelector('.wp-kind').textContent=s.kind+(s.episode?' · '+([epName(x,s.episode),episodeTypes.path(x,s.episode)].filter(Boolean).join(' · ')):'')
    if(s.type==='youtube'){
     const frame=document.createElement('iframe')

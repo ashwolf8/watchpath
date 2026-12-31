@@ -1,10 +1,11 @@
 import {lookupRepair,withRepairs,mergeRows} from './repairs.mjs?v=3270'
 import {seriesId,seriesRow,seriesRows,seriesTitle,titleMatches,confirmAired} from './series.mjs?v=3260'
 import {regions,regionalPage} from './origins.mjs?v=3260'
-import {editors} from './personal.mjs?v=3480'
-import {surprise} from './surprise.mjs?v=3480'
-import {comingSoon} from './coming.mjs?v=3480'
-import {moodPage} from './moods.mjs?v=3480'
+import {privateRequest} from './account-tools.mjs?v=3490'
+import {editors} from './personal.mjs?v=3490'
+import {surprise} from './surprise.mjs?v=3490'
+import {comingSoon} from './coming.mjs?v=3490'
+import {moodPage} from './moods.mjs?v=3490'
 let panels,personalInfo,redrawSoon,offlineCopy
 function skeleton(grid,n=12){
  const placeholders=[]
@@ -16,10 +17,10 @@ function skeleton(grid,n=12){
  }
  grid.replaceChildren(...placeholders)
 }
-import {scheduleView} from './schedule.mjs?v=3480'
-import {makePlayer,playableDate,playableEpisode,episodeQueue,episodePlan} from './playback.mjs?v=3480'
-import {metadata,clearScheduleCache,cardData,hydrate,rating,runtime,picture} from './metadata.mjs?v=3480'
-import {normal,words,bucket,rank,typo,matchesFilters} from './search.mjs?v=3480'
+import {scheduleView} from './schedule.mjs?v=3490'
+import {makePlayer,playableDate,playableEpisode,episodeQueue,episodePlan} from './playback.mjs?v=3490'
+import {metadata,clearScheduleCache,cardData,hydrate,rating,runtime,picture} from './metadata.mjs?v=3490'
+import {normal,words,bucket,rank,typo,matchesFilters} from './search.mjs?v=3490'
 const $=s=>document.querySelector(s),dlg=$('#detail'),q=$('#q')
 const app=window.webkit?.messageHandlers?.catalog,frame=parent!==window
 const valid=id=>/^[mt][1-9]\d{0,9}$/.test(id)
@@ -209,7 +210,7 @@ function setup({saved,kind,personal,offline,accent,recents:recentTerms,player,au
   else panels.review(personal.path.id,personal.path.title,()=>{},personal.path,true)
   return
  }
- playback.setup({saved,player,autoplay,countdown});episodeTypes.update(animeLabels);episodeTypes.install(animeFeed)
+ playback.setup({saved,player,autoplay,countdown,viewer:personalInfo.connected?{request:v=>privateRequest(send,v),slot:personalInfo.current}:null});episodeTypes.update(animeLabels);episodeTypes.install(animeFeed)
  load(saved)
  if(kind==='lists'||kind==='surprise'){
   document.body.classList.add('title-only')

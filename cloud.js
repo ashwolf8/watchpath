@@ -31,14 +31,30 @@ const cloud=(()=>{
     if(s.user?.id!==id||owner()!==id)throw Error('Account changed.')
     save(s)
    }
-   const result=tools?await post('/rest/v1/rpc/watchpath_tools',{payload:tools},s.access_token):
+   const result=['family-watch','family-list'].includes(tools?.op)?await post('/functions/v1/watchpath-access',tools,s.access_token):
+    tools?await post('/rest/v1/rpc/'+(tools.op?.startsWith('family-')?'watchpath_family':'watchpath_tools'),{payload:tools},s.access_token):
     await post('/rest/v1/rpc/sync_watchpath',{changes},s.access_token)
    if(owner()!==id)throw Error('Account changed.')
    return result
   }
   return navigator.locks?navigator.locks.request('wp-cloud',run):run()
  }
+ const passKey='wp:family:unlock'
+ async function tools(payload,id){
+  const op=payload.op==='enter'?'family-enter':payload.op
+  if(!op?.startsWith('family-'))return exchange({},id,payload)
+  let grant
+  try{grant=JSON.parse(sessionStorage.getItem(passKey))}catch{}
+  const ticket=grant?.id===id&&grant.slot===payload.slot?grant.ticket:undefined
+  const result=await exchange({},id,{...payload,op,ticket})
+  if(result.ticket&&op==='family-enter'){
+   sessionStorage.setItem(passKey,JSON.stringify({id,slot:payload.slot,ticket:result.ticket}))
+  }else if((op==='family-enter'&&result.status==='ok'&&!ticket)||op==='family-leave'||result.status==='required'||(op==='family-save'&&result.status==='ok'))sessionStorage.removeItem(passKey)
+  delete result.ticket
+  return result
+ }
  function logout(){
+  sessionStorage.removeItem(passKey)
   const s=read();(sessionStorage.getItem(sessionKey)?sessionStorage:localStorage).removeItem(sessionKey)
   if(s)fetch(url+'/auth/v1/logout?scope=local',{method:'POST',headers:{apikey:key,Authorization:'Bearer '+s.access_token},keepalive:true}).catch(()=>{})
  }
@@ -63,5 +79,5 @@ const cloud=(()=>{
   const s=await post('/auth/v1/token?grant_type=pkce',{auth_code:code,code_verifier:state.verifier})
   save(s,state.remember)
  }
- return {enabled:!!url&&!!key,owner,read,login,exchange,tools:(payload,id)=>exchange({},id,payload),logout,settings,recover,recoveryUser,reset,authorize,complete,remembered:()=>!sessionStorage.getItem(sessionKey)}
+ return {enabled:!!url&&!!key,owner,read,login,exchange,tools,logout,settings,recover,recoveryUser,reset,authorize,complete,remembered:()=>!sessionStorage.getItem(sessionKey)}
 })()

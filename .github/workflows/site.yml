@@ -23,6 +23,7 @@ jobs:
         with:
           node-version: 22
       - run: node scripts/test.mjs
+      - run: node scripts/family-test.mjs
       - run: node scripts/site.mjs
       - uses: actions/upload-pages-artifact@v4
         with:

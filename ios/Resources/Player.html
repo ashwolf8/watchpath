@@ -73,11 +73,26 @@ el('name').textContent=data.title
 document.querySelector('footer').hidden=!data.series
 data.list.forEach((s,i)=>el('episodes').add(new Option(s.label+(s.done?' ✓':''),i)))
 const nextUnwatched=()=>data.list.findIndex((s,i)=>i>current&&!s.done)
-function play(i,automatic=false){
+const requests=new Map()
+let seq=0
+window.watchReply=(number,result)=>requests.get(number)?.(result)
+const gate=watchGate(value=>new Promise(resolve=>{
+ const request=++seq
+ const timeout=setTimeout(()=>window.watchReply(request,{status:'offline'}),26000)
+ requests.set(request,result=>{clearTimeout(timeout);requests.delete(request);resolve(result)})
+ window.webkit.messageHandlers.finished.postMessage({request,value})
+}))
+async function play(i,automatic=false){
  const s=data.list[i]
  if(!s)return
  countdown.stop()
- if(frame)flush()
+ if(frame){flush();frame.remove()}
+ if(data.slot){
+  el('status').textContent='Checking profile…'
+  if(!await gate.check(s.path.split('/').slice(0,2).join('/'),data.slot,()=>{
+   frame?.remove();countdown.stop();el('status').textContent='Playback locked'
+  }))return
+ }
  current=i
  el('episodes').selectedIndex=i
  el('next').hidden=nextUnwatched()<0
@@ -112,7 +127,7 @@ el('episodes').onchange=e=>play(e.target.selectedIndex)
 el('next').onclick=()=>play(nextUnwatched())
 el('retry').onclick=()=>play(current)
 window.addEventListener('message',e=>{
- if(e.origin!==originURL||e.source!==frame.contentWindow||e.data?.source!=='bingeapi_player')return
+ if(!frame?.contentWindow||e.origin!==originURL||e.source!==frame.contentWindow||e.data?.source!=='bingeapi_player')return
  const {event,info}=e.data,s=data.list[current]
  controls.event(event,info,()=>play(current,true))
  if(event==='play'){clearTimeout(timer);el('status').textContent='BingeAPI'}

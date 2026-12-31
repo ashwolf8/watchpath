@@ -158,3 +158,62 @@ function nextCountdown(controls){
  }
  return {start,stop}
 }
+
+// An authenticated player must get a fresh decision for each source. Secrets
+// and the short-lived profile grant stay in the signed-in host.
+function watchGate(request){
+ let generation=0,interval,activePrompt
+ function cancel(){
+  generation++
+  clearInterval(interval)
+  activePrompt?.close()
+ }
+ function message(text,ask=false){
+  return new Promise(resolve=>{
+   const d=document.createElement('dialog'),title=document.createElement('strong'),input=document.createElement('input')
+   if(ask)activePrompt=d
+   d.style.cssText='width:min(440px,90%);border:1px solid #444e5b;border-radius:20px;background:#171c24;color:white;padding:24px;font:20px system-ui;margin:auto'
+   title.textContent=text;d.append(title)
+   const form=document.createElement('form');form.method='dialog';form.style.cssText='display:flex;gap:14px;flex-wrap:wrap;margin-top:20px'
+   if(ask){
+    input.type='password';input.inputMode='numeric';input.autocomplete='off';input.required=true;input.pattern='[0-9]{6}';input.maxLength=6;input.placeholder='6-digit PIN';input.setAttribute('aria-label','Profile PIN')
+    input.style.cssText='width:100%;padding:14px;background:#0b0e13;border:1px solid #56616e;color:white;font:20px system-ui;letter-spacing:4px'
+    form.append(input)
+   }
+   for(const name of ask?['Unlock','Cancel']:['Close']){
+    const b=document.createElement('button')
+    b.textContent=b.value=name;b.formNoValidate=name!=='Unlock'
+    b.style.cssText='min-height:46px;padding:10px 20px;border-radius:10px;color:#090b10;background:#c1fa65;font:600 18px system-ui'
+    form.append(b)
+   }
+   d.append(form);document.body.append(d);d.onclose=()=>{if(activePrompt===d)activePrompt=null;d.remove();resolve(d.returnValue==='Unlock'?input.value:'')}
+   d.showModal()
+  })
+ }
+ async function check(title,slot,deny){
+  cancel()
+  const run=generation
+  const call=async value=>{try{return await request(value)||{}}catch{return {}}}
+  const probe=()=>call({op:'family-watch',slot,title})
+  let r=await probe()
+  while(run===generation&&(r.status==='required'||r.status==='wrong')){
+   const pin=await message(r.status==='wrong'?'Incorrect PIN. Try again.':'Unlock this profile to watch',true)
+   if(run!==generation)return false
+   if(!pin){deny();return false}
+   r=await call({op:'family-enter',slot,pin})
+   if(r.status==='ok')r=await probe()
+  }
+  if(run!==generation)return false
+  const refuse=async result=>{
+   cancel();deny()
+   await message(({blocked:'This title is unavailable for this profile.',cooldown:'Too many attempts. Try again in 15 minutes.',signin:'Sign in again to watch.'})[result.status]||'Unable to verify this profile. Reconnect and try again.')
+  }
+  if(r.status!=='ok'||r.permitted!==true){await refuse(r);return false}
+  interval=setInterval(async()=>{
+   const next=await probe()
+   if(run===generation&&(next.status!=='ok'||next.permitted!==true))await refuse(next)
+  },60000)
+  return true
+ }
+ return {check,cancel}
+}

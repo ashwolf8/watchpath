@@ -199,7 +199,7 @@ function playback(id){
   const season=pair?.[1]||f.id.match(/-season-(\d+)$/)?.[1]||1
   return {seconds:position(f,i),path:f.episodes&&f.id.startsWith('lib-')?libraryEpisodePath(f,i+1):f.episodes?'tv/'+f.im+'/'+season+'/'+(pair?.[2]||i+1):'movie/'+f.im,label:[label,episodeTypes.path(f,i+1)].filter(Boolean).join(' · '),done:f.episodes?!!state[ep(f,i+1)]:watched(f)}
  })
- return JSON.stringify({delay:state["p:delay"],auto:state["p:auto"]===1,minutes:Math.round(f.minutes/list.length),title:f.title,series:!!f.episodes,list,start:firstVideo(f)})
+ return JSON.stringify({slot:owner?profileId:null,delay:state["p:delay"],auto:state["p:auto"]===1,minutes:Math.round(f.minutes/list.length),title:f.title,series:!!f.episodes,list,start:firstVideo(f)})
 }
 function finishVideo(id,i){
  const f=F[id]

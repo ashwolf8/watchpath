@@ -24,7 +24,7 @@ self.addEventListener('notificationclick',event=>{
 const posters='watchpath-public-posters-v1'
 // Only the public site shell is precached. Library and progress belong to the
 // active profile's own storage. No account, stream or API responses go here.
-const shell='watchpath-library-3480'
+const shell='watchpath-library-3490'
 const staticFiles=['/','/watch.css','/hub.js','/alerts.js','/progress.js','/player.js','/cloud.js',
  '/ios/Resources/Controls.js','/ios/Resources/Releases.js','/ios/Resources/EpisodeTypes.js','/ios/Resources/Library.js']
 self.addEventListener('install',event=>event.waitUntil((async()=>{
