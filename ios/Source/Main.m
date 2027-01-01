@@ -78,11 +78,12 @@ static NSString *readFile(NSString *n,NSString *type){
 - (void)userContentController:(WKUserContentController*)c didReceiveScriptMessage:(WKScriptMessage*)m {
  if(m.webView==self.player&&m.frameInfo.mainFrame&&self.finished)self.finished(m.body);
 }
-- (void)exitPlayer {
+- (void)exitPlayer {[self exitThen:nil];}
+- (void)exitThen:(void (^)(void))after {
  if(self.finished)self.finished(@{@"flush":@YES,@"exit":@YES});
  [self.player.configuration.userContentController removeScriptMessageHandlerForName:@"finished"];
  [self.player stopLoading];[self.player removeFromSuperview];self.player=nil;
- [self dismissViewControllerAnimated:YES completion:nil];
+ [self dismissViewControllerAnimated:YES completion:after];
 }
 @end
 
@@ -875,6 +876,13 @@ static NSString *readFile(NSString *n,NSString *type){
  WPDownloadHook *hook=[WPDownloadHook new];hook.host=vc;
  NSString *scope=[[self run:@"travelOwner"] toString];
  __weak WatchPathController *weak=self;
+ __weak UIViewController *source=vc;
+ hook.showDownloads=^{
+  WatchPathController *c=weak;
+  if(!c||![scope isEqual:[[c run:@"travelOwner"] toString]])return;
+  if([source isKindOfClass:WPPlayer.class])[(WPPlayer*)source exitThen:^{[weak showOfflineLibrary];}];
+  else if(c->page==source)[c showOfflineLibrary];
+ };
  hook.resolve=^NSDictionary*(NSString *path,NSString *title,NSNumber *index){
   WatchPathController *c=weak;
   if(!c||!scope.length||![scope isEqual:[[c run:@"travelOwner"] toString]])return nil;
