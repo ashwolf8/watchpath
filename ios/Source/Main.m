@@ -1485,7 +1485,14 @@ static NSString *readFile(NSString *n,NSString *type){
 @implementation AppDelegate
 - (BOOL)application:(UIApplication *)app didFinishLaunchingWithOptions:(NSDictionary *)options {
  WPClearInterruptedTransfers();
+ WPBackground.shared.prepare=^(WPPending *entry){[WPTransfer prepareBackgroundFile:entry];};
+ [WPBackground.shared connect];
  UNUserNotificationCenter.currentNotificationCenter.delegate=self;return YES;
+}
+- (void)application:(UIApplication*)app handleEventsForBackgroundURLSession:(NSString*)identifier completionHandler:(void (^)(void))done {
+ if(![identifier isEqual:WPBackgroundID]){done();return;}
+ WPBackground.shared.eventsDone=done;
+ [WPBackground.shared connect];
 }
 - (void)userNotificationCenter:(UNUserNotificationCenter *)center willPresentNotification:(UNNotification *)notification withCompletionHandler:(void (^)(UNNotificationPresentationOptions))done {
  done(UNNotificationPresentationOptionBanner|UNNotificationPresentationOptionList|UNNotificationPresentationOptionSound);
@@ -1502,6 +1509,8 @@ static NSString *readFile(NSString *n,NSString *type){
 @property(nonatomic,strong) UIWindow *window;
 @end
 @implementation WatchPathSceneDelegate
+- (void)sceneDidBecomeActive:(UIScene*)scene {[WPBackground.shared activate];}
+- (void)sceneWillResignActive:(UIScene*)scene {WPBackground.shared.foreground=NO;}
 - (void)scene:(UIScene *)scene willConnectToSession:(UISceneSession *)session options:(UISceneConnectionOptions *)options {
  if(options.notificationResponse)[NSUserDefaults.standardUserDefaults setBool:YES forKey:@"wp.episodeTap"];
  self.window=[[UIWindow alloc] initWithWindowScene:(UIWindowScene *)scene];

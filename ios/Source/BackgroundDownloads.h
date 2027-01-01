@@ -1,0 +1,199 @@
+#import "TransferPolicy.h"
+#import <TargetConditionals.h>
+
+// The session owns the network request. Store only library metadata and task
+// identity locally, never a copy of the file link, cookies or browser request.
+static NSString *const WPBackgroundID=@"com.ashwolf.watchpath.offline.v1";
+static NSString *const WPManifest=@"transfer.plist";
+static BOOL WPQueueDirectory(NSURL *dir){
+ if(!dir)return NO;
+ NSDictionary *attributes=nil;
+#if TARGET_OS_IOS
+ attributes=@{NSFileProtectionKey:NSFileProtectionCompleteUntilFirstUserAuthentication};
+#endif
+ return [NSFileManager.defaultManager createDirectoryAtURL:dir withIntermediateDirectories:YES attributes:attributes error:nil];
+}
+@interface WPPending : NSObject
+@property(nonatomic,strong) NSURL *folder;
+@property(nonatomic,copy) NSDictionary *record;
+@property(nonatomic,strong) WPJob *job;
+@property(nonatomic,strong) NSURLSessionDownloadTask *task;
+@property(nonatomic,assign) BOOL delivered;
+@property(nonatomic,assign) NSTimeInterval lastUpdate;
+@end
+@implementation WPPending
+- (NSURL*)destination {return [self.folder URLByAppendingPathComponent:self.record[@"file"]];}
+- (NSURL*)completedFile {
+ // A generic octet-stream may have been recognized as Matroska during validation.
+ NSURL *source=[self.folder URLByAppendingPathComponent:@"source.mkv"];
+ for(NSURL *url in @[source,self.destination])
+  if([NSFileManager.defaultManager fileExistsAtPath:url.path])return url;
+ return nil;
+}
+- (BOOL)matches:(NSURLSessionTask*)task {
+ return task.taskIdentifier==[self.record[@"task"] unsignedIntegerValue]&&
+  (!task.taskDescription.length||[task.taskDescription isEqual:self.folder.lastPathComponent]);
+}
+- (BOOL)accepts:(NSURLResponse*)response size:(long long)length {
+ long long expected=[self.record[@"expected"] longLongValue];
+ return length>0&&(expected<=0||length==expected)&&
+  (response.expectedContentLength<=0||length==response.expectedContentLength)&&
+  WPMediaResponse(response,self.record[@"name"]);
+}
+- (void)report:(long long)received total:(long long)total {
+ NSTimeInterval now=NSProcessInfo.processInfo.systemUptime;
+ if(self.lastUpdate&&now-self.lastUpdate<0.4&&received!=total)return;
+ self.lastUpdate=now;
+ [self.job bytes:received total:total>0?total:[self.record[@"expected"] longLongValue]];
+}
+@end
+
+// All session callbacks, cancellation, restoration and library updates are
+// serialized on the main queue. Move the temporary file before returning to iOS.
+@interface WPBackground : NSObject <NSURLSessionDownloadDelegate>
+@property(nonatomic,strong) NSURL *root;
+@property(nonatomic,strong) NSURLSession *session;
+@property(nonatomic,strong) NSMutableDictionary<NSNumber*,WPPending*> *pending;
+@property(nonatomic,copy) void (^eventsDone)(void);
+@property(nonatomic,copy) void (^prepare)(WPPending*);
+@property(nonatomic,assign) BOOL foreground;
+@end
+@implementation WPBackground
++ (instancetype)shared {
+ static WPBackground *manager;
+ if(!manager)manager=[WPBackground new];
+ return manager;
+}
+- (instancetype)init {
+ if((self=[super init])){
+  self.pending=[NSMutableDictionary new];
+  NSURL *base=[NSFileManager.defaultManager URLsForDirectory:NSApplicationSupportDirectory inDomains:NSUserDomainMask].firstObject;
+  self.root=[base URLByAppendingPathComponent:@"PendingDownloads" isDirectory:YES];
+ }
+ return self;
+}
+- (void)stop:(WPPending*)entry reason:(NSString*)reason {
+ NSNumber *key=entry.record[@"task"];
+ if(!key||self.pending[key]!=entry)return;
+ [self.pending removeObjectForKey:key];
+ [entry.task cancel];
+ [NSFileManager.defaultManager removeItemAtURL:entry.folder error:nil];
+ [entry.job finish:reason];
+}
+- (WPPending*)attach:(NSDictionary*)record folder:(NSURL*)dir {
+ NSNumber *key=record[@"task"];
+ NSDictionary *item=record[@"item"];
+ if(![key isKindOfClass:NSNumber.class]||self.pending[key]||
+    ![item isKindOfClass:NSDictionary.class]||![item[@"scope"] isKindOfClass:NSString.class]||
+    ![item[@"path"] isKindOfClass:NSString.class]||![record[@"name"] isKindOfClass:NSString.class]||
+    ![record[@"expected"] isKindOfClass:NSNumber.class]||
+    ![@[@"video.mp4",@"video.mov",@"source.mkv"] containsObject:record[@"file"]])return nil;
+ WPPending *entry=[WPPending new];entry.record=record;entry.folder=dir;
+ __weak WPPending *weak=entry;
+ entry.job=[WPJob start:item cancel:^{[self stop:weak reason:nil];}];
+ if(!entry.job)return nil;
+ self.pending[key]=entry;entry.job.backgroundDownload=YES;
+ [entry.job update:@"Background download queued" fraction:-1];
+ return entry;
+}
+- (void)ready:(WPPending*)entry {
+ entry.delivered=YES;
+ if(!self.foreground||!self.prepare){
+  [entry.job update:@"Downloaded · Open WatchPath to finish" fraction:1];return;
+ }
+ [self.pending removeObjectForKey:entry.record[@"task"]];
+ entry.task=nil;
+ self.prepare(entry);
+}
+- (void)activate {
+ self.foreground=YES;
+ for(WPPending *entry in self.pending.allValues){
+  if(entry.delivered)[self ready:entry];
+  else if(entry.task)[entry report:entry.task.countOfBytesReceived total:entry.task.countOfBytesExpectedToReceive];
+ }
+}
+- (void)restore {
+ NSFileManager *fm=NSFileManager.defaultManager;
+ NSURL *root=self.root;
+ if(WPQueueDirectory(root)){
+  [root setResourceValue:@YES forKey:NSURLIsExcludedFromBackupKey error:nil];
+  for(NSURL *dir in [fm contentsOfDirectoryAtURL:root includingPropertiesForKeys:nil options:0 error:nil]){
+   if(![[NSUUID alloc] initWithUUIDString:dir.lastPathComponent])continue;
+   NSDictionary *record=[NSDictionary dictionaryWithContentsOfURL:[dir URLByAppendingPathComponent:WPManifest]];
+   WPPending *entry=[self attach:record folder:dir];
+   if(entry.completedFile)[self ready:entry];
+  }
+ }
+}
+- (void)connect {
+ if(self.session)return;
+ [self restore];
+ NSURLSessionConfiguration *config=[NSURLSessionConfiguration backgroundSessionConfigurationWithIdentifier:WPBackgroundID];
+ config.discretionary=NO;config.sessionSendsLaunchEvents=YES;
+ config.HTTPCookieStorage=nil;config.HTTPShouldSetCookies=NO;
+ config.URLCredentialStorage=nil;config.URLCache=nil;
+ self.session=[NSURLSession sessionWithConfiguration:config delegate:self delegateQueue:NSOperationQueue.mainQueue];
+ NSArray *restored=self.pending.allValues;
+ [self.session getAllTasksWithCompletionHandler:^(NSArray<__kindof NSURLSessionTask*> *tasks){
+  dispatch_async(dispatch_get_main_queue(),^{
+   for(NSURLSessionDownloadTask *task in tasks){
+    WPPending *entry=self.pending[@(task.taskIdentifier)];
+    if(![entry matches:task]){[task cancel];continue;}
+    if(entry.delivered)continue;
+    entry.task=task;
+    [entry report:task.countOfBytesReceived total:task.countOfBytesExpectedToReceive];
+    if(task.state==NSURLSessionTaskStateSuspended)[task resume];
+   }
+   // Allow terminal delegate events already enqueued by iOS to deliver first.
+   dispatch_after(dispatch_time(DISPATCH_TIME_NOW,5*NSEC_PER_SEC),dispatch_get_main_queue(),^{
+    for(WPPending *entry in restored)
+     if(!entry.task&&!entry.delivered)[self stop:entry reason:@"Download interrupted. Choose the file again."];
+   });
+  });
+ }];
+}
+- (NSString*)enqueue:(NSURLRequest*)request item:(NSDictionary*)item name:(NSString*)name file:(NSString*)file expected:(long long)size {
+ WPJob *existing=[WPJob matching:item];
+ if(existing&&!existing.failed)return @"Already downloading. Check Downloads.";
+ NSURL *dir=[self.root URLByAppendingPathComponent:NSUUID.UUID.UUIDString isDirectory:YES];
+ if(!WPQueueDirectory(dir))return @"Couldn’t open storage for a background download.";
+ NSURLSessionDownloadTask *task=[self.session downloadTaskWithRequest:request];
+ task.taskDescription=dir.lastPathComponent;
+ NSDictionary *record=@{@"item":item,@"name":name,@"file":file,@"expected":@(size),@"task":@(task.taskIdentifier)};
+ if(![record writeToURL:[dir URLByAppendingPathComponent:WPManifest] atomically:YES]||![self attach:record folder:dir]){
+  [task cancel];[NSFileManager.defaultManager removeItemAtURL:dir error:nil];
+  return @"Couldn’t queue this file. Choose Save in App.";
+ }
+ self.pending[@(task.taskIdentifier)].task=task;
+ [task resume];return nil;
+}
+- (void)URLSession:(NSURLSession*)session downloadTask:(NSURLSessionDownloadTask*)task didWriteData:(int64_t)amount totalBytesWritten:(int64_t)received totalBytesExpectedToWrite:(int64_t)total {
+ WPPending *entry=self.pending[@(task.taskIdentifier)];
+ if(![entry matches:task]||entry.delivered)return;
+ entry.task=task;
+ [entry report:received total:total];
+}
+- (void)URLSession:(NSURLSession*)session downloadTask:(NSURLSessionDownloadTask*)task didFinishDownloadingToURL:(NSURL*)location {
+ WPPending *entry=self.pending[@(task.taskIdentifier)];
+ if(![entry matches:task]||entry.delivered)return;
+ entry.task=nil;
+ NSNumber *size=nil;[location getResourceValue:&size forKey:NSURLFileSizeKey error:nil];
+ if(![entry accepts:task.response size:size.longLongValue]){
+  [self stop:entry reason:@"The server didn’t return the selected file. Choose it again and tap Save in App."];return;
+ }
+ if(![NSFileManager.defaultManager moveItemAtURL:location toURL:entry.destination error:nil]){
+  [self stop:entry reason:@"Couldn’t keep the file. Check iPhone storage and try again."];return;
+ }
+ [self ready:entry];
+}
+- (void)URLSession:(NSURLSession*)session task:(NSURLSessionTask*)task didCompleteWithError:(NSError*)error {
+ WPPending *entry=self.pending[@(task.taskIdentifier)];
+ if(![entry matches:task]||entry.delivered)return;
+ entry.task=nil;
+ [self stop:entry reason:@"Background download interrupted. Check storage and connection or try Save in App."];
+}
+- (void)URLSessionDidFinishEventsForBackgroundURLSession:(NSURLSession*)session {
+ void (^done)(void)=self.eventsDone;self.eventsDone=nil;
+ if(done)dispatch_async(dispatch_get_main_queue(),done);
+}
+@end

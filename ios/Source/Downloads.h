@@ -12,8 +12,8 @@ static NSURL *WPFolder(void) {
  return dir;
 }
 static NSURL *WPFile(NSURL *dir,NSString *name){return [dir URLByAppendingPathComponent:name];}
-// Stage transfers outside the library so a force-quit leaves no visible or
-// permanently allocated partial video. One foreground scene owns transfers.
+// WebKit downloads and Files imports are temporary. System transfers use a
+// separate queue in Application Support that survives a background relaunch.
 static NSURL *WPStaging(void){
  return [NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:@"WatchPathTransfers"] isDirectory:YES];
 }
@@ -26,40 +26,64 @@ static void WPAlert(UIViewController *vc,NSString *title,NSString *why){
  [a addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:nil]];
  [vc presentViewController:a animated:YES completion:nil];
 }
-#import "TransferPolicy.h"
+#import "BackgroundDownloads.h"
 extern int WPRemux(const char *,const char *,int (^)(double));
 @interface WPDownloadTap : NSObject <WKScriptMessageHandler>
-@property(nonatomic,copy) void (^onTap)(void);
+@property(nonatomic,copy) void (^onTap)(id);
 @end
 @implementation WPDownloadTap
 - (void)userContentController:(WKUserContentController*)c didReceiveScriptMessage:(WKScriptMessage*)m {
- if(self.onTap&&m.frameInfo.mainFrame&&WPTransferURL(m.frameInfo.request.URL))self.onTap();
+ WKSecurityOrigin *origin=m.frameInfo.securityOrigin;
+ if(![origin.protocol isEqual:@"https"]||(origin.port&&origin.port!=443))return;
+ if(![origin.host isEqual:@"bingeapi.st"]&&![origin.host isEqual:@"111477.xyz"]&&![origin.host hasSuffix:@".111477.xyz"])return;
+ if(self.onTap)self.onTap(m.body);
 }
 @end
 @interface WPTransfer : UIViewController <WKUIDelegate,WKNavigationDelegate,WKDownloadDelegate,UIDocumentPickerDelegate>
 @property(nonatomic,copy) NSDictionary *item;
 @property(nonatomic,strong) NSURLRequest *initial;
 @property(nonatomic,copy) void (^showDownloads)(void);
++ (void)prepareBackgroundFile:(WPPending*)entry;
 @end
 @implementation WPTransfer {
  WKWebView *web,*popup;
  WPJob *job;
  NSProgress *conversion;
- NSUInteger attempt;
- BOOL minimized;
+ NSUInteger attempt,fileRequest;
+ BOOL minimized,systemTransfer;
  WKDownload *active;
  NSURL *dir,*file;
  UILabel *status;
  UIProgressView *bar;
  UIStackView *options,*confirm;
+ UIButton *retryFile;
+ NSURL *candidate;
+ NSTimeInterval fileWindow;
  NSTimer *timer;
  BOOL checking,closed,handedOff;
  long long expected;
  NSString *filename;
 }
++ (void)prepareBackgroundFile:(WPPending*)entry {
+ // Reuse the normal validation and library commit path without opening a web
+ // page. The job owns the processor until it finishes or is cancelled.
+ WPTransfer *processor=[WPTransfer new];
+ processor.item=entry.job.item;
+ processor->job=entry.job;
+ processor->dir=entry.folder;
+ processor->file=entry.completedFile;
+ processor->filename=entry.record[@"name"];
+ processor->expected=[entry.record[@"expected"] longLongValue];
+ processor->minimized=YES;processor->checking=YES;processor->systemTransfer=YES;
+ entry.job.cancel=^{[processor cancelTransfer];};
+ // Only a fully downloaded source is durable. Restart an interrupted remux.
+ if([processor->file.pathExtension isEqual:@"mkv"])
+  [NSFileManager.defaultManager removeItemAtURL:WPFile(entry.folder,@"video.mp4") error:nil];
+ [processor validateVideo];
+}
 - (void)viewDidLoad {
  [super viewDidLoad];
- self.title=@"Download";
+ self.title=@"Download · 3.26.2";
  self.view.backgroundColor=rgb(0x090b10);
  self.navigationItem.leftBarButtonItem=[[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemClose target:self action:@selector(close)];
  self.navigationItem.rightBarButtonItem=[[UIBarButtonItem alloc] initWithTitle:@"Restart" style:UIBarButtonItemStylePlain target:self action:@selector(retry)];
@@ -71,18 +95,20 @@ extern int WPRemux(const char *,const char *,int (^)(double));
  config.defaultWebpagePreferences.allowsContentJavaScript=YES;
  WPDownloadTap *tap=[WPDownloadTap new];
  __weak WPTransfer *weak=self;
- tap.onTap=^{[weak waitingForFile];};
+ tap.onTap=^(id value){[weak fileEvent:value];};
  WKContentWorld *world=WKContentWorld.defaultClientWorld;
  [config.userContentController addScriptMessageHandler:tap contentWorld:world name:@"fileTap"];
- NSString *notice=@"document.addEventListener('click',e=>{if(!e.isTrusted)return;const b=e.target.closest('button,a,[role=button],input[type=submit]');if(b&&(b.hasAttribute('download')||/download|save file|mp4|mkv/i.test([b.textContent,b.title,b.ariaLabel,b.value].join(' '))))window.webkit.messageHandlers.fileTap.postMessage(true)},true)";
- [config.userContentController addUserScript:[[WKUserScript alloc] initWithSource:notice injectionTime:WKUserScriptInjectionTimeAtDocumentStart forMainFrameOnly:YES inContentWorld:world]];
+ NSString *notice=[NSString stringWithContentsOfURL:[NSBundle.mainBundle URLForResource:@"FilePicker" withExtension:@"js"] encoding:NSUTF8StringEncoding error:nil];
+ [config.userContentController addUserScript:[[WKUserScript alloc] initWithSource:notice injectionTime:WKUserScriptInjectionTimeAtDocumentStart forMainFrameOnly:NO inContentWorld:world]];
  web=[[WKWebView alloc] initWithFrame:CGRectZero configuration:config];
  web.navigationDelegate=self;web.UIDelegate=self;
  status=[UILabel new];status.numberOfLines=0;status.textColor=rgb(0xd8ddea);status.font=[UIFont systemFontOfSize:14 weight:UIFontWeightMedium];
  bar=[UIProgressView new];bar.progressTintColor=rgb(0xc1fa65);
  UIButton *browser=[self option:@"Open in Browser" action:@selector(openBrowser)];
  UIButton *files=[self option:@"Import from Files" action:@selector(importVideo)];
- options=[[UIStackView alloc] initWithArrangedSubviews:@[browser,files]];
+ retryFile=[self option:@"Retry File" action:@selector(requestFile)];
+ retryFile.hidden=YES;
+ options=[[UIStackView alloc] initWithArrangedSubviews:@[browser,files,retryFile]];
  options.spacing=8;options.distribution=UIStackViewDistributionFillEqually;
  confirm=[[UIStackView alloc] initWithArrangedSubviews:@[[self option:@"Cancel" action:@selector(cancelImport)],[self option:@"Save to Downloads" action:@selector(validateVideo)]]];
  confirm.spacing=8;confirm.distribution=UIStackViewDistributionFillEqually;confirm.hidden=YES;
@@ -121,6 +147,8 @@ extern int WPRemux(const char *,const char *,int (^)(double));
 }
 - (void)retry {
  if(active||checking)return;
+ candidate=nil;fileWindow=0;retryFile.hidden=YES;fileRequest++;
+ self.navigationItem.title=self.title;
  attempt++;[self clearPopup];[self resetButtons];
  status.text=[NSString stringWithFormat:@"%@ · %@\nChoose MP4 or MKV and tap Download. Tap Save when WatchPath receives the file.",self.item[@"title"],self.item[@"label"]];
  handedOff=NO;web.hidden=NO;bar.progress=0;[web loadRequest:self.initial];
@@ -132,15 +160,44 @@ extern int WPRemux(const char *,const char *,int (^)(double));
  self.navigationItem.leftBarButtonItem=[[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemClose target:self action:@selector(close)];
  self.navigationItem.rightBarButtonItem=[[UIBarButtonItem alloc] initWithTitle:@"Restart" style:UIBarButtonItemStylePlain target:self action:@selector(retry)];
 }
+- (void)fileEvent:(id)value {
+ if(active||checking||closed||handedOff)return;
+ if([value isEqual:@YES]){
+  candidate=nil;retryFile.hidden=YES;
+  [self waitingForFile];
+ }else if([value isKindOfClass:NSString.class]&&[value length]<=16384&&fileWindow>NSProcessInfo.processInfo.systemUptime){
+  [self rememberFile:[NSURL URLWithString:value]];
+ }
+}
+- (void)rememberFile:(NSURL*)url {
+ if(!WPFileCandidate(url)||active||checking||closed||handedOff)return;
+ candidate=url;retryFile.hidden=NO;
+ status.text=@"File link received. If Save doesn’t appear, tap Retry File.";
+}
+- (void)requestFile {
+ if(!candidate||active||checking||closed||handedOff||self.presentedViewController)return;
+ NSURL *link=candidate;
+ [self waitingForFile];
+ NSUInteger ticket=++fileRequest;
+ status.text=@"Opening the file directly in WatchPath…";
+ [web startDownloadUsingRequest:[NSURLRequest requestWithURL:link] completionHandler:^(WKDownload *download){
+  if(download&&download==self->active)return;
+  if(ticket!=self->fileRequest||self->closed||self->active||self->checking||self->handedOff){[download cancel:nil];return;}
+  if(!download){[self blocked:@"This link didn’t open. Choose the file again."];return;}
+  [self accept:download];
+ }];
+}
 - (void)waitingForFile {
  if(active||checking||closed||handedOff)return;
+ fileWindow=NSProcessInfo.processInfo.systemUptime+15;
  NSUInteger ticket=++attempt;
- status.text=@"Requesting the file… Complete any check below, then tap Save when WatchPath asks.";
+ status.text=@"Download tapped · Waiting for the file server…";
+ self.navigationItem.title=@"Requesting file…";
  __weak WPTransfer *weak=self;
  dispatch_after(dispatch_time(DISPATCH_TIME_NOW,15*NSEC_PER_SEC),dispatch_get_main_queue(),^{
   WPTransfer *t=weak;
   if(!t||t->attempt!=ticket||t->active||t->checking||t->closed||t->handedOff)return;
-  t->status.text=@"No file received yet. Finish any verification, choose another file or use Open in Browser, then Import from Files.";
+  [t blocked:t->candidate?@"The file didn’t start. Tap Retry File to open it directly.":@"No file link received. Try another quality or use Open in Browser, then Import from Files."];
  });
 }
 - (void)clearPopup {
@@ -148,7 +205,7 @@ extern int WPRemux(const char *,const char *,int (^)(double));
 }
 - (void)blocked:(NSString*)message {
  if(closed||handedOff||active||checking)return;
- attempt++;status.text=message;
+ attempt++;self.navigationItem.title=@"Download · 3.26.2";status.text=message;
 }
 - (void)cancelTransfer {
  closed=YES;[active cancel:nil];[self discard];[self clearPopup];[web stopLoading];
@@ -186,8 +243,9 @@ extern int WPRemux(const char *,const char *,int (^)(double));
 }
 - (void)fail:(NSString*)reason {
  attempt++;
+ if(!systemTransfer)self.navigationItem.title=@"Download · 3.26.2";
  [self discard];status.text=reason;bar.progress=0;
- [self resetButtons];
+ if(!systemTransfer)[self resetButtons];
  WPJob *current=job;job=nil;[current finish:reason];
 }
 - (void)tick {
@@ -199,6 +257,15 @@ extern int WPRemux(const char *,const char *,int (^)(double));
 - (void)webView:(WKWebView*)w decidePolicyForNavigationAction:(WKNavigationAction*)a decisionHandler:(void (^)(WKNavigationActionPolicy))answer {
  NSURL *u=a.request.URL;
  if(closed||active||checking||handedOff){answer(WKNavigationActionPolicyCancel);return;}
+ if([a.request.HTTPMethod isEqual:@"GET"]&&WPFileCandidate(u)&&
+    (a.shouldPerformDownload||fileWindow>NSProcessInfo.processInfo.systemUptime||a.navigationType==WKNavigationTypeLinkActivated)){
+  [self rememberFile:u];
+  if(!a.targetFrame.mainFrame&&![u.host isEqual:@"bingeapi.st"]){
+   // Keep short-lived frames and target=_blank links from destroying their download.
+   answer(WKNavigationActionPolicyCancel);
+   [self requestFile];return;
+  }
+ }
  if(a.shouldPerformDownload&&WPTransferURL(u)){
   [self waitingForFile];answer(WKNavigationActionPolicyDownload);return;
  }
@@ -208,7 +275,7 @@ extern int WPRemux(const char *,const char *,int (^)(double));
  if(w==popup&&[u.absoluteString isEqual:@"about:blank"]){answer(WKNavigationActionPolicyAllow);return;}
  if(a.targetFrame&&!a.targetFrame.mainFrame){
   BOOL ok=WPTransferFrameURL(u);
-  if(!ok&&a.shouldPerformDownload)[self blocked:@"This file server isn’t supported. Open in Browser and import the video from Files."];
+  if(!ok&&(a.shouldPerformDownload||fileWindow>NSProcessInfo.processInfo.systemUptime))[self blocked:@"This file server isn’t supported. Open in Browser and import the video from Files."];
   answer(ok?WKNavigationActionPolicyAllow:WKNavigationActionPolicyCancel);return;
  }
  if(!WPTransferURL(u)){
@@ -265,7 +332,9 @@ extern int WPRemux(const char *,const char *,int (^)(double));
  [self webView:w didFailNavigation:n withError:error];
 }
 - (void)accept:(WKDownload*)d {
+ if(d==active)return;
  if(active||checking||closed||handedOff||self.presentedViewController){[d cancel:nil];return;}
+ fileRequest++;self.navigationItem.title=@"Download · 3.26.2";
  active=d;d.delegate=self;self.navigationItem.rightBarButtonItem.enabled=NO;options.userInteractionEnabled=NO;options.alpha=.45;
  status.text=@"Checking the file and available storage…";
  NSUInteger ticket=++attempt;
@@ -284,7 +353,10 @@ extern int WPRemux(const char *,const char *,int (^)(double));
 - (void)download:(WKDownload*)d decideDestinationUsingResponse:(NSURLResponse*)r suggestedFilename:(NSString*)name completionHandler:(void (^)(NSURL*))answer {
  if(d!=active){answer(nil);return;}
  attempt++;
- if(!WPMediaResponse(r,name)){answer(nil);[self fail:@"This response is not a supported video. Choose an MP4."];return;}
+ if(!WPMediaResponse(r,name)){
+  NSInteger code=[r isKindOfClass:NSHTTPURLResponse.class]?[(NSHTTPURLResponse*)r statusCode]:0;
+  answer(nil);[self fail:code>=400?[NSString stringWithFormat:@"File server returned %ld. Restart and choose a fresh link.",(long)code]:@"The server returned a page instead of a video. Try another file or Open in Browser."];return;
+ }
  expected=r.expectedContentLength;
  NSURL *root=WPFolder();
  NSNumber *free=nil;
@@ -299,12 +371,27 @@ extern int WPRemux(const char *,const char *,int (^)(double));
  }
  filename=name.lastPathComponent;
  file=WPFile(dir,mkv?@"source.mkv":[r.MIMEType isEqual:@"video/quicktime"]?@"video.mov":@"video.mp4");
+ NSURLRequest *direct=WPBackgroundRequest(d.originalRequest,r);
  NSString *info=[NSString stringWithFormat:@"%@ · %@\n\n%@\n%@\n\nCheck that the file matches this episode. Only save videos you can download.",self.item[@"title"],self.item[@"label"],filename,expected>0?WPBytes(expected):@"Size unknown"];
+ info=[info stringByAppendingString:direct?@"\n\nBackground downloads can continue while locked. Reopen WatchPath to finish. If the link expires, try Save in App.":@"\n\nThis link requires the file page. Keep WatchPath open."];
  if(mkv)info=[info stringByAppendingString:@"\n\nMKV needs about twice its size while preparing. Supported video and audio are copied without re-encoding. Import subtitles separately."];
  UIAlertController *ask=[UIAlertController alertControllerWithTitle:@"Save for offline playback?" message:info preferredStyle:UIAlertControllerStyleAlert];
  status.text=@"File ready. Tap Save to start downloading.";
  [ask addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:^(UIAlertAction *a){answer(nil);[self fail:@"Download cancelled."];}]];
- [ask addAction:[UIAlertAction actionWithTitle:@"Save" style:UIAlertActionStyleDefault handler:^(UIAlertAction *a){
+ if(direct){
+  UIAlertAction *background=[UIAlertAction actionWithTitle:@"Save in Background" style:UIAlertActionStyleDefault handler:^(UIAlertAction *a){
+   if(self->active!=d){answer(nil);return;}
+   self->active=nil;
+   NSString *problem=[WPBackground.shared enqueue:direct item:self.item name:self->filename?:@"Video" file:self->file.lastPathComponent expected:self->expected];
+   answer(nil);
+   if(problem){[self fail:problem];return;}
+   self->handedOff=YES;
+   [self discard];[self clearPopup];[self->web stopLoading];
+   [self viewDownloads];
+  }];
+  [ask addAction:background];ask.preferredAction=background;
+ }
+ [ask addAction:[UIAlertAction actionWithTitle:@"Save in App" style:UIAlertActionStyleDefault handler:^(UIAlertAction *a){
   if(self->active!=d){answer(nil);return;}
   // Keep the transfer and its WebKit context alive when the sheet is hidden.
   self->job=[WPJob start:self.item cancel:^{[self cancelTransfer];}];
@@ -397,15 +484,15 @@ extern int WPRemux(const char *,const char *,int (^)(double));
    if(self->closed||self->conversion!=token)return;
    self->conversion=nil;
    if(result!=0){[self fail:result==-2?@"Unsupported MKV tracks. Choose H.264 or HEVC with AAC, AC-3 or E-AC-3 audio.":@"Couldn’t prepare this file. Check storage or choose a different MP4 or MKV."];return;}
-   if(![NSFileManager.defaultManager removeItemAtURL:source error:nil]){[self fail:@"Couldn’t finish preparing the offline copy."];return;}
+   if(!self->systemTransfer&&![NSFileManager.defaultManager removeItemAtURL:source error:nil]){[self fail:@"Couldn’t finish preparing the offline copy."];return;}
    self->file=output;self->expected=0;
    [self validateVideo];
   });
  });
 }
 - (void)showPreparation:(int)percent {
- status.text=[NSString stringWithFormat:@"Preparing MKV for iPhone  ·  %d%%",percent];
- bar.progress=percent/100.f;[job update:status.text fraction:bar.progress];
+ NSString *message=[NSString stringWithFormat:@"Preparing MKV for iPhone  ·  %d%%",percent];
+ status.text=message;bar.progress=percent/100.f;[job update:message fraction:percent/100.];
 }
 - (void)validateVideo {
  confirm.hidden=!job;
@@ -424,7 +511,7 @@ extern int WPRemux(const char *,const char *,int (^)(double));
   }
   [self prepareMKV:file size:size.longLongValue];return;
  }
- [job update:status.text fraction:1];
+ [job update:@"Checking offline playback…" fraction:1];
  AVURLAsset *asset=[AVURLAsset URLAssetWithURL:local options:@{AVURLAssetReferenceRestrictionsKey:@(AVAssetReferenceRestrictionForbidAll)}];
  [asset loadValuesAsynchronouslyForKeys:@[@"playable",@"tracks",@"duration"] completionHandler:^{
   dispatch_async(dispatch_get_main_queue(),^{
@@ -439,6 +526,11 @@ extern int WPRemux(const char *,const char *,int (^)(double));
    if(!root||![record writeToURL:WPFile(self->dir,@"info.plist") atomically:YES]||
       ![NSFileManager.defaultManager moveItemAtURL:self->dir toURL:WPFile(root,self->dir.lastPathComponent) error:nil]){
     [self fail:@"Couldn’t save the video. Check storage."];return;
+   }
+   if(self->systemTransfer){
+    NSURL *saved=WPFile(root,self->dir.lastPathComponent);
+    [NSFileManager.defaultManager removeItemAtURL:WPFile(saved,@"source.mkv") error:nil];
+    [NSFileManager.defaultManager removeItemAtURL:WPFile(saved,WPManifest) error:nil];
    }
    self->checking=NO;self->dir=nil;self->file=nil;self->handedOff=YES;self->options.hidden=YES;self->confirm.hidden=YES;
    self->status.text=@"Saved to Downloads. Available without a connection.";
@@ -622,9 +714,10 @@ static NSURL *WPItemDir(NSDictionary *row){
  [self.tableView reloadData];
 }
 - (NSInteger)tableView:(UITableView*)tv numberOfRowsInSection:(NSInteger)section{return rows.count;}
-- (NSString*)tableView:(UITableView*)tv titleForHeaderInSection:(NSInteger)section{return rows.count?@"Available offline":transfers.count?@"Keep WatchPath open":@"Save a film or episode";}
+- (NSString*)tableView:(UITableView*)tv titleForHeaderInSection:(NSInteger)section{return rows.count?@"Available offline":transfers.count?@"Download tips":@"Save a film or episode";}
 - (NSString*)tableView:(UITableView*)tv titleForFooterInSection:(NSInteger)section{
- NSString *hint=rows.count?@"Tap a video to play, add subtitles or remove it. Swipe left to delete.":@"Choose an MP4 or MKV in the player, complete the provider’s check and tap Save. Keep WatchPath open until the video is ready.";
+ NSString *hint=rows.count?@"Tap a video to play, add subtitles or remove it. Swipe left to delete.":@"Choose an MP4 or MKV in the player and complete the provider’s check.";
+ if(transfers.count||!rows.count)hint=[hint stringByAppendingString:@"\n\nBackground downloads can continue while locked. Don’t swipe WatchPath away. Return to finish preparing the video. For in-app downloads, keep WatchPath open."];
  return [hint stringByAppendingString:@"\n\nMKV preparation uses FFmpeg under LGPL 2.1 or later. Source and license are in the app’s Notices folder."];
 }
 - (UITableViewCell*)tableView:(UITableView*)tv cellForRowAtIndexPath:(NSIndexPath*)path {

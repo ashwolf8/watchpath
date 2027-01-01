@@ -8,6 +8,21 @@ static BOOL WPPickerURL(NSURL *u){
 static BOOL WPTransferURL(NSURL *u){
  return WPHTTPS(u)&&([u.host isEqual:@"bingeapi.st"]||[u.host isEqual:@"111477.xyz"]||[u.host hasSuffix:@".111477.xyz"]);
 }
+static BOOL WPFileCandidate(NSURL *u){
+ if(!WPTransferURL(u)||WPPickerURL(u)||[u.path hasPrefix:@"/embed/"])return NO;
+ return ![u.host isEqual:@"bingeapi.st"]||[@[@"mp4",@"mov",@"m4v",@"mkv"] containsObject:u.pathExtension.lowercaseString]||[u.path containsString:@"/file/"];
+}
+// Only repeat a direct GET after the user has confirmed the file. Background
+// sessions follow redirects automatically, so never forward browser headers.
+static NSURLRequest *WPBackgroundRequest(NSURLRequest *original,NSURLResponse *response){
+ if(![original.HTTPMethod isEqual:@"GET"]||original.HTTPBody||original.HTTPBodyStream||
+    !WPTransferURL(original.URL)||!WPTransferURL(response.URL)||WPPickerURL(response.URL)||
+    [original valueForHTTPHeaderField:@"Authorization"]||[original valueForHTTPHeaderField:@"Range"])return nil;
+ NSMutableURLRequest *request=[NSMutableURLRequest requestWithURL:response.URL];
+ request.HTTPShouldHandleCookies=NO;
+ request.cachePolicy=NSURLRequestReloadIgnoringLocalCacheData;
+ return request;
+}
 // The verification widget uses local documents as subframes only.
 static BOOL WPTransferFrameURL(NSURL *u){
  return WPTransferURL(u)||[u.absoluteString isEqual:@"about:blank"]||[u.absoluteString isEqual:@"about:srcdoc"]||
@@ -51,6 +66,7 @@ static NSString *const WPTransferProgress=@"WPTransferProgress";
 @property(nonatomic,assign) double fraction;
 @property(nonatomic,copy) void (^cancel)(void);
 @property(nonatomic,assign) BOOL failed;
+@property(nonatomic,assign) BOOL backgroundDownload;
 @end
 @implementation WPJob
 + (NSMutableArray<WPJob*>*)all {
@@ -86,7 +102,8 @@ static NSString *const WPTransferProgress=@"WPTransferProgress";
  double fraction=total>0?MIN(1.,(double)count/total):-1;
  NSString *done=[NSByteCountFormatter stringFromByteCount:count countStyle:NSByteCountFormatterCountStyleFile];
  NSString *detail=total>0?[NSString stringWithFormat:@"%ld%%  ·  %@ of %@",(long)(100*fraction),done,[NSByteCountFormatter stringFromByteCount:total countStyle:NSByteCountFormatterCountStyleFile]]:[done stringByAppendingString:@" received"];
- [self update:detail fraction:fraction];
+ NSString *mode=self.backgroundDownload?@"Background  ·  ":@"In app  ·  ";
+ [self update:[mode stringByAppendingString:detail] fraction:fraction];
 }
 - (void)finish:(NSString*)reason {
  if(reason){self.failed=YES;self.message=reason;}
