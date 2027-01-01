@@ -259,8 +259,8 @@ function mainNavigation(){
   ['Movies','film',()=> 'catalog:movie'],
   ['TV Shows','tv',()=> 'catalog:tv'],
   ['Anime','sparkles',()=> 'catalog:anime'],
-  ['Library','bookmark',()=>openLibrary(),screen==='Library'||screen==='Stats'],
   ['Downloads','arrow.down.circle',()=> 'downloads'],
+  ['Library','bookmark',()=>openLibrary(),screen==='Library'||screen==='Stats'],
   ['Schedule','calendar',()=> 'catalog:schedule']
  ]
  const row={top:y,items:items.map(([title,symbol,fn,selected])=>[title,symbol,actions.push(fn)-1,!!selected])}

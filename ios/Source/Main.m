@@ -1355,6 +1355,7 @@ static NSString *readFile(NSString *n,NSString *type){
 @end
 @implementation AppDelegate
 - (BOOL)application:(UIApplication *)app didFinishLaunchingWithOptions:(NSDictionary *)options {
+ WPClearInterruptedTransfers();
  UNUserNotificationCenter.currentNotificationCenter.delegate=self;return YES;
 }
 - (void)userNotificationCenter:(UNUserNotificationCenter *)center willPresentNotification:(UNNotification *)notification withCompletionHandler:(void (^)(UNNotificationPresentationOptions))done {

@@ -12,6 +12,14 @@ static NSURL *WPFolder(void) {
  return dir;
 }
 static NSURL *WPFile(NSURL *dir,NSString *name){return [dir URLByAppendingPathComponent:name];}
+// Stage transfers outside the library so a force-quit leaves no visible or
+// permanently allocated partial video. One foreground scene owns transfers.
+static NSURL *WPStaging(void){
+ return [NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:@"WatchPathTransfers"] isDirectory:YES];
+}
+static void WPClearInterruptedTransfers(void){
+ [NSFileManager.defaultManager removeItemAtURL:WPStaging() error:nil];
+}
 static NSString *WPBytes(long long n){return [NSByteCountFormatter stringFromByteCount:n countStyle:NSByteCountFormatterCountStyleFile];}
 static void WPAlert(UIViewController *vc,NSString *title,NSString *why){
  UIAlertController *a=[UIAlertController alertControllerWithTitle:title message:why preferredStyle:UIAlertControllerStyleAlert];
@@ -106,7 +114,10 @@ static BOOL WPMediaResponse(NSURLResponse *r,NSString *name){
   BOOL ok=WPTransferURL(u)||[u.absoluteString isEqual:@"about:blank"]||(WPHTTPS(u)&&[u.host isEqual:@"challenges.cloudflare.com"]);
   answer(ok?WKNavigationActionPolicyAllow:WKNavigationActionPolicyCancel);return;
  }
- if(!WPTransferURL(u)){answer(WKNavigationActionPolicyCancel);return;}
+ if(!WPTransferURL(u)){
+  if(a.targetFrame)status.text=@"This server isn’t supported. Restart and choose an MP4 from a supported server.";
+  answer(WKNavigationActionPolicyCancel);return;
+ }
  if(!a.targetFrame){answer(WKNavigationActionPolicyCancel);[w loadRequest:a.request];return;}
  answer(WKNavigationActionPolicyAllow);
 }
@@ -144,8 +155,8 @@ static BOOL WPMediaResponse(NSURLResponse *r,NSString *name){
  if(!root||(free&&free.longLongValue<MAX(0,expected)+67108864LL)){
   answer(nil);[self fail:@"There isn’t enough storage. Remove a download or choose a smaller file."];return;
  }
- dir=[root URLByAppendingPathComponent:NSUUID.UUID.UUIDString isDirectory:YES];
- if(![NSFileManager.defaultManager createDirectoryAtURL:dir withIntermediateDirectories:NO attributes:nil error:nil]){
+ dir=[WPStaging() URLByAppendingPathComponent:NSUUID.UUID.UUIDString isDirectory:YES];
+ if(![NSFileManager.defaultManager createDirectoryAtURL:dir withIntermediateDirectories:YES attributes:@{NSFileProtectionKey:NSFileProtectionCompleteUntilFirstUserAuthentication} error:nil]){
   answer(nil);[self fail:@"Can’t open local storage."];return;
  }
  filename=name.lastPathComponent;
@@ -181,7 +192,11 @@ static BOOL WPMediaResponse(NSURLResponse *r,NSString *name){
    }
    NSMutableDictionary *record=[self.item mutableCopy];
    [record addEntriesFromDictionary:@{@"bytes":size,@"duration":@(duration),@"file":local.lastPathComponent,@"name":self->filename?:@"Video",@"date":NSDate.date}];
-   if(![record writeToURL:WPFile(self->dir,@"info.plist") atomically:YES]){[self fail:@"Couldn’t save the video. Check storage."];return;}
+   NSURL *root=WPFolder();
+   if(!root||![record writeToURL:WPFile(self->dir,@"info.plist") atomically:YES]||
+      ![NSFileManager.defaultManager moveItemAtURL:self->dir toURL:WPFile(root,self->dir.lastPathComponent) error:nil]){
+    [self fail:@"Couldn’t save the video. Check storage."];return;
+   }
    self->checking=NO;self->dir=nil;self->file=nil;
    self->status.text=@"Saved to Downloads. Available without a connection.";
    [self->web stopLoading];self->web.hidden=YES;
@@ -203,7 +218,7 @@ static double WPTime(NSString *value){
 static NSArray *WPCues(NSString *text){
  if(!text.length)return @[];
  NSString *normalized=[[text stringByReplacingOccurrencesOfString:@"\r\n" withString:@"\n"] stringByReplacingOccurrencesOfString:@"\r" withString:@"\n"];
- NSRegularExpression *re=[NSRegularExpression regularExpressionWithPattern:@"^\\s*([0-9:. ,]+)\\s+-->\\s+([0-9:.,]+)" options:0 error:nil];
+ NSRegularExpression *re=[NSRegularExpression regularExpressionWithPattern:@"^\\s*((?:\\d+:)?\\d{2}:\\d{2}[.,]\\d{1,3})\\s+-->\\s+((?:\\d+:)?\\d{2}:\\d{2}[.,]\\d{1,3})" options:0 error:nil];
  NSMutableArray *cues=[NSMutableArray array];
  for(NSString *block in [normalized componentsSeparatedByString:@"\n\n"]){
   NSArray *lines=[block componentsSeparatedByString:@"\n"];
@@ -271,7 +286,8 @@ static NSURL *WPItemDir(NSDictionary *row){
 - (void)refresh {
  rows=[NSMutableArray array];long long bytes=0;
  NSURL *root=WPFolder();
- for(NSURL *dir in [NSFileManager.defaultManager contentsOfDirectoryAtURL:root includingPropertiesForKeys:nil options:0 error:nil]){
+ NSArray *files=root?[NSFileManager.defaultManager contentsOfDirectoryAtURL:root includingPropertiesForKeys:nil options:0 error:nil]:@[];
+ for(NSURL *dir in files){
   NSMutableDictionary *r=[NSMutableDictionary dictionaryWithContentsOfURL:WPFile(dir,@"info.plist")];
   if(![r[@"scope"] isEqual:self.scope]||![@[@"video.mp4",@"video.mov"] containsObject:r[@"file"]])continue;
   r[@"uuid"]=dir.lastPathComponent;
@@ -395,7 +411,7 @@ static NSURL *WPItemDir(NSDictionary *row){
  }];
  screen.modalPresentationStyle=UIModalPresentationFullScreen;
  [self presentViewController:screen animated:YES completion:^{
-  if(seconds)[media seekToTime:CMTimeMake(seconds,1) toleranceBefore:kCMTimeZero toleranceAfter:kCMTimeZero completionHandler:^(BOOL ok){if(ok)[weak resume];}];
+  if(seconds)[media seekToTime:CMTimeMake(seconds,1) toleranceBefore:kCMTimeZero toleranceAfter:kCMTimeZero completionHandler:^(BOOL ok){[weak resume];}];
   else [weak resume];
  }];
 }
@@ -433,5 +449,3 @@ static NSURL *WPItemDir(NSDictionary *row){
  [self handle:a web:web];return nil;
 }
 @end
-
-
