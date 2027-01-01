@@ -10,6 +10,8 @@ xcrun --sdk macosx clang -fobjc-arc Tests/TransferPolicy.m -framework Foundation
 app="$tmp/Payload/WatchPath.app"
 mkdir -p "$app"
 cp -R Resources/. "$app/"
-xcrun --sdk iphoneos clang -arch arm64 -miphoneos-version-min=16.0 -fobjc-arc -fblocks -Oz Source/Main.m -framework UserNotifications -framework UIKit -framework CoreGraphics -framework Foundation -framework AuthenticationServices -framework WebKit -framework JavaScriptCore -framework QuartzCore -framework AVFoundation -framework AVKit -framework LocalAuthentication -framework UniformTypeIdentifiers -framework CoreMedia -Wl,-adhoc_codesign -o "$app/WatchPath"
+source remux.sh
+xcrun --sdk iphoneos clang -arch arm64 -miphoneos-version-min=16.0 -fobjc-arc -fblocks -Oz -c Source/Main.m -o "$kit/Main.o"
+xcrun --sdk iphoneos clang -arch arm64 -miphoneos-version-min=16.0 "$kit/Main.o" "$kit/Remux.o" -L"$phone/libavformat" -L"$phone/libavcodec" -L"$phone/libavutil" "${libs[@]}" -framework UserNotifications -framework UIKit -framework CoreGraphics -framework Foundation -framework AuthenticationServices -framework WebKit -framework JavaScriptCore -framework QuartzCore -framework AVFoundation -framework AVKit -framework LocalAuthentication -framework UniformTypeIdentifiers -framework CoreMedia -Wl,-dead_strip -Wl,-adhoc_codesign -o "$app/WatchPath"
 (cd "$tmp" && zip -qr -n .webp watchpath.ipa Payload)
 mv "$tmp/watchpath.ipa" .
