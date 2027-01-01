@@ -624,6 +624,21 @@ static NSURL *WPItemDir(NSDictionary *row){
  if(![uid isKindOfClass:NSString.class]||![[NSUUID alloc] initWithUUIDString:uid])return nil;
  return WPFile(WPFolder(),uid);
 }
+// UIKit can extend a grouped table header beyond the visible table. Size its
+// content to the intersection with the viewport, including after rotation.
+@interface WPDownloadsHeader : UIView
+@property(nonatomic,weak) UITableView *table;
+@property(nonatomic,strong) UIView *content;
+@end
+@implementation WPDownloadsHeader
+- (void)layoutSubviews {
+ [super layoutSubviews];
+ CGRect visible=[self convertRect:self.table.bounds fromView:self.table];
+ CGFloat left=MAX(0,CGRectGetMinX(visible));
+ CGFloat right=MIN(CGRectGetWidth(self.bounds),CGRectGetMaxX(visible));
+ if(right>left)self.content.frame=CGRectMake(left,0,right-left,CGRectGetHeight(self.bounds));
+}
+@end
 @interface WPLibrary : UITableViewController <UIDocumentPickerDelegate>
 @property(nonatomic,copy) NSString *scope;
 @property(nonatomic,copy) NSDictionary *(^position)(NSDictionary *);
@@ -646,7 +661,10 @@ static NSURL *WPItemDir(NSDictionary *row){
  [super viewDidLoad];self.title=@"Downloads";
  self.view.backgroundColor=rgb(0x090b10);
  self.tableView.contentInsetAdjustmentBehavior=UIScrollViewContentInsetAdjustmentNever;
- UIView *header=[[UIView alloc] initWithFrame:CGRectMake(0,0,CGRectGetWidth(self.view.bounds),82)];
+ WPDownloadsHeader *container=[[WPDownloadsHeader alloc] initWithFrame:CGRectMake(0,0,CGRectGetWidth(self.view.bounds),82)];
+ container.table=self.tableView;
+ UIView *header=[[UIView alloc] initWithFrame:container.bounds];
+ container.content=header;[container addSubview:header];
  UILabel *title=[[UILabel alloc] initWithFrame:CGRectMake(16,10,CGRectGetWidth(header.bounds)-32,36)];
  title.autoresizingMask=UIViewAutoresizingFlexibleWidth;
  title.text=@"Downloads";title.font=[UIFont systemFontOfSize:26 weight:UIFontWeightBold];
@@ -655,7 +673,7 @@ static NSURL *WPItemDir(NSDictionary *row){
  diskUsage=[[UILabel alloc] initWithFrame:CGRectMake(16,48,CGRectGetWidth(header.bounds)-32,24)];
  diskUsage.autoresizingMask=UIViewAutoresizingFlexibleWidth;diskUsage.adjustsFontSizeToFitWidth=YES;
  diskUsage.textColor=rgb(0xb3bece);diskUsage.font=[UIFont systemFontOfSize:14];
- [header addSubview:diskUsage];self.tableView.tableHeaderView=header;
+ [header addSubview:diskUsage];self.tableView.tableHeaderView=container;
  [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(background:) name:UIApplicationWillResignActiveNotification object:nil];
  [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(jobsChanged:) name:WPTransfersChanged object:nil];
  [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(progressChanged:) name:WPTransferProgress object:nil];
@@ -664,6 +682,10 @@ static NSURL *WPItemDir(NSDictionary *row){
 - (void)jobsChanged:(NSNotification*)note {
  WPJob *record=note.object;
  if([record.item[@"scope"] isEqual:self.scope])[self refresh];
+}
+- (void)viewDidLayoutSubviews {
+ [super viewDidLayoutSubviews];
+ [self.tableView.tableHeaderView setNeedsLayout];
 }
 - (void)progressChanged:(NSNotification*)note {
  NSUInteger i=[transfers indexOfObjectIdenticalTo:note.object];
@@ -681,12 +703,12 @@ static NSURL *WPItemDir(NSDictionary *row){
 - (void)rebuildTransfers {
  transfers=[WPJob forScope:self.scope];
  [cards removeFromSuperview];
- UIView *header=self.tableView.tableHeaderView;
- CGFloat w=CGRectGetWidth(header.bounds),y=0;
+ WPDownloadsHeader *header=(WPDownloadsHeader*)self.tableView.tableHeaderView;
+ CGFloat w=CGRectGetWidth(header.content.bounds),y=0;
  cards=[[UIView alloc] initWithFrame:CGRectMake(0,82,w,0)];
  cards.autoresizingMask=UIViewAutoresizingFlexibleWidth;
  for(WPJob *record in transfers){
-  CGFloat h=record.failed?138:110;
+  CGFloat h=record.failed?148:record.retryInApp?158:110;
   UIView *card=[[UIView alloc] initWithFrame:CGRectMake(16,y,w-32,h)];
   card.backgroundColor=rgb(0x1a202c);card.layer.cornerRadius=16;
   card.autoresizingMask=UIViewAutoresizingFlexibleWidth;
@@ -699,7 +721,7 @@ static NSURL *WPItemDir(NSDictionary *row){
   [cancel setTitle:record.failed?@"Dismiss":@"Cancel" forState:UIControlStateNormal];
   cancel.tag=[transfers indexOfObjectIdenticalTo:record]+100;
   [cancel addTarget:self action:@selector(cancelJob:) forControlEvents:UIControlEventTouchUpInside];[card addSubview:cancel];
-  UILabel *detail=[[UILabel alloc] initWithFrame:CGRectMake(14,49,w-60,record.failed?81:35)];
+  UILabel *detail=[[UILabel alloc] initWithFrame:CGRectMake(14,49,w-60,record.failed?90:record.retryInApp?49:35)];
   detail.numberOfLines=0;detail.font=[UIFont monospacedDigitSystemFontOfSize:14 weight:UIFontWeightMedium];detail.tag=1;
   detail.adjustsFontSizeToFitWidth=YES;detail.minimumScaleFactor=.8;
   detail.autoresizingMask=UIViewAutoresizingFlexibleWidth;[card addSubview:detail];
@@ -707,11 +729,28 @@ static NSURL *WPItemDir(NSDictionary *row){
   line.frame=CGRectMake(14,89,w-60,6);line.autoresizingMask=UIViewAutoresizingFlexibleWidth;
   line.progressTintColor=rgb(0xc1fa65);line.tag=2;[card addSubview:line];
   UIActivityIndicatorView *spinner=[[UIActivityIndicatorView alloc] initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleMedium];
-  spinner.center=CGPointMake(24,92);spinner.tag=3;[card addSubview:spinner];
+  spinner.center=CGPointMake(24,record.retryInApp?126:92);spinner.tag=3;[card addSubview:spinner];
+  if(record.retryInApp){
+   UIButton *retry=[UIButton buttonWithType:UIButtonTypeSystem];
+   retry.frame=CGRectMake(48,104,w-96,44);
+   retry.autoresizingMask=UIViewAutoresizingFlexibleWidth;
+   retry.backgroundColor=rgb(0x303947);retry.layer.cornerRadius=11;
+   [retry setTitle:@"Retry in App" forState:UIControlStateNormal];
+   retry.tag=cancel.tag;
+   [retry addTarget:self action:@selector(retryInApp:) forControlEvents:UIControlEventTouchUpInside];
+   [card addSubview:retry];
+  }
   [cards addSubview:card];[self updateCard:card job:record];y+=h+10;
  }
- cards.frame=CGRectMake(0,82,w,y);[header addSubview:cards];
- header.frame=CGRectMake(0,0,w,82+y);self.tableView.tableHeaderView=header;
+ cards.frame=CGRectMake(0,82,w,y);[header.content addSubview:cards];
+ CGRect frame=header.frame;frame.size.height=82+y;header.frame=frame;
+ self.tableView.tableHeaderView=header;[header setNeedsLayout];
+}
+- (void)retryInApp:(UIButton*)button {
+ NSInteger i=button.tag-100;
+ if(i<0||i>=transfers.count)return;
+ void (^retry)(void)=transfers[i].retryInApp;
+ if(retry)retry();
 }
 - (void)cancelJob:(UIButton*)button {
  NSUInteger index=button.tag-100;

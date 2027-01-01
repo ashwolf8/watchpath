@@ -6,6 +6,8 @@
 @property(nonatomic,assign) NSUInteger taskIdentifier;
 @property(nonatomic,copy) NSString *taskDescription;
 @property(nonatomic,strong) NSURLResponse *response;
+@property(nonatomic,strong) NSURLRequest *originalRequest;
+@property(nonatomic,assign) int64_t countOfBytesReceived,countOfBytesExpectedToReceive;
 @property(nonatomic,assign) BOOL resumed,cancelled;
 @end
 @implementation WPTestDownload
@@ -18,7 +20,7 @@
 @implementation WPTestSession
 - (WPTestDownload*)downloadTaskWithRequest:(NSURLRequest*)r {
  WPTestDownload *task=[WPTestDownload new];task.taskIdentifier=self.latest.taskIdentifier+1;
- self.latest=task;return task;
+ task.originalRequest=r;self.latest=task;return task;
 }
 @end
 int main(void){
@@ -56,7 +58,15 @@ int main(void){
   assert(task.resumed);
   WPPending *entry=manager.pending[@1];
   assert(![entry.record.description containsString:@"temporary"]&&![entry.record.description containsString:@"private"]);
+  [entry report:0 total:-1];
+  assert(!entry.lastUpdate&&[entry.job.message containsString:@"Connecting"]);
+  [manager offerRetry:entry];
+  assert(entry.job.retryInApp);
+  void (^delayedTap)(void)=entry.job.retryInApp;
   [manager URLSession:nil downloadTask:(id)task didWriteData:6 totalBytesWritten:6 totalBytesExpectedToWrite:12];
+  delayedTap();
+  assert(!entry.job.retryInApp&&!task.cancelled);
+  [entry report:0 total:-1];
   assert(entry.job.fraction==0.5&&[entry.job.message containsString:@"Background"]);
   assert(![entry accepts:video size:11]);
   task.response=video;
@@ -83,6 +93,12 @@ int main(void){
   assert(![relaunched enqueue:direct item:item name:@"test.mp4" file:@"video.mp4" expected:12]);
   WPJob *job=[WPJob matching:item];job.cancel();
   assert(transport.latest.cancelled&&!relaunched.pending.count&&![WPJob matching:item]);
+  relaunched.inApp=YES;
+  assert(![relaunched enqueue:direct item:item name:@"test.mp4" file:@"video.mp4" expected:-1]);
+  [relaunched offerRetry:relaunched.pending.allValues.firstObject];
+  assert([WPJob matching:item].failed&&transport.latest.cancelled&&![WPJob matching:item].retryInApp);
+  [[WPJob matching:item] finish:nil];
+  puts("Zero-byte wake, retry expiry and concurrent first-byte protection passed.");
   [fm removeItemAtURL:root error:nil];
   puts("Background handoff, lock, relaunch, expiry, cancellation and progress tests passed.");
  }

@@ -100,6 +100,7 @@ static NSString *const WPTransferProgress=@"WPTransferProgress";
 @property(nonatomic,copy) NSString *message;
 @property(nonatomic,assign) double fraction;
 @property(nonatomic,copy) void (^cancel)(void);
+@property(nonatomic,copy) void (^retryInApp)(void);
 @property(nonatomic,assign) BOOL failed;
 @property(nonatomic,assign) BOOL backgroundDownload;
 @end
@@ -141,6 +142,7 @@ static NSString *const WPTransferProgress=@"WPTransferProgress";
  [self update:[mode stringByAppendingString:detail] fraction:fraction];
 }
 - (void)finish:(NSString*)reason {
+ self.retryInApp=nil;
  if(reason){self.failed=YES;self.message=reason;}
  else [WPJob.all removeObject:self];
  self.cancel=nil;[self changed];

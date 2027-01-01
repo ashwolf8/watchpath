@@ -37,9 +37,27 @@ int main(int argc, const char **argv){
     [job finish:nil];
    }
   }
+  // Simulate the wait threshold after an activation callback with zero bytes.
+  saved=NO;
+  NSURLRequest *stalled=WPDirectRequest([NSURLRequest requestWithURL:[base URLByAppendingPathComponent:@"stall"]]);
+  assert(![manager enqueue:stalled item:item name:@"video.mp4" file:@"video.mp4" expected:-1]);
+  [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.5]];
+  [manager activate];
+  [manager offerRetry:manager.pending.allValues.firstObject];
+  WPJob *waiting=[WPJob matching:item];
+  assert(waiting.retryInApp);
+  void (^retry)(void)=waiting.retryInApp;
+  retry();
+  assert(!manager.pending.count&&manager.retryManager.pending.count==1);
+  NSDate *deadline=[NSDate dateWithTimeIntervalSinceNow:8];
+  while(!saved&&deadline.timeIntervalSinceNow>0)
+   [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.05]];
+  assert(saved&&![WPJob matching:item]);
+  [manager.retryManager.session invalidateAndCancel];
   [manager.session invalidateAndCancel];
   [NSFileManager.defaultManager removeItemAtURL:manager.root error:nil];
   puts("Native download of 1048576 bytes matched byte for byte.");
+  puts("Stalled transfer cancelled and retried in the foreground with matching bytes.");
  }
  return 0;
 }

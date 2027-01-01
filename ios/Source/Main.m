@@ -899,7 +899,7 @@ static NSString *readFile(NSString *n,NSString *type){
  void (^open)(void)=^{
   WatchPathController *c=weak;
   if(!c||c->routeVersion!=ticket||c.presentedViewController||![scope isEqual:[[c run:@"travelOwner"] toString]])return;
-  WPLibrary *list=[[WPLibrary alloc] initWithStyle:UITableViewStyleInsetGrouped];
+  WPLibrary *list=[[WPLibrary alloc] initWithStyle:UITableViewStyleGrouped];
   list.scope=scope;
   list.position=^NSDictionary*(NSDictionary *item){
    WatchPathController *live=weak;
