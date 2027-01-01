@@ -260,6 +260,7 @@ function mainNavigation(){
   ['TV Shows','tv',()=> 'catalog:tv'],
   ['Anime','sparkles',()=> 'catalog:anime'],
   ['Library','bookmark',()=>openLibrary(),screen==='Library'||screen==='Stats'],
+  ['Downloads','arrow.down.circle',()=> 'downloads'],
   ['Schedule','calendar',()=> 'catalog:schedule']
  ]
  const row={top:y,items:items.map(([title,symbol,fn,selected])=>[title,symbol,actions.push(fn)-1,!!selected])}
@@ -677,6 +678,50 @@ function personalState(kind){
  return info
 }
 function historyOwner(){return (owner||'guest')+(profileId==='main'?'':':'+profileId)}
+// Media stays on this device. Only checkpoints enter the existing sync outbox.
+function travelOwner(){return profileId==='main'?(owner||'guest'):''}
+function travelItem(path,title,film,index){
+ const scope=travelOwner()
+ if(!scope||typeof path!=='string'||typeof title!=='string')return null
+ const match=/^(?:movie\/((?:tt)?[1-9]\d{0,9}|tt0\d{4,9})|tv\/((?:tt)?[1-9]\d{0,9}|tt0\d{4,9})\/([1-9]\d{0,3})\/([1-9]\d{0,4}))$/.exec(path)
+ if(!match)return null
+ const s=+match[3]||0,n=+match[4]||0
+ if(film){
+  if(!F[film]||!Number.isInteger(index))return null
+  const data=JSON.parse(playback(film))
+  if(!data||data.list[index]?.path!==path)return null
+  return {scope,path,film,index,title:data.title,label:s?'S'+s+' E'+n:'Movie'}
+ }
+ if((match[1]||match[2]).startsWith('tt'))return null
+ const key=watchProgress.key(s?'t'+match[2]:'m'+match[1],s,n)
+ return {scope,path,key,title:title.split(' · Episode ')[0].trim().slice(0,100),label:s?'S'+s+' E'+n:'Movie'}
+}
+function travelPosition(item){
+ if(!item.scope||travelOwner()!==item.scope)return null
+ if(item.film){
+  const f=F[item.film]
+  if(!f)return null
+  const k=item.film+':'+(f.episodes?item.index+1:0)
+  return {seconds:position(f,item.index),duration:state['p:length:'+k]||0}
+ }
+ const [id,s,n]=item.key.split('-')
+ const p=watchProgress.get(watchProgress.parse(catalogSaves()),id,+s,+n)
+ return {seconds:p&&!p.done?p.seconds:0,duration:p?.duration||0}
+}
+function travelSave(item,seconds,duration,ended){
+ if(!item.scope||travelOwner()!==item.scope||!Number.isSafeInteger(seconds)||seconds<0||
+    !Number.isSafeInteger(duration)||duration<=0||duration>=86400||seconds>duration)return false
+ if(ended)seconds=0
+ if(item.film){
+  if(!F[item.film])return false
+  savePosition(item.film,item.index,seconds,duration,0)
+  if(ended)finishVideo(item.film,item.index)
+  return true
+ }
+ const old=watchProgress.parse(catalogSaves()).get(item.key)
+ return catalogWrite(item.key,JSON.stringify({...old,timed:true,title:item.title.slice(0,80),
+  seconds,done:!!ended,at:Math.max(Date.now(),(old?.at||0)+1),duration}))
+}
 function catalogState(kind){
  const saved=catalogSaves()
  let selected=null

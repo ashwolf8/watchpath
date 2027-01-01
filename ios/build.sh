@@ -8,6 +8,6 @@ xcrun --sdk macosx clang Tests/NoticeSwipe.c -o "$tmp/notice-tests"
 app="$tmp/Payload/WatchPath.app"
 mkdir -p "$app"
 cp -R Resources/. "$app/"
-xcrun --sdk iphoneos clang -arch arm64 -miphoneos-version-min=16.0 -fobjc-arc -fblocks -Oz Source/Main.m -framework UserNotifications -framework UIKit -framework CoreGraphics -framework Foundation -framework AuthenticationServices -framework WebKit -framework JavaScriptCore -framework QuartzCore -Wl,-adhoc_codesign -o "$app/WatchPath"
+xcrun --sdk iphoneos clang -arch arm64 -miphoneos-version-min=16.0 -fobjc-arc -fblocks -Oz Source/Main.m -framework UserNotifications -framework UIKit -framework CoreGraphics -framework Foundation -framework AuthenticationServices -framework WebKit -framework JavaScriptCore -framework QuartzCore -framework AVFoundation -framework AVKit -framework LocalAuthentication -framework UniformTypeIdentifiers -framework CoreMedia -Wl,-adhoc_codesign -o "$app/WatchPath"
 (cd "$tmp" && zip -qr -n .webp watchpath.ipa Payload)
 mv "$tmp/watchpath.ipa" .

@@ -21,7 +21,9 @@ static UIColor *rgb(unsigned n){if(n==0xc1fa65)n=themeAccent;return [UIColor col
 static NSString *readFile(NSString *n,NSString *type){
  NSString *path=[[NSBundle mainBundle] pathForResource:n ofType:type]; return path?[NSString stringWithContentsOfFile:path encoding:4 error:0]:0;
 }
+#import "Downloads.h"
 @interface WPPlayer : UIViewController <WKScriptMessageHandler,WKNavigationDelegate>
+@property(nonatomic,strong) WPDownloadHook *downloads;
 @property(nonatomic) BOOL opened;
 @property(nonatomic,copy) NSString *payload;
 @property(nonatomic,copy) void (^finished)(id);
@@ -38,6 +40,7 @@ static NSString *readFile(NSString *n,NSString *type){
  [config.userContentController addScriptMessageHandler:self name:@"finished"];
  self.player=[[WKWebView alloc] initWithFrame:CGRectZero configuration:config];
  self.player.navigationDelegate=self;
+ self.player.UIDelegate=self.downloads;
  self.player.opaque=NO;
  self.player.backgroundColor=self.view.backgroundColor;
  self.player.translatesAutoresizingMaskIntoConstraints=NO;
@@ -63,6 +66,7 @@ static NSString *readFile(NSString *n,NSString *type){
  [self.player loadHTMLString:html baseURL:[NSURL URLWithString:@"https://getwatchpath.com/"]];
 }
 - (void)webView:(WKWebView*)web decidePolicyForNavigationAction:(WKNavigationAction*)action decisionHandler:(void (^)(WKNavigationActionPolicy))decision {
+ if([self.downloads handle:action web:web]){decision(WKNavigationActionPolicyCancel);return;}
  NSURL *u=action.request.URL;
  BOOL top=action.targetFrame.mainFrame;
  BOOL initial=!self.opened;
@@ -84,6 +88,7 @@ static NSString *readFile(NSString *n,NSString *type){
 
 // Profile and playback messages are validated in catalogWrite before reaching native storage.
 @interface WPCatalog : UIViewController <WKScriptMessageHandler,WKNavigationDelegate>
+@property(nonatomic,strong) WPDownloadHook *downloads;
 @property(nonatomic,strong) WKWebView *web;
 @property(nonatomic,copy) NSString *initial;
 @property(nonatomic,strong) UITextView *offlineView;
@@ -106,9 +111,14 @@ static NSString *readFile(NSString *n,NSString *type){
  cfg.mediaTypesRequiringUserActionForPlayback=WKAudiovisualMediaTypeNone;
  cfg.websiteDataStore=WKWebsiteDataStore.nonPersistentDataStore;
  [cfg.userContentController addScriptMessageHandler:self name:@"catalog"];
+ // The hosted catalog sets sandbox before inserting its player. The native
+ // navigation delegate still rejects all new windows except the download sheet.
+ NSString *popup=@"(()=>{if(location.origin!=='https://getwatchpath.com'||!location.pathname.startsWith('/catalog/'))return;const p=HTMLIFrameElement.prototype,attr=p.setAttribute;p.setAttribute=function(k,v){if(k==='sandbox'&&v==='allow-scripts allow-same-origin allow-presentation'&&this.allowFullscreen&&this.referrerPolicy==='strict-origin')v+=' allow-popups';return attr.call(this,k,v)}})()";
+ [cfg.userContentController addUserScript:[[WKUserScript alloc] initWithSource:popup injectionTime:WKUserScriptInjectionTimeAtDocumentStart forMainFrameOnly:YES]];
  self.web=[[WKWebView alloc] initWithFrame:self.view.bounds configuration:cfg];
  self.web.autoresizingMask=UIViewAutoresizingFlexibleWidth|UIViewAutoresizingFlexibleHeight;
  self.web.navigationDelegate=self;
+ self.web.UIDelegate=self.downloads;
  self.web.opaque=NO;
  [self.view addSubview:self.web];
  [self loadCatalog];
@@ -146,6 +156,7 @@ static NSString *readFile(NSString *n,NSString *type){
  if(error.code!=NSURLErrorCancelled)[self showOffline];
 }
 - (void)webView:(WKWebView*)w decidePolicyForNavigationAction:(WKNavigationAction*)a decisionHandler:(void (^)(WKNavigationActionPolicy))answer {
+ if([self.downloads handle:a web:w]){answer(WKNavigationActionPolicyCancel);return;}
  NSURL *u=a.request.URL;
  BOOL https=[u.scheme isEqualToString:@"https"];
  BOOL local=https&&[u.host isEqualToString:@"getwatchpath.com"]&&!u.port&&[u.path hasPrefix:@"/catalog"];
@@ -373,7 +384,7 @@ static NSString *readFile(NSString *n,NSString *type){
  __weak WatchPathController *weakSelf=self;
  NSTimer *refreshTimer=[NSTimer scheduledTimerWithTimeInterval:30 repeats:1 block:^(NSTimer *t){
   if(UIApplication.sharedApplication.applicationState!=UIApplicationStateActive)return;
-  [weakSelf sync];[weakSelf refreshCatalog];
+  [weakSelf syncOrReconnect];[weakSelf refreshCatalog];
  }];
  refreshTimer.tolerance=5;
  [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(syncOnWake:) name:UIApplicationDidBecomeActiveNotification object:nil];
@@ -538,7 +549,14 @@ static NSString *readFile(NSString *n,NSString *type){
  [super didReceiveMemoryWarning];
  [posterCache removeAllObjects];
 }
-- (void)syncOnWake:(NSNotification*)note {if(launched){[self refreshCatalog];[self updateEpisodeAlerts];[self refreshBellPermission];[self episodeTap];}if(launched&&ready)[self sync];}
+- (void)syncOrReconnect {
+ if(!launched)return;
+ if(!ready&&!loading&&!visible&&!oauth&&[[self run:@"dirty"] toBool]&&[[[self run:@"accountOwner"] toString] length]){
+  [self connect:0];return;
+ }
+ [self sync];
+}
+- (void)syncOnWake:(NSNotification*)note {if(launched){[self refreshCatalog];[self updateEpisodeAlerts];[self refreshBellPermission];[self episodeTap];[self syncOrReconnect];}}
 - (void)viewDidAppear:(BOOL)anim {
  [super viewDidAppear:anim];
  if(launched&&ready){[self draw:0];[self sync];}
@@ -768,8 +786,53 @@ static NSString *readFile(NSString *n,NSString *type){
  }
  if(library)[scroll addSubview:tabs];else if(!visible)[self.view addSubview:tabs];
 }
+- (WPDownloadHook*)downloadHook:(UIViewController*)vc film:(NSString*)film {
+ WPDownloadHook *hook=[WPDownloadHook new];hook.host=vc;
+ NSString *scope=[[self run:@"travelOwner"] toString];
+ __weak WatchPathController *weak=self;
+ hook.resolve=^NSDictionary*(NSString *path,NSString *title,NSNumber *index){
+  WatchPathController *c=weak;
+  if(!c||!scope.length||![scope isEqual:[[c run:@"travelOwner"] toString]])return nil;
+  return [[c->js[@"travelItem"] callWithArguments:@[path,title,film?:@"",index]] toDictionary];
+ };
+ return hook;
+}
+- (void)showOfflineLibrary {
+ NSString *scope=[[self run:@"travelOwner"] toString];
+ if(!scope.length){WPAlert(self,@"Main profile only",@"Switch to Main for offline videos. Other profiles require online viewing checks.");return;}
+ __weak WatchPathController *weak=self;
+ void (^open)(void)=^{
+  WatchPathController *c=weak;
+  if(!c||c.presentedViewController||![scope isEqual:[[c run:@"travelOwner"] toString]])return;
+  WPLibrary *list=[[WPLibrary alloc] initWithStyle:UITableViewStyleInsetGrouped];
+  list.scope=scope;
+  list.position=^NSDictionary*(NSDictionary *item){
+   WatchPathController *live=weak;
+   if(!live)return nil;
+   return [[live->js[@"travelPosition"] callWithArguments:@[item]] toDictionary];
+  };
+  list.save=^(NSDictionary *item,NSInteger sec,NSInteger duration,BOOL ended){
+   WatchPathController *live=weak;
+   if(live&&[[live->js[@"travelSave"] callWithArguments:@[item,@(sec),@(duration),@(ended)]] toBool]){
+    [live persist];if(ended)[live sync];
+   }
+  };
+  UINavigationController *nav=[[UINavigationController alloc] initWithRootViewController:list];
+  nav.modalPresentationStyle=UIModalPresentationFullScreen;nav.view.tintColor=rgb(0xc1fa65);
+  [c presentViewController:nav animated:YES completion:nil];
+ };
+ if([scope isEqual:@"guest"]){open();return;}
+ LAContext *context=[LAContext new];
+ if(![context canEvaluatePolicy:LAPolicyDeviceOwnerAuthentication error:nil]){
+  WPAlert(self,@"Device lock required",@"Set an iPhone passcode to protect downloads on a signed-in profile.");return;
+ }
+ [context evaluatePolicy:LAPolicyDeviceOwnerAuthentication localizedReason:@"Open your offline WatchPath library" reply:^(BOOL ok,NSError *error){
+  if(ok)dispatch_async(dispatch_get_main_queue(),open);
+ }];
+}
 - (void)openCatalogKind:(NSString *)kind {
   WPCatalog *vc=[WPCatalog new];
+  vc.downloads=[self downloadHook:vc film:nil];
 
   vc.initial=[[js[@"catalogState"] callWithArguments:@[kind]] toString];
   __weak WatchPathController *weakSelf=self;
@@ -1038,6 +1101,7 @@ static NSString *readFile(NSString *n,NSString *type){
  if(t==-4){[self stopAuth];return;}
  if(t<0){[js[@"tab"] callWithArguments:@[@(-1-t)]];[self draw:1];return;}
  NSString *a=[[js[@"act"] callWithArguments:@[@(t)]] toString];
+ if([a isEqual:@"downloads"]){[self showOfflineLibrary];return;}
  if([a isEqualToString:@"clearNotices"]){[self showNoticeUndo:[[self run:@"clearNotices"] toArray]];return;}
  if([a isEqualToString:@"inbox"]||[a isEqualToString:@"inboxRefresh"]){[self fetchInbox:[a isEqualToString:@"inboxRefresh"]];[self draw:1];return;}
  if([a hasPrefix:@"through:"]){
@@ -1064,6 +1128,7 @@ static NSString *readFile(NSString *n,NSString *type){
   JSValue *data=[js[@"playback"] callWithArguments:@[film]];
   if(!data.isString||self.presentedViewController)return;
   WPPlayer *player=[WPPlayer new];
+  player.downloads=[self downloadHook:player film:film];
   player.modalPresentationStyle=UIModalPresentationFullScreen;
   player.payload=data.toString;
   NSString *resource=[film hasPrefix:@"lib-"]?[[film componentsSeparatedByString:@"-season-"] firstObject]:film;
