@@ -34,7 +34,7 @@ generator=$(find "$tmp/generator/imageio_ffmpeg/binaries" -type f -name 'ffmpeg-
 phone="$tmp/phone"
 sdk=$(xcrun --sdk iphoneos --show-sdk-path)
 build_libs "$phone" --enable-cross-compile --target-os=darwin --arch=arm64 --cc="$(xcrun --sdk iphoneos -f clang)" --sysroot="$sdk" --extra-cflags="-arch arm64 -miphoneos-version-min=16.0" --extra-ldflags="-arch arm64 -miphoneos-version-min=16.0"
-xcrun --sdk iphoneos clang -arch arm64 -miphoneos-version-min=16.0 -fblocks -Oz -I"$phone" -I"$src" -c Source/Remux.c -o "$kit/Remux.o"
+xcrun --sdk iphoneos clang -arch arm64 -miphoneos-version-min=16.0 -fblocks -Oz -I"$phone" -I"$src" -c Source/Remux.c -o "$objects/Remux.o"
 cat > "$kit/README.txt" <<'EOF'
 WatchPath uses FFmpeg 8.1.4 under LGPL 2.1 or later, https://ffmpeg.org/.
 The unmodified library source, license and build flags are included here.
@@ -42,8 +42,9 @@ To relink with a modified library on macOS, work in this Notices folder.
 Extract the source tarball, make your changes, set tmp to a fresh absolute
 temporary directory and src to the absolute extracted path. In bash use
 the common, build_libs and libs definitions and phone build commands in
-remux.sh. Set kit=$PWD and app=$PWD/.. and run the last clang link command
-from build.sh with the two supplied objects. Re-sign the resulting app.
+remux.sh. Set app=$PWD/.. and objects="$tmp/objects", then run
+mkdir -p "$objects" && tar -xzf objects.tar.gz -C "$objects"
+Run the last clang link command from build.sh and re-sign the resulting app.
 Library modification and reverse engineering for debugging such changes
 are permitted. No FFmpeg code is used to fetch network content.
 EOF
