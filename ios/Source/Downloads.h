@@ -3,7 +3,7 @@
 #import <LocalAuthentication/LocalAuthentication.h>
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 
-// The download web view has no account bridge and never persists provider URLs.
+// The download web view has no account bridge. The library saves no provider URLs.
 static NSURL *WPFolder(void) {
  NSFileManager *fm=NSFileManager.defaultManager;
  NSURL *dir=[[[fm URLsForDirectory:NSApplicationSupportDirectory inDomains:NSUserDomainMask] firstObject] URLByAppendingPathComponent:@"Offline" isDirectory:YES];
@@ -26,15 +26,7 @@ static void WPAlert(UIViewController *vc,NSString *title,NSString *why){
  [a addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:nil]];
  [vc presentViewController:a animated:YES completion:nil];
 }
-static BOOL WPHTTPS(NSURL *u){
- return [u.scheme isEqual:@"https"]&&u.host.length&&!u.user&&!u.password&&(!u.port||u.port.integerValue==443);
-}
-static BOOL WPPickerURL(NSURL *u){
- return WPHTTPS(u)&&[u.host isEqual:@"bingeapi.st"]&&[u.path hasPrefix:@"/download/"];
-}
-static BOOL WPTransferURL(NSURL *u){
- return WPHTTPS(u)&&([u.host isEqual:@"bingeapi.st"]||[u.host isEqual:@"111477.xyz"]||[u.host hasSuffix:@".111477.xyz"]);
-}
+#import "TransferPolicy.h"
 static BOOL WPMediaResponse(NSURLResponse *r,NSString *name){
  if(!WPTransferURL(r.URL))return NO;
  if([r isKindOfClass:NSHTTPURLResponse.class]&&[(NSHTTPURLResponse*)r statusCode]!=200)return NO;
@@ -42,7 +34,7 @@ static BOOL WPMediaResponse(NSURLResponse *r,NSString *name){
  return [@[@"video/mp4",@"video/x-m4v",@"video/quicktime"] containsObject:mime]||
  ([mime isEqual:@"application/octet-stream"]&&[@[@"mp4",@"m4v",@"mov"] containsObject:name.pathExtension.lowercaseString]);
 }
-@interface WPTransfer : UIViewController <WKUIDelegate,WKNavigationDelegate,WKDownloadDelegate>
+@interface WPTransfer : UIViewController <WKUIDelegate,WKNavigationDelegate,WKDownloadDelegate,UIDocumentPickerDelegate>
 @property(nonatomic,copy) NSDictionary *item;
 @property(nonatomic,strong) NSURLRequest *initial;
 @end
@@ -52,8 +44,9 @@ static BOOL WPMediaResponse(NSURLResponse *r,NSString *name){
  NSURL *dir,*file;
  UILabel *status;
  UIProgressView *bar;
+ UIStackView *options,*confirm;
  NSTimer *timer;
- BOOL checking,closed;
+ BOOL checking,closed,handedOff;
  long long expected;
  NSString *filename;
 }
@@ -64,28 +57,64 @@ static BOOL WPMediaResponse(NSURLResponse *r,NSString *name){
  self.navigationItem.leftBarButtonItem=[[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemClose target:self action:@selector(close)];
  self.navigationItem.rightBarButtonItem=[[UIBarButtonItem alloc] initWithTitle:@"Restart" style:UIBarButtonItemStylePlain target:self action:@selector(retry)];
  WKWebViewConfiguration *config=[WKWebViewConfiguration new];
- config.websiteDataStore=WKWebsiteDataStore.nonPersistentDataStore;
+ // Keep Turnstile's normal browser state between visits, isolated on iOS 17+.
+ if(@available(iOS 17.0,*)){
+  config.websiteDataStore=[WKWebsiteDataStore dataStoreForIdentifier:[[NSUUID alloc] initWithUUIDString:@"67DB7B54-9382-450E-BA4A-3598BCAB2A88"]];
+ }else config.websiteDataStore=WKWebsiteDataStore.defaultDataStore;
+ config.defaultWebpagePreferences.allowsContentJavaScript=YES;
  web=[[WKWebView alloc] initWithFrame:CGRectZero configuration:config];
  web.navigationDelegate=self;web.UIDelegate=self;
  status=[UILabel new];status.numberOfLines=0;status.textColor=rgb(0xd8ddea);status.font=[UIFont systemFontOfSize:14 weight:UIFontWeightMedium];
  bar=[UIProgressView new];bar.progressTintColor=rgb(0xc1fa65);
- for(UIView *v in @[web,bar,status]){v.translatesAutoresizingMaskIntoConstraints=NO;[self.view addSubview:v];}
+ UIButton *browser=[self option:@"Open in Browser" action:@selector(openBrowser)];
+ UIButton *files=[self option:@"Import from Files" action:@selector(importVideo)];
+ options=[[UIStackView alloc] initWithArrangedSubviews:@[browser,files]];
+ options.spacing=8;options.distribution=UIStackViewDistributionFillEqually;
+ confirm=[[UIStackView alloc] initWithArrangedSubviews:@[[self option:@"Cancel" action:@selector(cancelImport)],[self option:@"Save to Downloads" action:@selector(validateVideo)]]];
+ confirm.spacing=8;confirm.distribution=UIStackViewDistributionFillEqually;confirm.hidden=YES;
+ for(UIView *v in @[web,bar,status,options,confirm]){v.translatesAutoresizingMaskIntoConstraints=NO;[self.view addSubview:v];}
  UILayoutGuide *s=self.view.safeAreaLayoutGuide;
  [NSLayoutConstraint activateConstraints:@[
   [status.topAnchor constraintEqualToAnchor:s.topAnchor constant:8],[status.leadingAnchor constraintEqualToAnchor:s.leadingAnchor constant:16],[status.trailingAnchor constraintEqualToAnchor:s.trailingAnchor constant:-16],
-  [bar.topAnchor constraintEqualToAnchor:status.bottomAnchor constant:10],[bar.leadingAnchor constraintEqualToAnchor:s.leadingAnchor],[bar.trailingAnchor constraintEqualToAnchor:s.trailingAnchor],
+  [options.topAnchor constraintEqualToAnchor:status.bottomAnchor constant:8],[options.leadingAnchor constraintEqualToAnchor:s.leadingAnchor constant:12],[options.trailingAnchor constraintEqualToAnchor:s.trailingAnchor constant:-12],[options.heightAnchor constraintEqualToConstant:44],
+  [confirm.topAnchor constraintEqualToAnchor:options.topAnchor],[confirm.bottomAnchor constraintEqualToAnchor:options.bottomAnchor],[confirm.leadingAnchor constraintEqualToAnchor:options.leadingAnchor],[confirm.trailingAnchor constraintEqualToAnchor:options.trailingAnchor],
+  [bar.topAnchor constraintEqualToAnchor:options.bottomAnchor constant:8],[bar.leadingAnchor constraintEqualToAnchor:s.leadingAnchor],[bar.trailingAnchor constraintEqualToAnchor:s.trailingAnchor],
   [web.topAnchor constraintEqualToAnchor:bar.bottomAnchor constant:4],[web.leadingAnchor constraintEqualToAnchor:s.leadingAnchor],[web.trailingAnchor constraintEqualToAnchor:s.trailingAnchor],[web.bottomAnchor constraintEqualToAnchor:s.bottomAnchor]]];
  [self retry];
 }
+- (UIButton*)option:(NSString*)title action:(SEL)action {
+ UIButton *button=[UIButton buttonWithType:UIButtonTypeSystem];
+ button.backgroundColor=rgb(0x202735);button.layer.cornerRadius=12;
+ button.titleLabel.font=[UIFont systemFontOfSize:15 weight:UIFontWeightSemibold];
+ button.titleLabel.adjustsFontSizeToFitWidth=YES;
+ [button setTitle:title forState:UIControlStateNormal];[button addTarget:self action:action forControlEvents:UIControlEventTouchUpInside];
+ return button;
+}
+- (void)openBrowser {
+ if(closed||active||checking||!WPPickerURL(self.initial.URL))return;
+ handedOff=YES;[web stopLoading];web.hidden=YES;
+ status.text=[NSString stringWithFormat:@"%@ · %@\nFinish the check in your browser, save the MP4, then import it from Files.",self.item[@"title"],self.item[@"label"]];
+ [UIApplication.sharedApplication openURL:self.initial.URL options:@{} completionHandler:^(BOOL ok){
+  if(!ok&&!self->closed)WPAlert(self,@"Couldn’t open browser",@"Tap Restart to try again here.");
+ }];
+}
+- (void)importVideo {
+ if(closed||active||checking||self.presentedViewController)return;
+ handedOff=YES;[web stopLoading];web.hidden=YES;
+ UIDocumentPickerViewController *picker=[[UIDocumentPickerViewController alloc] initForOpeningContentTypes:@[UTTypeMPEG4Movie,UTTypeQuickTimeMovie,[UTType typeWithFilenameExtension:@"m4v"]?:UTTypeMovie] asCopy:NO];
+ picker.delegate=self;
+ [self presentViewController:picker animated:YES completion:nil];
+}
 - (void)retry {
  if(active||checking)return;
- status.text=[NSString stringWithFormat:@"%@ · %@\nChoose this title in MP4 at your preferred quality. Complete any verification here.",self.item[@"title"],self.item[@"label"]];
- bar.progress=0;[web loadRequest:self.initial];
+ status.text=[NSString stringWithFormat:@"%@ · %@\nChoose an MP4 below. If verification stalls, open in your browser and import the saved file.",self.item[@"title"],self.item[@"label"]];
+ handedOff=NO;web.hidden=NO;bar.progress=0;[web loadRequest:self.initial];
 }
 - (void)discard {
  [timer invalidate];timer=nil;
  if(dir)[NSFileManager.defaultManager removeItemAtURL:dir error:nil];
- dir=nil;file=nil;active=nil;checking=NO;web.userInteractionEnabled=YES;
+ dir=nil;file=nil;active=nil;checking=NO;web.userInteractionEnabled=YES;options.userInteractionEnabled=YES;options.alpha=1;
+ confirm.hidden=YES;options.hidden=NO;
  self.navigationItem.rightBarButtonItem.enabled=YES;
 }
 - (void)close {
@@ -109,9 +138,9 @@ static BOOL WPMediaResponse(NSURLResponse *r,NSString *name){
 }
 - (void)webView:(WKWebView*)w decidePolicyForNavigationAction:(WKNavigationAction*)a decisionHandler:(void (^)(WKNavigationActionPolicy))answer {
  NSURL *u=a.request.URL;
- if(closed||active||checking){answer(WKNavigationActionPolicyCancel);return;}
+ if(closed||active||checking||handedOff){answer(WKNavigationActionPolicyCancel);return;}
  if(a.targetFrame&&!a.targetFrame.mainFrame){
-  BOOL ok=WPTransferURL(u)||[u.absoluteString isEqual:@"about:blank"]||(WPHTTPS(u)&&[u.host isEqual:@"challenges.cloudflare.com"]);
+  BOOL ok=WPTransferFrameURL(u);
   answer(ok?WKNavigationActionPolicyAllow:WKNavigationActionPolicyCancel);return;
  }
  if(!WPTransferURL(u)){
@@ -122,10 +151,11 @@ static BOOL WPMediaResponse(NSURLResponse *r,NSString *name){
  answer(WKNavigationActionPolicyAllow);
 }
 - (WKWebView*)webView:(WKWebView*)w createWebViewWithConfiguration:(WKWebViewConfiguration*)config forNavigationAction:(WKNavigationAction*)action windowFeatures:(WKWindowFeatures*)features {
- if(!active&&!checking&&WPTransferURL(action.request.URL))[w loadRequest:action.request];return nil;
+ if(!closed&&!handedOff&&!active&&!checking&&WPTransferURL(action.request.URL))[w loadRequest:action.request];return nil;
 }
 - (void)webView:(WKWebView*)w decidePolicyForNavigationResponse:(WKNavigationResponse*)r decisionHandler:(void (^)(WKNavigationResponsePolicy))answer {
  NSURLResponse *res=r.response;
+ if(closed||handedOff){answer(WKNavigationResponsePolicyCancel);return;}
  if(!active&&!checking&&WPMediaResponse(res,res.suggestedFilename)){answer(WKNavigationResponsePolicyDownload);return;}
  if(!r.canShowMIMEType||[res.MIMEType hasPrefix:@"video/"]){
   if(!active&&!checking)status.text=@"Unsupported file or host. Restart and choose an MP4 from a supported server.";
@@ -134,11 +164,11 @@ static BOOL WPMediaResponse(NSURLResponse *r,NSString *name){
  answer(WKNavigationResponsePolicyAllow);
 }
 - (void)webView:(WKWebView*)w didFailProvisionalNavigation:(WKNavigation*)n withError:(NSError*)error {
- if(!active&&!checking&&error.code!=-999&&![error.domain isEqual:@"WebKitErrorDomain"])status.text=@"Couldn’t connect. Tap Restart or reopen Download for a fresh link.";
+ if(!handedOff&&!active&&!checking&&error.code!=-999&&![error.domain isEqual:@"WebKitErrorDomain"])status.text=@"Couldn’t connect. Tap Restart or open in your browser.";
 }
 - (void)accept:(WKDownload*)d {
- if(active||checking||closed){[d cancel:nil];return;}
- active=d;d.delegate=self;self.navigationItem.rightBarButtonItem.enabled=NO;
+ if(active||checking||closed||handedOff||self.presentedViewController){[d cancel:nil];return;}
+ active=d;d.delegate=self;self.navigationItem.rightBarButtonItem.enabled=NO;options.userInteractionEnabled=NO;options.alpha=.45;
 }
 - (void)webView:(WKWebView*)w navigationResponse:(WKNavigationResponse*)r didBecomeDownload:(WKDownload*)d {[self accept:d];}
 - (void)webView:(WKWebView*)w navigationAction:(WKNavigationAction*)a didBecomeDownload:(WKDownload*)d {[self accept:d];}
@@ -175,9 +205,58 @@ static BOOL WPMediaResponse(NSURLResponse *r,NSString *name){
 - (void)download:(WKDownload*)d didFailWithError:(NSError*)err resumeData:(NSData*)data {
  if(d==active)[self fail:@"Download interrupted. Check storage and connection, then tap Restart."];
 }
+- (void)cancelImport {[self fail:@"Import cancelled. The original is still in Files."];}
+- (void)documentPickerWasCancelled:(UIDocumentPickerViewController*)picker {
+ status.text=@"No file selected. Import the saved MP4 or tap Restart to try the download here.";
+}
+- (void)documentPicker:(UIDocumentPickerViewController*)controller didPickDocumentsAtURLs:(NSArray<NSURL*>*)urls {
+ NSURL *url=urls.firstObject;
+ if(closed||checking||active)return;
+ if(!WPImportURL(url)){[self fail:@"Select an MP4, M4V or MOV from Files."];return;}
+ checking=YES;web.userInteractionEnabled=NO;options.userInteractionEnabled=NO;options.alpha=.45;
+ self.navigationItem.rightBarButtonItem.enabled=NO;
+ filename=url.lastPathComponent;
+ dir=[WPStaging() URLByAppendingPathComponent:NSUUID.UUID.UUIDString isDirectory:YES];
+ file=WPFile(dir,[url.pathExtension.lowercaseString isEqual:@"mov"]?@"video.mov":@"video.mp4");
+ NSURL *destination=file,*folder=dir;
+ status.text=@"Importing from Files… Keep WatchPath open.";
+ bar.progress=0;
+ dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0),^{
+  BOOL scoped=[url startAccessingSecurityScopedResource];
+  NSFileCoordinator *coordinator=[[NSFileCoordinator alloc] initWithFilePresenter:nil];
+  __block long long length=0;
+  __block NSString *problem=@"Couldn’t read this file. Finish downloading it in Files, then try again.";
+  [coordinator coordinateReadingItemAtURL:url options:0 error:nil byAccessor:^(NSURL *source){
+   NSNumber *regular=nil,*size=nil,*space=nil,*symbolic=nil;
+   [source getResourceValue:&regular forKey:NSURLIsRegularFileKey error:nil];
+   [source getResourceValue:&symbolic forKey:NSURLIsSymbolicLinkKey error:nil];
+   [source getResourceValue:&size forKey:NSURLFileSizeKey error:nil];
+   if(!regular.boolValue||symbolic.boolValue||size.longLongValue<=0)return;
+   length=size.longLongValue;
+   [WPFolder() getResourceValue:&space forKey:NSURLVolumeAvailableCapacityForImportantUsageKey error:nil];
+   if(space&&space.longLongValue-67108864LL<length){problem=@"Not enough storage for an offline copy. Free some space and import again.";return;}
+   NSFileManager *fm=NSFileManager.defaultManager;
+   if([fm createDirectoryAtURL:folder withIntermediateDirectories:YES attributes:@{NSFileProtectionKey:NSFileProtectionCompleteUntilFirstUserAuthentication} error:nil]&&
+      [fm copyItemAtURL:source toURL:destination error:nil])problem=nil;
+  }];
+  if(scoped)[url stopAccessingSecurityScopedResource];
+  dispatch_async(dispatch_get_main_queue(),^{
+   if(self->closed||self->file!=destination){[NSFileManager.defaultManager removeItemAtURL:folder error:nil];return;}
+   if(problem){[self fail:problem];return;}
+   self->expected=length;
+   NSString *info=[NSString stringWithFormat:@"%@ · %@\n\n%@ (%@)\n\nCheck that the video matches. The original will stay in Files.",self.item[@"title"],self.item[@"label"],self->filename,WPBytes(length)];
+   self->status.text=info;self->options.hidden=YES;self->confirm.hidden=NO;
+  });
+ });
+}
 - (void)downloadDidFinish:(WKDownload*)d {
  if(d!=active||closed)return;
- [timer invalidate];timer=nil;active=nil;checking=YES;bar.progress=1;
+ [timer invalidate];timer=nil;active=nil;checking=YES;
+ [self validateVideo];
+}
+- (void)validateVideo {
+ confirm.hidden=YES;
+ bar.progress=1;
  status.text=@"Checking offline playback…";
  NSURL *local=file;
  NSNumber *size=nil;[local getResourceValue:&size forKey:NSURLFileSizeKey error:nil];
@@ -197,7 +276,7 @@ static BOOL WPMediaResponse(NSURLResponse *r,NSString *name){
       ![NSFileManager.defaultManager moveItemAtURL:self->dir toURL:WPFile(root,self->dir.lastPathComponent) error:nil]){
     [self fail:@"Couldn’t save the video. Check storage."];return;
    }
-   self->checking=NO;self->dir=nil;self->file=nil;
+   self->checking=NO;self->dir=nil;self->file=nil;self->handedOff=YES;self->options.hidden=YES;
    self->status.text=@"Saved to Downloads. Available without a connection.";
    [self->web stopLoading];self->web.hidden=YES;
    self.navigationItem.rightBarButtonItem=nil;

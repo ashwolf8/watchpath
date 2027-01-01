@@ -5,6 +5,8 @@ python3 posters.py
 tmp=$(mktemp -d)
 xcrun --sdk macosx clang Tests/NoticeSwipe.c -o "$tmp/notice-tests"
 "$tmp/notice-tests"
+xcrun --sdk macosx clang -fobjc-arc Tests/TransferPolicy.m -framework Foundation -o "$tmp/transfer-tests"
+"$tmp/transfer-tests"
 app="$tmp/Payload/WatchPath.app"
 mkdir -p "$app"
 cp -R Resources/. "$app/"

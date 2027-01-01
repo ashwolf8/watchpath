@@ -11,6 +11,9 @@ function phone(saved=''){
 }
 const run=phone()
 assert.equal(run('travelOwner()'),'guest')
+assert(run('const imported=travelItem("tv/123/2/4","Example · Episode 4","",-1);imported.label==="S2 E4"&&travelSave(imported,85,1800,false)'))
+assert.equal(run('travelPosition(travelItem("tv/123/2/4","Example","",-1)).seconds'),85)
+assert.equal(run('travelPosition(travelItem("tv/123/2/5","Example","",-1)).seconds'),0)
 assert.equal(run("act(mainNavigation().items.find(t=>t[0]==='Downloads')[2])"),'downloads')
 for(const bad of ['movie/../123','tv/1','movie/0','tv/1/1/0','tv/10378/1/2?t=1','movie/tt1234567','https://x/movie/2'])
  assert.equal(run('travelItem('+JSON.stringify(bad)+',"Bad","",-1)'),null)
