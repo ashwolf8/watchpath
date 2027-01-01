@@ -9,6 +9,8 @@ xcrun --sdk macosx clang -fobjc-arc Tests/TransferPolicy.m -framework Foundation
 "$tmp/transfer-tests"
 xcrun --sdk macosx clang -fobjc-arc -fblocks Tests/Background.m -framework Foundation -o "$tmp/background-tests"
 "$tmp/background-tests"
+xcrun --sdk macosx clang -fobjc-arc -fblocks -DWP_LOCAL_TEST Tests/NativeTransfer.m -framework Foundation -o "$tmp/native-tests"
+python3 Tests/ServeTransfer.py "$tmp/native-tests"
 app="$tmp/Payload/WatchPath.app"
 mkdir -p "$app"
 cp -R Resources/. "$app/"

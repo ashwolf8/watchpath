@@ -1,4 +1,5 @@
 #import <Foundation/Foundation.h>
+#import <TargetConditionals.h>
 static BOOL WPHTTPS(NSURL *u){
  return [u.scheme isEqual:@"https"]&&u.host.length&&!u.user&&!u.password&&(!u.port||u.port.integerValue==443);
 }
@@ -6,6 +7,9 @@ static BOOL WPPickerURL(NSURL *u){
  return WPHTTPS(u)&&[u.host isEqual:@"bingeapi.st"]&&[u.path hasPrefix:@"/download/"];
 }
 static BOOL WPTransferURL(NSURL *u){
+#if TARGET_OS_OSX && defined(WP_LOCAL_TEST)
+ if([u.scheme isEqual:@"http"]&&[u.host isEqual:@"127.0.0.1"])return YES;
+#endif
  return WPHTTPS(u)&&([u.host isEqual:@"bingeapi.st"]||[u.host isEqual:@"111477.xyz"]||[u.host hasSuffix:@".111477.xyz"]);
 }
 static BOOL WPFileCandidate(NSURL *u){
@@ -14,14 +18,45 @@ static BOOL WPFileCandidate(NSURL *u){
 }
 // Only repeat a direct GET after the user has confirmed the file. Background
 // sessions follow redirects automatically, so never forward browser headers.
-static NSURLRequest *WPBackgroundRequest(NSURLRequest *original,NSURLResponse *response){
+static NSURLRequest *WPBackgroundGET(NSURLRequest *original,NSURL *url){
  if(![original.HTTPMethod isEqual:@"GET"]||original.HTTPBody||original.HTTPBodyStream||
-    !WPTransferURL(original.URL)||!WPTransferURL(response.URL)||WPPickerURL(response.URL)||
+    !WPTransferURL(original.URL)||!WPTransferURL(url)||WPPickerURL(url)||
     [original valueForHTTPHeaderField:@"Authorization"]||[original valueForHTTPHeaderField:@"Range"])return nil;
- NSMutableURLRequest *request=[NSMutableURLRequest requestWithURL:response.URL];
+ NSMutableURLRequest *request=[NSMutableURLRequest requestWithURL:url];
  request.HTTPShouldHandleCookies=NO;
  request.cachePolicy=NSURLRequestReloadIgnoringLocalCacheData;
  return request;
+}
+static NSURLRequest *WPBackgroundRequest(NSURLRequest *original,NSURLResponse *response){
+ return WPBackgroundGET(original,response.URL);
+}
+static NSURLRequest *WPDirectRequest(NSURLRequest *original){
+ return WPFileCandidate(original.URL)?WPBackgroundGET(original,original.URL):nil;
+}
+static NSString *WPTransferError(NSError *error){
+ if([error.domain isEqual:NSURLErrorDomain]){
+  switch(error.code){
+   case NSURLErrorTimedOut:return @"File server timed out. Choose another server or quality.";
+   case NSURLErrorCannotFindHost:case NSURLErrorDNSLookupFailed:return @"Couldn’t find the file server. Try another network or server.";
+   case NSURLErrorCannotConnectToHost:return @"Couldn’t connect to the file server. Try a different server.";
+   case NSURLErrorNotConnectedToInternet:case NSURLErrorNetworkConnectionLost:return @"Internet connection lost. Reconnect and choose the file again.";
+   case NSURLErrorSecureConnectionFailed:case NSURLErrorServerCertificateUntrusted:return @"Couldn’t establish a secure connection. Choose another server.";
+   case NSURLErrorCannotWriteToFile:case NSURLErrorCannotCreateFile:return @"Couldn’t save the file. Check your iPhone storage.";
+   case NSURLErrorCancelled:return @"Download cancelled. Select the file again.";
+  }
+ }
+ return [NSString stringWithFormat:@"Download interrupted (%ld). Try another file or server.",(long)error.code];
+}
+static NSString *WPServerError(NSURLResponse *response){
+ if(!response)return nil;
+ if(!WPTransferURL(response.URL))return @"The file redirected to an unsupported server. Choose a different server.";
+ NSInteger code=[response isKindOfClass:NSHTTPURLResponse.class]?[(NSHTTPURLResponse*)response statusCode]:200;
+ if(code==401||code==403||code==410)return [NSString stringWithFormat:@"Link expired or refused (HTTP %ld). Choose a fresh link or try the file page.",(long)code];
+ if(code==404)return @"File missing (HTTP 404). Pick another server or quality.";
+ if(code==429)return @"Server busy (HTTP 429). Wait before trying again.";
+ if(code!=200)return [NSString stringWithFormat:@"File server returned HTTP %ld. Try another server or quality.",(long)code];
+ if([response.MIMEType.lowercaseString hasPrefix:@"text/"]||[response.MIMEType.lowercaseString isEqual:@"application/json"])return @"The server returned a page instead of a video. Try the file page or a different server.";
+ return nil;
 }
 // The verification widget uses local documents as subframes only.
 static BOOL WPTransferFrameURL(NSURL *u){

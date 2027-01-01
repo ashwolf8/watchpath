@@ -19,6 +19,7 @@ static BOOL WPQueueDirectory(NSURL *dir){
 @property(nonatomic,strong) WPJob *job;
 @property(nonatomic,strong) NSURLSessionDownloadTask *task;
 @property(nonatomic,assign) BOOL delivered;
+@property(nonatomic,assign) BOOL checkedHeaders;
 @property(nonatomic,assign) NSTimeInterval lastUpdate;
 @end
 @implementation WPPending
@@ -38,7 +39,23 @@ static BOOL WPQueueDirectory(NSURL *dir){
  long long expected=[self.record[@"expected"] longLongValue];
  return length>0&&(expected<=0||length==expected)&&
   (response.expectedContentLength<=0||length==response.expectedContentLength)&&
-  WPMediaResponse(response,self.record[@"name"]);
+  (WPMediaResponse(response,self.record[@"name"])||WPMediaResponse(response,response.suggestedFilename));
+}
+- (NSString*)checkHeaders:(NSURLResponse*)response {
+ if(!response||self.checkedHeaders)return nil;
+ NSString *problem=WPServerError(response);
+ if(problem)return problem;
+ long long size=response.expectedContentLength;
+ long long known=[self.record[@"expected"] longLongValue];
+ if(known>0&&size>0&&size!=known)return @"The file size changed. Choose a fresh link.";
+ NSNumber *space=nil;
+#if TARGET_OS_IOS
+ [self.folder getResourceValue:&space forKey:NSURLVolumeAvailableCapacityForImportantUsageKey error:nil];
+#endif
+ BOOL mkv=WPMatroska(response,response.suggestedFilename)||[self.record[@"file"] isEqual:@"source.mkv"];
+ if(!WPSpaceAvailable(space,MAX(known,size),mkv))return mkv?@"Not enough space. MKV needs about twice its size to prepare.":@"Not enough space. Choose a smaller video.";
+ self.checkedHeaders=YES;
+ return nil;
 }
 - (void)report:(long long)received total:(long long)total {
  NSTimeInterval now=NSProcessInfo.processInfo.systemUptime;
@@ -93,7 +110,7 @@ static BOOL WPQueueDirectory(NSURL *dir){
  entry.job=[WPJob start:item cancel:^{[self stop:weak reason:nil];}];
  if(!entry.job)return nil;
  self.pending[key]=entry;entry.job.backgroundDownload=YES;
- [entry.job update:@"Background download queued" fraction:-1];
+ [entry.job update:@"Connecting to file server…" fraction:-1];
  return entry;
 }
 - (void)ready:(WPPending*)entry {
@@ -165,21 +182,32 @@ static BOOL WPQueueDirectory(NSURL *dir){
   return @"Couldn’t queue this file. Choose Save in App.";
  }
  self.pending[@(task.taskIdentifier)].task=task;
- [task resume];return nil;
+ [task resume];
+ __weak WPPending *weak=self.pending[@(task.taskIdentifier)];
+ dispatch_after(dispatch_time(DISPATCH_TIME_NOW,20*NSEC_PER_SEC),dispatch_get_main_queue(),^{
+  WPPending *waiting=weak;
+  if(waiting.task&&!waiting.delivered&&!waiting.lastUpdate)
+   [waiting.job update:@"Waiting for server · Cancel to try another file" fraction:-1];
+ });
+ return nil;
 }
 - (void)URLSession:(NSURLSession*)session downloadTask:(NSURLSessionDownloadTask*)task didWriteData:(int64_t)amount totalBytesWritten:(int64_t)received totalBytesExpectedToWrite:(int64_t)total {
  WPPending *entry=self.pending[@(task.taskIdentifier)];
  if(![entry matches:task]||entry.delivered)return;
  entry.task=task;
+ NSString *problem=[entry checkHeaders:task.response];
+ if(problem){[self stop:entry reason:problem];return;}
  [entry report:received total:total];
 }
 - (void)URLSession:(NSURLSession*)session downloadTask:(NSURLSessionDownloadTask*)task didFinishDownloadingToURL:(NSURL*)location {
  WPPending *entry=self.pending[@(task.taskIdentifier)];
  if(![entry matches:task]||entry.delivered)return;
  entry.task=nil;
+ NSString *problem=[entry checkHeaders:task.response];
+ if(problem){[self stop:entry reason:problem];return;}
  NSNumber *size=nil;[location getResourceValue:&size forKey:NSURLFileSizeKey error:nil];
  if(![entry accepts:task.response size:size.longLongValue]){
-  [self stop:entry reason:@"The server didn’t return the selected file. Choose it again and tap Save in App."];return;
+  [self stop:entry reason:@"The file is incomplete or unsupported. Choose a different server or quality."];return;
  }
  if(![NSFileManager.defaultManager moveItemAtURL:location toURL:entry.destination error:nil]){
   [self stop:entry reason:@"Couldn’t keep the file. Check iPhone storage and try again."];return;
@@ -190,7 +218,7 @@ static BOOL WPQueueDirectory(NSURL *dir){
  WPPending *entry=self.pending[@(task.taskIdentifier)];
  if(![entry matches:task]||entry.delivered)return;
  entry.task=nil;
- [self stop:entry reason:@"Background download interrupted. Check storage and connection or try Save in App."];
+ [self stop:entry reason:WPServerError(task.response)?:WPTransferError(error)];
 }
 - (void)URLSessionDidFinishEventsForBackgroundURLSession:(NSURLSession*)session {
  void (^done)(void)=self.eventsDone;self.eventsDone=nil;

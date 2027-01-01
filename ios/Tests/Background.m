@@ -34,8 +34,17 @@ int main(void){
   NSHTTPURLResponse *video=[[NSHTTPURLResponse alloc] initWithURL:url statusCode:200 HTTPVersion:@"HTTP/1.1" headerFields:@{@"Content-Type":@"video/mp4",@"Content-Length":@"12"}];
   NSURLRequest *direct=WPBackgroundRequest(web,video);
   assert(direct&&!direct.HTTPShouldHandleCookies&&![direct valueForHTTPHeaderField:@"Cookie"]);
+  NSURLRequest *early=WPDirectRequest(web);
+  assert([early.URL isEqual:url]&&!early.HTTPShouldHandleCookies&&![early valueForHTTPHeaderField:@"Cookie"]);
+  assert(!WPDirectRequest([NSURLRequest requestWithURL:[NSURL URLWithString:@"https://bingeapi.st/download/test"]]));
+  assert(!WPDirectRequest([NSURLRequest requestWithURL:[NSURL URLWithString:@"http://127.0.0.1/file"]]));
+  assert(!WPDirectRequest([NSURLRequest requestWithURL:[NSURL URLWithString:@"https://111477.xyz.example.org/file"]]));
+  assert([WPTransferError([NSError errorWithDomain:NSURLErrorDomain code:NSURLErrorTimedOut userInfo:nil]) containsString:@"timed out"]);
+  assert([WPTransferError([NSError errorWithDomain:NSURLErrorDomain code:NSURLErrorCannotConnectToHost userInfo:nil]) containsString:@"connect"]);
   web.HTTPMethod=@"POST";assert(!WPBackgroundRequest(web,video));
+  assert(!WPDirectRequest(web));
   web.HTTPMethod=@"GET";[web setValue:@"bytes=0-1" forHTTPHeaderField:@"Range"];
+  assert(!WPDirectRequest(web));
   assert(!WPBackgroundRequest(web,video));
   assert(!WPBackgroundRequest(direct,[[NSURLResponse alloc] initWithURL:[NSURL URLWithString:@"https://example.org/file"] MIMEType:@"video/mp4" expectedContentLength:12 textEncodingName:nil]));
   WPTestSession *transport=[WPTestSession new];
@@ -70,7 +79,7 @@ int main(void){
   task.response=[[NSHTTPURLResponse alloc] initWithURL:url statusCode:403 HTTPVersion:nil headerFields:nil];
   assert([[NSMutableData dataWithLength:12] writeToURL:temp atomically:YES]);
   [relaunched URLSession:nil downloadTask:(id)task didFinishDownloadingToURL:temp];
-  assert([WPJob matching:item].failed);
+  assert([WPJob matching:item].failed&&[[WPJob matching:item].message containsString:@"403"]);
   assert(![relaunched enqueue:direct item:item name:@"test.mp4" file:@"video.mp4" expected:12]);
   WPJob *job=[WPJob matching:item];job.cancel();
   assert(transport.latest.cancelled&&!relaunched.pending.count&&![WPJob matching:item]);
