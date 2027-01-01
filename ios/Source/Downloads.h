@@ -340,6 +340,7 @@ static NSURL *WPItemDir(NSDictionary *row){
 @end
 @implementation WPLibrary {
  NSMutableArray *rows;
+ UILabel *diskUsage;
  NSDictionary *selected,*playing;
  AVPlayer *player;
  id tick,end;
@@ -351,12 +352,20 @@ static NSURL *WPItemDir(NSDictionary *row){
 - (void)viewDidLoad {
  [super viewDidLoad];self.title=@"Downloads";
  self.view.backgroundColor=rgb(0x090b10);
- self.navigationController.navigationBar.prefersLargeTitles=YES;
- self.navigationItem.leftBarButtonItem=[[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemDone target:self action:@selector(close)];
+ self.tableView.contentInsetAdjustmentBehavior=UIScrollViewContentInsetAdjustmentNever;
+ UIView *header=[[UIView alloc] initWithFrame:CGRectMake(0,0,CGRectGetWidth(self.view.bounds),82)];
+ UILabel *title=[[UILabel alloc] initWithFrame:CGRectMake(16,10,CGRectGetWidth(header.bounds)-32,36)];
+ title.autoresizingMask=UIViewAutoresizingFlexibleWidth;
+ title.text=@"Downloads";title.font=[UIFont systemFontOfSize:26 weight:UIFontWeightBold];
+ title.accessibilityTraits=UIAccessibilityTraitHeader;
+ [header addSubview:title];
+ diskUsage=[[UILabel alloc] initWithFrame:CGRectMake(16,48,CGRectGetWidth(header.bounds)-32,24)];
+ diskUsage.autoresizingMask=UIViewAutoresizingFlexibleWidth;diskUsage.adjustsFontSizeToFitWidth=YES;
+ diskUsage.textColor=rgb(0xb3bece);diskUsage.font=[UIFont systemFontOfSize:14];
+ [header addSubview:diskUsage];self.tableView.tableHeaderView=header;
  [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(background:) name:UIApplicationWillResignActiveNotification object:nil];
  [self refresh];
 }
-- (void)close {[self dismissViewControllerAnimated:YES completion:nil];}
 - (void)background:(NSNotification*)n {[self checkpoint];}
 - (void)viewDidAppear:(BOOL)animated {
  [super viewDidAppear:animated];
@@ -375,7 +384,7 @@ static NSURL *WPItemDir(NSDictionary *row){
  }
  [rows sortUsingDescriptors:@[[NSSortDescriptor sortDescriptorWithKey:@"date" ascending:NO]]];
  NSNumber *free=nil;[root getResourceValue:&free forKey:NSURLVolumeAvailableCapacityForImportantUsageKey error:nil];
- self.navigationItem.prompt=[NSString stringWithFormat:@"%@ saved  •  %@ available",WPBytes(bytes),free?WPBytes(free.longLongValue):@"—"];
+ diskUsage.text=[NSString stringWithFormat:@"%@ saved  •  %@ available",WPBytes(bytes),free?WPBytes(free.longLongValue):@"—"];
  [self.tableView reloadData];
 }
 - (NSInteger)tableView:(UITableView*)tv numberOfRowsInSection:(NSInteger)section{return rows.count;}

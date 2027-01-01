@@ -92,6 +92,12 @@ static NSString *readFile(NSString *n,NSString *type){
 @property(nonatomic,strong) WKWebView *web;
 @property(nonatomic,copy) NSString *initial;
 @property(nonatomic,strong) UITextView *offlineView;
+@property(nonatomic,strong) UIButton *retryButton;
+@property(nonatomic,strong) UIActivityIndicatorView *loadingIndicator;
+@property(nonatomic,copy) void (^leave)(void);
+@property(nonatomic,copy) void (^playbackLayout)(BOOL);
+@property(nonatomic,copy) NSString *kind;
+@property(nonatomic,assign) BOOL startedWithTitles;
 @property(nonatomic,assign) BOOL catalogReady;
 @property(nonatomic,assign) NSInteger requestNumber;
 @property(nonatomic,copy) void (^privateRequest)(NSNumber *,NSDictionary *);
@@ -102,9 +108,6 @@ static NSString *readFile(NSString *n,NSString *type){
 - (void)viewDidLoad {
  [super viewDidLoad];
  self.view.backgroundColor=rgb(0x0c0e12);
- self.navigationItem.title=@"WatchPath";
- self.navigationItem.leftBarButtonItem=[[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemDone target:self action:@selector(closeCatalog)];
- self.navigationItem.rightBarButtonItem=[[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemRefresh target:self action:@selector(loadCatalog)];
  WKWebViewConfiguration *cfg=[WKWebViewConfiguration new];
  cfg.allowsInlineMediaPlayback=YES;
  cfg.allowsPictureInPictureMediaPlayback=YES;
@@ -115,31 +118,55 @@ static NSString *readFile(NSString *n,NSString *type){
  // navigation delegate still rejects all new windows except the download sheet.
  NSString *popup=@"(()=>{if(location.origin!=='https://getwatchpath.com'||!location.pathname.startsWith('/catalog/'))return;const p=HTMLIFrameElement.prototype,attr=p.setAttribute;p.setAttribute=function(k,v){if(k==='sandbox'&&v==='allow-scripts allow-same-origin allow-presentation'&&this.allowFullscreen&&this.referrerPolicy==='strict-origin')v+=' allow-popups';return attr.call(this,k,v)}})()";
  [cfg.userContentController addUserScript:[[WKUserScript alloc] initWithSource:popup injectionTime:WKUserScriptInjectionTimeAtDocumentStart forMainFrameOnly:YES]];
+ [cfg.userContentController addUserScript:[[WKUserScript alloc] initWithSource:readFile(@"CatalogShell",@"js") injectionTime:WKUserScriptInjectionTimeAtDocumentEnd forMainFrameOnly:YES]];
  self.web=[[WKWebView alloc] initWithFrame:self.view.bounds configuration:cfg];
  self.web.autoresizingMask=UIViewAutoresizingFlexibleWidth|UIViewAutoresizingFlexibleHeight;
  self.web.navigationDelegate=self;
  self.web.UIDelegate=self.downloads;
  self.web.opaque=NO;
+ self.web.scrollView.contentInsetAdjustmentBehavior=UIScrollViewContentInsetAdjustmentNever;
+ UIRefreshControl *refresh=[UIRefreshControl new];
+ refresh.tintColor=rgb(0xc1fa65);
+ [refresh addTarget:self action:@selector(loadCatalog) forControlEvents:UIControlEventValueChanged];
+ self.web.scrollView.refreshControl=refresh;
  [self.view addSubview:self.web];
+ self.loadingIndicator=[[UIActivityIndicatorView alloc] initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleLarge];
+ self.loadingIndicator.color=rgb(0xc1fa65);
+ [self.view addSubview:self.loadingIndicator];
  [self loadCatalog];
+}
+- (void)viewDidLayoutSubviews {
+ [super viewDidLayoutSubviews];
+ CGRect bounds=self.view.bounds;
+ self.loadingIndicator.center=CGPointMake(CGRectGetMidX(bounds),CGRectGetMidY(bounds));
+ self.retryButton.frame=box(16,12,CGRectGetWidth(bounds)-32,46);
 }
 - (void)showOffline {
  if(self.catalogReady||self.offlineView)return;
- self.navigationItem.title=@"Offline · Tap refresh";
+ [self.loadingIndicator stopAnimating];[self.web.scrollView.refreshControl endRefreshing];
+ if(self.playbackLayout)self.playbackLayout(NO);
  NSDictionary *state=[NSJSONSerialization JSONObjectWithData:[self.initial dataUsingEncoding:NSUTF8StringEncoding] options:0 error:nil];
  NSString *info=state[@"offline"];
  if(!info.length)info=@"Your saved titles and watch paths are available in My Library. Open a saved title to read its downloaded guide.";
  UITextView *view=[[UITextView alloc] initWithFrame:self.view.bounds];
  view.autoresizingMask=UIViewAutoresizingFlexibleWidth|UIViewAutoresizingFlexibleHeight;
- view.textContainerInset=UIEdgeInsetsMake(24,18,24,18);
+ view.textContainerInset=UIEdgeInsetsMake(76,18,24,18);
  view.backgroundColor=rgb(0x0c0e12);view.textColor=UIColor.whiteColor;
  view.font=[UIFont preferredFontForTextStyle:UIFontTextStyleBody];view.adjustsFontForContentSizeCategory=YES;
  view.editable=NO;view.text=[info stringByAppendingString:@"\n\nReconnect for live listings and playback."];
  self.offlineView=view;[self.view addSubview:view];
+ self.retryButton=[UIButton buttonWithType:UIButtonTypeSystem];
+ self.retryButton.backgroundColor=rgb(0x202530);self.retryButton.layer.cornerRadius=12;
+ [self.retryButton setTitle:@"Retry connection" forState:UIControlStateNormal];
+ [self.retryButton addTarget:self action:@selector(loadCatalog) forControlEvents:UIControlEventTouchUpInside];
+ [self.view addSubview:self.retryButton];[self.view setNeedsLayout];
 }
 - (void)loadCatalog {
+ if(self.playbackLayout)self.playbackLayout(NO);
  [self.offlineView removeFromSuperview];self.offlineView=nil;
- self.catalogReady=NO;self.navigationItem.title=@"Loading…";
+ [self.retryButton removeFromSuperview];self.retryButton=nil;
+ self.catalogReady=NO;self.web.alpha=0;[self.loadingIndicator startAnimating];
+ self.startedWithTitles=[@[@"movie",@"tv",@"anime"] containsObject:self.kind];
  NSInteger serial=++self.requestNumber;
  __weak WPCatalog *weakSelf=self;
  dispatch_after(dispatch_time(DISPATCH_TIME_NOW,10*NSEC_PER_SEC),dispatch_get_main_queue(),^{
@@ -149,8 +176,20 @@ static NSString *readFile(NSString *n,NSString *type){
  [self.web loadRequest:[NSURLRequest requestWithURL:[NSURL URLWithString:@"https://getwatchpath.com/catalog/?v=3490"] cachePolicy:NSURLRequestReloadIgnoringLocalCacheData timeoutInterval:25]];
 }
 - (void)closeCatalog {
+ if(self.leave)self.leave();
+}
+- (void)detach {
+ self.leave=nil;self.store=nil;self.openPath=nil;self.privateRequest=nil;self.playbackLayout=nil;
+ self.requestNumber++;
  [self.web.configuration.userContentController removeScriptMessageHandlerForName:@"catalog"];
- [self.web stopLoading];[self dismissViewControllerAnimated:YES completion:nil];
+ self.web.navigationDelegate=nil;self.web.UIDelegate=nil;
+ [self.web pauseAllMediaPlaybackWithCompletionHandler:nil];[self.web stopLoading];
+}
+- (void)webViewWebContentProcessDidTerminate:(WKWebView*)web {
+ self.catalogReady=NO;[self showOffline];
+}
+- (void)webView:(WKWebView*)w didFailNavigation:(WKNavigation*)nav withError:(NSError*)error {
+ if(error.code!=NSURLErrorCancelled)[self showOffline];
 }
 - (void)webView:(WKWebView*)w didFailProvisionalNavigation:(WKNavigation*)nav withError:(NSError*)error {
  if(error.code!=NSURLErrorCancelled)[self showOffline];
@@ -182,20 +221,28 @@ static NSString *readFile(NSString *n,NSString *type){
   NSURL *file=[NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:name]];
   if(![msg[@"value"] writeToURL:file atomically:YES encoding:NSUTF8StringEncoding error:nil])return;
   UIActivityViewController *share=[[UIActivityViewController alloc] initWithActivityItems:@[file] applicationActivities:nil];
-  share.popoverPresentationController.barButtonItem=self.navigationItem.rightBarButtonItem;
+  share.popoverPresentationController.sourceView=self.view;
+  share.popoverPresentationController.sourceRect=box(CGRectGetMidX(self.view.bounds),0,1,1);
   share.completionWithItemsHandler=^(UIActivityType type,BOOL completed,NSArray *items,NSError *error){[NSFileManager.defaultManager removeItemAtURL:file error:nil];};
   [self presentViewController:share animated:YES completion:nil];return;
  }
  if([msg[@"action"] isEqualToString:@"private"]&&self.privateRequest&&[msg[@"id"] isKindOfClass:NSNumber.class]&&[msg[@"value"] isKindOfClass:NSDictionary.class]&&[m.body length]<16000){
   self.privateRequest(msg[@"id"],msg[@"value"]);return;
  }
- if([msg[@"action"] isEqualToString:@"exit"])[self closeCatalog];
+ if([msg[@"action"] isEqual:@"playbackLayout"]){
+  if(self.playbackLayout&&[msg[@"expanded"] isKindOfClass:NSNumber.class])self.playbackLayout([msg[@"expanded"] boolValue]);
+ }else if([msg[@"action"] isEqualToString:@"exit"])[self closeCatalog];
  else if([msg[@"action"] isEqualToString:@"watchPath"]&&[msg[@"id"] isKindOfClass:NSString.class]&&self.openPath){
   self.openPath(msg[@"id"]);[self closeCatalog];
  }else if([msg[@"action"] isEqualToString:@"ready"]){
-  self.catalogReady=YES;[self.offlineView removeFromSuperview];self.offlineView=nil;
-  self.navigationItem.title=@"WatchPath";
-  [self.web callAsyncJavaScript:@"window.receiveCatalog(JSON.parse(initial))" arguments:@{@"initial":self.initial} inFrame:nil inContentWorld:WKContentWorld.pageWorld completionHandler:nil];
+  NSInteger serial=self.requestNumber;
+  [self.web callAsyncJavaScript:@"window.receiveCatalog(JSON.parse(initial))" arguments:@{@"initial":self.initial} inFrame:nil inContentWorld:WKContentWorld.pageWorld completionHandler:^(id value,NSError *error){
+   if(serial!=self.requestNumber)return;
+   if(error){[self showOffline];return;}
+   self.catalogReady=YES;[self.offlineView removeFromSuperview];self.offlineView=nil;
+   [self.retryButton removeFromSuperview];self.retryButton=nil;
+   [self.loadingIndicator stopAnimating];[self.web.scrollView.refreshControl endRefreshing];self.web.alpha=1;
+  }];
  }else if([msg[@"action"] isEqualToString:@"save"]&&[msg[@"id"] isKindOfClass:NSString.class]&&[msg[@"value"] isKindOfClass:NSString.class]&&self.store)self.store(msg[@"id"],msg[@"value"]);
 }
 @end
@@ -291,6 +338,11 @@ static NSString *readFile(NSString *n,NSString *type){
  JSContext *js;
  UIScrollView *scroll;
  UIView *content,*tabs;
+ UIViewController *page;
+ NSString *section,*pageOwner;
+ BOOL watching,restoreOffset;
+ CGFloat returnOffset;
+ NSInteger routeVersion;
  WKWebView *auth;
  ASWebAuthenticationSession *oauth;
  UIButton *cancel,*checkLogin,*noticeUndo;
@@ -579,7 +631,9 @@ static NSString *readFile(NSString *n,NSString *type){
  start.frame=box(34,e.top+h*0.31+148,w-68,52);
  if(!launched||w<=0||h<100)return;
  BOOL atTop=tabs.superview==scroll;
- scroll.frame=box(0,e.top,w,atTop?h:h-57);
+ CGFloat header=page?MIN(h,122*w/375.0):0;
+ scroll.frame=box(0,e.top,w,page?header:(atTop?h:h-57));
+ if(page)page.view.frame=box(e.left,e.top+(watching?0:header),w-e.left-e.right,MAX(0,h-(watching?0:header)));
  if(!atTop)tabs.frame=box(0,e.top+h-57,w,57);
  noticeUndo.frame=box(16,CGRectGetMaxY(scroll.frame)-56,w-32,48);
  cancel.frame=box(8,e.top,w*0.5-12,42);checkLogin.frame=box(4+w*0.5,e.top,w*0.5-12,42);auth.frame=box(0,e.top+46,w,h-46);
@@ -657,7 +711,8 @@ static NSString *readFile(NSString *n,NSString *type){
 }
 - (void)paint:(BOOL)top {
  themeAccent=[[self run:@"activeColor"] toUInt32];
- NSArray *model=[[self run:@"render"] toArray];
+ if(page&&![pageOwner isEqual:[[self run:@"historyOwner"] toString]])[self removePage];
+ NSArray *model=[[js[@"render"] callWithArguments:@[section?:@""]] toArray];
  if(js.exception||model.count<4){[self problem:@"Planner returned an invalid screen"];return;}
  if(![model[2] isEqualToString:@"Inbox"])[self clearNoticeUndo];
  discoverVisible=[model[2] isEqualToString:@"Stats"]||[model[2] isEqualToString:@"Discover"]||[model[2] isEqualToString:@"Library"];
@@ -666,6 +721,7 @@ static NSString *readFile(NSString *n,NSString *type){
  NSArray *items=model[0];
  double scale=lastWidth/375.0,height=[model[1] doubleValue]*scale+(noticeUndo?56:0);
  CGPoint offset=scroll.contentOffset;
+ if(!page&&restoreOffset){offset.y=returnOffset;restoreOffset=NO;}
  [content removeFromSuperview];content=[[UIView alloc] initWithFrame:box(0,0,lastWidth,height)];
  WPNoticeRow *noticeRow=nil;
  for(NSUInteger i=0;i<items.count;i++){
@@ -749,7 +805,8 @@ static NSString *readFile(NSString *n,NSString *type){
  BOOL library=[model[3] boolValue];
  UIEdgeInsets safe=self.view.safeAreaInsets;
  double available=self.view.bounds.size.height-safe.top-safe.bottom;
- scroll.frame=box(0,safe.top,lastWidth,available-(library?0:57));
+ scroll.scrollEnabled=!page;
+ scroll.frame=box(0,safe.top,lastWidth,page?height:available-(library?0:57));
  [scroll addSubview:content];scroll.contentSize=(CGSize){lastWidth,height};
  double maxY=height-scroll.bounds.size.height;
  scroll.contentOffset=(CGPoint){0,top||maxY<0?0:offset.y>maxY?maxY:offset.y};
@@ -770,9 +827,15 @@ static NSString *readFile(NSString *n,NSString *type){
    cfg.baseForegroundColor=rgb(active?0xc1fa65:0xb3bece);
    cfg.attributedTitle=[[NSAttributedString alloc] initWithString:item[0] attributes:@{NSFontAttributeName:[UIFont systemFontOfSize:MIN(11,width/5.4) weight:UIFontWeightMedium]}];
    UIButton *b=[UIButton buttonWithConfiguration:cfg primaryAction:nil];
+   b.titleLabel.numberOfLines=1;b.titleLabel.adjustsFontSizeToFitWidth=YES;b.titleLabel.minimumScaleFactor=.75;
    b.tag=[item[2] integerValue];b.frame=box(width*i,0,width,CGRectGetHeight(tabs.bounds));
    b.accessibilityLabel=item[0];
-   if(active)b.accessibilityTraits|=UIAccessibilityTraitSelected;
+   if(active){
+    b.accessibilityTraits|=UIAccessibilityTraitSelected;
+    UIView *mark=[[UIView alloc] initWithFrame:box(width*.28,CGRectGetHeight(tabs.bounds)-3,width*.44,3)];
+    mark.backgroundColor=rgb(0xc1fa65);mark.layer.cornerRadius=1.5;mark.userInteractionEnabled=NO;
+    [b addSubview:mark];
+   }
    [b addTarget:self action:@selector(press:) forControlEvents:UIControlEventTouchUpInside];
    [tabs addSubview:b];
   }
@@ -785,6 +848,28 @@ static NSString *readFile(NSString *n,NSString *type){
   }
  }
  if(library)[scroll addSubview:tabs];else if(!visible)[self.view addSubview:tabs];
+ if(page)[self layoutTracker];
+}
+// Keep a single child below the same navigation used by Discover and Library.
+- (void)removePage {
+ if(!page)return;
+ ++routeVersion;
+ [page willMoveToParentViewController:nil];
+ if([page isKindOfClass:WPCatalog.class])[(WPCatalog*)page detach];
+ if([page isKindOfClass:WPLibrary.class])[(WPLibrary*)page stop];
+ [page.view removeFromSuperview];[page removeFromParentViewController];
+ page=nil;section=nil;pageOwner=nil;watching=NO;restoreOffset=YES;
+ scroll.hidden=visible;scroll.accessibilityElementsHidden=NO;
+}
+- (void)showPage:(UIViewController*)child section:(NSString*)kind {
+ if(!page)returnOffset=scroll.contentOffset.y;
+ [self removePage];++routeVersion;
+ page=child;section=kind;pageOwner=[[self run:@"historyOwner"] toString];
+ [self clearNoticeUndo];[self addChildViewController:child];
+ child.view.tintColor=rgb(0xc1fa65);child.view.hidden=visible;
+ [self.view insertSubview:child.view aboveSubview:scroll];
+ [self draw:YES];[child didMoveToParentViewController:self];
+ UIAccessibilityPostNotification(UIAccessibilityScreenChangedNotification,nil);
 }
 - (WPDownloadHook*)downloadHook:(UIViewController*)vc film:(NSString*)film {
  WPDownloadHook *hook=[WPDownloadHook new];hook.host=vc;
@@ -798,12 +883,14 @@ static NSString *readFile(NSString *n,NSString *type){
  return hook;
 }
 - (void)showOfflineLibrary {
+ if([page isKindOfClass:WPLibrary.class]){[(WPLibrary*)page refresh];return;}
+ NSInteger ticket=++routeVersion;
  NSString *scope=[[self run:@"travelOwner"] toString];
  if(!scope.length){WPAlert(self,@"Main profile only",@"Switch to Main for offline videos. Other profiles require online viewing checks.");return;}
  __weak WatchPathController *weak=self;
  void (^open)(void)=^{
   WatchPathController *c=weak;
-  if(!c||c.presentedViewController||![scope isEqual:[[c run:@"travelOwner"] toString]])return;
+  if(!c||c->routeVersion!=ticket||c.presentedViewController||![scope isEqual:[[c run:@"travelOwner"] toString]])return;
   WPLibrary *list=[[WPLibrary alloc] initWithStyle:UITableViewStyleInsetGrouped];
   list.scope=scope;
   list.position=^NSDictionary*(NSDictionary *item){
@@ -817,9 +904,7 @@ static NSString *readFile(NSString *n,NSString *type){
     [live persist];if(ended)[live sync];
    }
   };
-  UINavigationController *nav=[[UINavigationController alloc] initWithRootViewController:list];
-  nav.modalPresentationStyle=UIModalPresentationFullScreen;nav.view.tintColor=rgb(0xc1fa65);
-  [c presentViewController:nav animated:YES completion:nil];
+  [c showPage:list section:@"downloads"];
  };
  if([scope isEqual:@"guest"]){open();return;}
  LAContext *context=[LAContext new];
@@ -831,12 +916,43 @@ static NSString *readFile(NSString *n,NSString *type){
  }];
 }
 - (void)openCatalogKind:(NSString *)kind {
+  // A loaded title grid can change categories without fetching the app again.
+  // Schedule by itself never initializes search, so start a fresh grid from there.
+  if([page isKindOfClass:WPCatalog.class]&&[@[@"movie",@"tv",@"anime",@"schedule"] containsObject:kind]&&[pageOwner isEqual:[[self run:@"historyOwner"] toString]]){
+   WPCatalog *current=(WPCatalog*)page;
+   if(current.catalogReady&&current.startedWithTitles){
+    NSInteger ticket=++routeVersion;
+    section=kind;current.kind=kind;
+    current.initial=[[js[@"catalogState"] callWithArguments:@[kind]] toString];
+    [self draw:YES];
+    [current.web callAsyncJavaScript:@"return !!window.watchPathSection?.(kind)" arguments:@{@"kind":kind} inFrame:nil inContentWorld:WKContentWorld.pageWorld completionHandler:^(id ok,NSError *error){
+     if(self->routeVersion!=ticket||self->page!=current)return;
+     if(error||![ok isEqual:@YES])[current loadCatalog];
+     else UIAccessibilityPostNotification(UIAccessibilityScreenChangedNotification,nil);
+    }];
+    return;
+   }
+  }
   WPCatalog *vc=[WPCatalog new];
+  vc.kind=kind;
   vc.downloads=[self downloadHook:vc film:nil];
 
   vc.initial=[[js[@"catalogState"] callWithArguments:@[kind]] toString];
   __weak WatchPathController *weakSelf=self;
   __weak WPCatalog *weakCatalog=vc;
+  vc.leave=^{
+   WatchPathController *c=weakSelf;
+   if(!c||c->page!=weakCatalog)return;
+   [c removePage];[c draw:NO];
+  };
+  vc.playbackLayout=^(BOOL expanded){
+   WatchPathController *c=weakSelf;
+   if(!c||c->page!=weakCatalog)return;
+   c->watching=expanded;c->scroll.hidden=c->visible||expanded;
+   c->scroll.accessibilityElementsHidden=expanded;
+   weakCatalog.web.scrollView.refreshControl.enabled=!expanded;
+   [c layoutTracker];
+  };
   vc.privateRequest=^(NSNumber *requestId, NSDictionary *payload){
    WatchPathController *c=weakSelf;
    if(!c||!weakCatalog)return;
@@ -847,7 +963,7 @@ static NSString *readFile(NSString *n,NSString *type){
    if(!owner.length||!c->ready||![c->auth.URL.absoluteString isEqualToString:endpoint]){reply(@{@"status":@"offline"});return;}
    [c->auth callAsyncJavaScript:@"return await window.wpAccount.tools(payload,owner)" arguments:@{@"payload":payload,@"owner":owner} inFrame:nil inContentWorld:WKContentWorld.pageWorld completionHandler:^(id res,NSError *error){
     WatchPathController *live=weakSelf;
-    if(!live||!weakCatalog||![owner isEqualToString:[[live run:@"accountOwner"] toString]])return;
+    if(!live||!weakCatalog||live->page!=weakCatalog||![owner isEqualToString:[[live run:@"accountOwner"] toString]])return;
     if(error||![res isKindOfClass:NSDictionary.class]){reply(@{@"status":@"offline"});return;}
     if([payload[@"op"] isEqual:@"enter"]&&[res[@"status"] isEqual:@"ok"]&&[payload[@"slot"] isKindOfClass:NSString.class]){
      if([[live->js[@"catalogWrite"] callWithArguments:@[@"switch",payload[@"slot"]]] toBool]){
@@ -859,26 +975,26 @@ static NSString *readFile(NSString *n,NSString *type){
   };
   vc.openPath=^(NSString *path){
    WatchPathController *c=weakSelf;
-   if(c&&[[c->js[@"openPath"] callWithArguments:@[path]] toBool])[c draw:1];
+   if(c&&c->page==weakCatalog&&[[c->js[@"openPath"] callWithArguments:@[path,weakCatalog.kind]] toBool]){
+    [c removePage];[c draw:1];
+   }
   };
   vc.store=^(NSString *key,NSString *value){
    WatchPathController *c=weakSelf;
-   if(!c)return;
+   if(!c||!weakCatalog||c->page!=weakCatalog||![c->pageOwner isEqual:[[c run:@"historyOwner"] toString]])return;
    if([key isEqualToString:@"switch"]&&[[[c run:@"accountOwner"] toString] length])return;
    if([[c->js[@"catalogWrite"] callWithArguments:@[key,value]] toBool]){
     if([key isEqualToString:@"switch"]||[key isEqualToString:@"reset-title"]||[key isEqualToString:@"restore"]){
      [c clearNoticeUndo];[c refresh:1];[weakCatalog closeCatalog];return;
     }
     if([key isEqualToString:@"offline-guide"]){[c persist];return;}
-    weakCatalog.initial=[[c->js[@"catalogState"] callWithArguments:@[kind]] toString];
+    weakCatalog.initial=[[c->js[@"catalogState"] callWithArguments:@[weakCatalog.kind]] toString];
     if([key isEqualToString:@"recent"]){[c persist];return;}
     if([key containsString:@"-"]&&![key hasPrefix:@"p:"]){[c persist];if(c->discoverVisible)[c draw:0];if([[c run:@"dirty"] toBool])[c sync];}
     else [c refresh:0];
    }
   };
-  UINavigationController *nav=[[UINavigationController alloc] initWithRootViewController:vc];
-  nav.modalPresentationStyle=UIModalPresentationFullScreen;
-  [self presentViewController:nav animated:YES completion:nil];return;
+  [self showPage:vc section:kind];
 }
 // Local episode alerts are opt-in and scoped to the library on this phone.
 - (void)alertLine:(NSString *)text {
@@ -1051,6 +1167,7 @@ static NSString *readFile(NSString *n,NSString *type){
  if(!launched||self.presentedViewController)return;
  if(![NSUserDefaults.standardUserDefaults boolForKey:@"wp.episodeTap"])return;
  [NSUserDefaults.standardUserDefaults removeObjectForKey:@"wp.episodeTap"];
+ [self removePage];
  [self run:@"openInbox"];[self fetchInbox:YES];[self draw:1];
 }
 - (void)receivedEpisodeTap:(NSNotification *)note {[self episodeTap];}
@@ -1102,6 +1219,10 @@ static NSString *readFile(NSString *n,NSString *type){
  if(t<0){[js[@"tab"] callWithArguments:@[@(-1-t)]];[self draw:1];return;}
  NSString *a=[[js[@"act"] callWithArguments:@[@(t)]] toString];
  if([a isEqual:@"downloads"]){[self showOfflineLibrary];return;}
+ if(page&&![a hasPrefix:@"catalog:"]&&![a isEqual:@"connect"]){
+  [self removePage];
+  if([a isEqual:@"backToApp"]){[self draw:NO];return;}
+ }
  if([a isEqualToString:@"clearNotices"]){[self showNoticeUndo:[[self run:@"clearNotices"] toArray]];return;}
  if([a isEqualToString:@"inbox"]||[a isEqualToString:@"inboxRefresh"]){[self fetchInbox:[a isEqualToString:@"inboxRefresh"]];[self draw:1];return;}
  if([a hasPrefix:@"through:"]){
@@ -1239,7 +1360,7 @@ static NSString *readFile(NSString *n,NSString *type){
  if(![oauth start])[self finishProvider:@""];
 }
 - (void)signInVisible:(BOOL)show {
- visible=show;checkLogin.hidden=!show;auth.hidden=!show;cancel.hidden=!show;scroll.hidden=show;tabs.hidden=show;
+ visible=show;checkLogin.hidden=!show;auth.hidden=!show;cancel.hidden=!show;scroll.hidden=show||watching;tabs.hidden=show;page.view.hidden=show;
 }
 - (void)loadAccount {
  [auth loadRequest:[NSURLRequest requestWithURL:[NSURL URLWithString:endpoint] cachePolicy:NSURLRequestReloadIgnoringLocalCacheData timeoutInterval:30]];

@@ -253,29 +253,32 @@ function details(f){
 function toggle(f){complete(f,!watched(f))}
 function reveal(k){if(expanded.has(k))expanded.delete(k);else expanded.add(k)}
 function mainTabs(){return screen==='Inbox'||['Discover','Library','Explore','Stats','Collection'].includes(screen)||screen==='Details'&&['Discover','Library','Explore','Stats','Collection'].includes(previous)||screen==='Settings'&&['Discover','Library','Explore','Stats','Collection'].includes(settingsFrom)}
-function mainNavigation(){
+function mainNavigation(section=''){
  const items=[
-  ['Discover','house',()=>go('Discover'),screen==='Discover'],
-  ['Movies','film',()=> 'catalog:movie'],
-  ['TV Shows','tv',()=> 'catalog:tv'],
-  ['Anime','sparkles',()=> 'catalog:anime'],
-  ['Downloads','arrow.down.circle',()=> 'downloads'],
-  ['Library','bookmark',()=>openLibrary(),screen==='Library'||screen==='Stats'],
-  ['Schedule','calendar',()=> 'catalog:schedule']
+  ['Discover','house',()=>go('Discover'),!section&&screen==='Discover'],
+  ['Movies','film',()=> 'catalog:movie',section==='movie'],
+  ['TV Shows','tv',()=> 'catalog:tv',section==='tv'],
+  ['Anime','sparkles',()=> 'catalog:anime',section==='anime'],
+  ['Downloads','arrow.down.circle',()=> 'downloads',section==='downloads'],
+  ['Library','bookmark',()=>openLibrary(),section==='saved'||!section&&(screen==='Library'||screen==='Stats')],
+  ['Schedule','calendar',()=> 'catalog:schedule',section==='schedule']
  ]
  const row={top:y,items:items.map(([title,symbol,fn,selected])=>[title,symbol,actions.push(fn)-1,!!selected])}
  y+=57
  return row
 }
-function render(){
+function render(section=''){
  y=10;actions=[null];elements=[]
- const g=target(),plan=rows(),left=plan.filter(f=>!watched(f)&&!skipped(f))
- label('WatchPath',16,y,120,44,21)
+ if(section&&!['movie','tv','anime','downloads','schedule'].includes(section))button('‹  Back',16,y,104,44,()=> 'backToApp','link',17)
+ else label('WatchPath',16,y,120,44,21)
  button(online&&dirty()?'Saving…':syncLabel,137,y,79,44,()=> 'connect','link',13)
  const unread=unreadEpisodes().length
  button(unread+' unread notifications',224,y,44,44,openInbox,unread?'alertBellOn':'alertBellOff',20)
- button('Settings',282,y,77,42,()=>{settingsFrom=screen;return go('Settings')},'panel',12);y+=55
- const navigation=mainTabs()?mainNavigation():null
+ button('Settings',282,y,77,42,()=>{if(screen!=='Settings')settingsFrom=screen;return go('Settings')},'panel',12);y+=55
+ const navigation=section||mainTabs()?mainNavigation(section):null
+ // The native host places its child directly beneath this same header.
+ if(section)return [elements,y,section,true,navigation]
+ const g=target(),plan=rows(),left=plan.filter(f=>!watched(f)&&!skipped(f))
  if(['Home','Watchlist','Progress'].includes(screen)){
  line('‹  My Library',()=>go('Library'),'link')
  label('ROAD TO',16,y,160,19,11,'green');y+=22
@@ -447,8 +450,10 @@ function discoverGrid(list){
  })
  y+=218*Math.ceil(list.length/3)
 }
-function openPath(key){
+let pathSection=''
+function openPath(key,section=''){
  if(!franchises.some(g=>g.key===key))return false
+ pathSection=['movie','tv','anime'].includes(section)?section:''
  groupKey=key;groupFrom=screen==='Collection'?groupFrom:screen
  go('Collection')
  return true
@@ -557,7 +562,7 @@ function libraryUI(){
  const {groups,mine,recent,soon,finished}=libraryModel(db.films,k=>state['p:'+k],watched,f=>f.episodes,count)
  const pathButton=()=>line('Open Marvel watch path  ›',()=>go('Home'),'lime')
  function shelf(g){
-  const open=()=>{groupKey=g.key;groupFrom=screen;return go('Collection')}
+  const open=()=>{pathSection='';groupKey=g.key;groupFrom=screen;return go('Collection')}
   image(F[g.cover],16,y,84,124,open)
   button(g.name+'   ›',110,y,249,44,open,'panel',15)
   label(g.finished+' of '+g.list.length+' watched',114,y+45,244,25,13,'mut')
@@ -568,7 +573,11 @@ function libraryUI(){
  }
  if(screen==='Collection'){
   const g=groups.find(g=>g.key===groupKey)
-  line('‹  Back',()=>go(groupFrom),'link')
+  line('‹  Back',()=>{
+   go(groupFrom)
+   const from=pathSection;pathSection=''
+   return from?'catalog:'+from:'top'
+  },'link')
   head(g.name);if(g.category==='Anime'||g.key==='pokemon')para('Episode numbers follow the series where shown. Providers may group seasons differently.')
   if(g.key==='dc')para('Timeline groups separate continuities. Release order mixes them by premiere date.')
   line(g.following?'Remove from library':'+ Add to library',()=>set('p:follow:'+g.key,g.following?0:1))
